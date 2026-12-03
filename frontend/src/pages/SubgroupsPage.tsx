@@ -1,0 +1,468 @@
+import { useMemo, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  BedDouble,
+  BookOpen,
+  ClipboardList,
+  Plus,
+  Trophy,
+} from "lucide-react";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { Card } from "@/components/ui/Card";
+import {
+  DragDropBoard,
+  type BoardColumn,
+  type BoardParticipant,
+} from "@/components/ui/DragDropBoard";
+import {
+  useEventEnrollmentsQuery,
+  useSubgroupsQuery,
+} from "@/hooks/useSaacQueries";
+import { saacApi } from "@/lib/api";
+import { canManageSubgroups, cn } from "@/lib/utils";
+import { useAppStore } from "@/store/useAppStore";
+import { useAuthStore } from "@/store/useAuthStore";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
+import type { Sexo, TipoGrupo } from "@/types/saac";
+
+const DIMENSIONS: Array<{
+  id: TipoGrupo;
+  label: string;
+  icon: typeof Trophy;
+  defaultGroups: string[];
+}> = [
+  {
+    id: "EQUIPO_COMPETICION",
+    label: "Equipos",
+    icon: Trophy,
+    defaultGroups: ["Equipo 1", "Equipo 2"],
+  },
+  {
+    id: "HABITACION",
+    label: "Habitaciones",
+    icon: BedDouble,
+    defaultGroups: ["Dormitorio Femenino A", "Dormitorio Masculino A"],
+  },
+  {
+    id: "DEVOCIONAL",
+    label: "Devocionales",
+    icon: BookOpen,
+    defaultGroups: ["Devocional Grupo 1", "Devocional Grupo 2"],
+  },
+  {
+    id: "CUADRANTE_SERVICIO",
+    label: "Servicio",
+    icon: ClipboardList,
+    defaultGroups: ["Vajilla y Comedor", "Orden General"],
+  },
+];
+
+interface DraftGroupMeta {
+  nombre_grupo: string;
+  cupo_maximo?: number | null;
+  sexo_permitido?: Sexo | null;
+}
+
+export function SubgroupsPage() {
+  const roles = useAuthStore((s) => s.roles);
+  const canEdit = canManageSubgroups(roles);
+  const activeEventId = useAppStore((s) => s.activeEventId);
+  const showSnackbar = useSnackbarStore((s) => s.show);
+  const queryClient = useQueryClient();
+
+  const [tipoGrupo, setTipoGrupo] = useState<TipoGrupo>("EQUIPO_COMPETICION");
+  const [sexFilter, setSexFilter] = useState<"ALL" | Sexo>("ALL");
+  const [draftGroups, setDraftGroups] = useState<
+    Record<TipoGrupo, DraftGroupMeta[]>
+  >({
+    EQUIPO_COMPETICION: [
+      { nombre_grupo: "Equipo 1" },
+      { nombre_grupo: "Equipo 2" },
+    ],
+    HABITACION: [
+      {
+        nombre_grupo: "Dormitorio Femenino A",
+        cupo_maximo: 8,
+        sexo_permitido: "F",
+      },
+      {
+        nombre_grupo: "Dormitorio Masculino A",
+        cupo_maximo: 8,
+        sexo_permitido: "M",
+      },
+    ],
+    DEVOCIONAL: [{ nombre_grupo: "Devocional 1" }],
+    CUADRANTE_SERVICIO: [{ nombre_grupo: "Turno Limpieza A" }],
+  });
+
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupCupo, setNewGroupCupo] = useState("8");
+  const [newGroupSex, setNewGroupSex] = useState<"" | Sexo>("");
+
+  const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
+  const { data: subgroupsData } = useSubgroupsQuery(activeEventId, tipoGrupo);
+
+  const { columns, unassigned, currentGroupByInscription } = useMemo(() => {
+    const serverGroups = subgroupsData?.grupos ?? [];
+    const assignedIds = new Set<number>();
+    const prevGroupMap = new Map<
+      number,
+      { nombre_grupo: string; es_capitan: boolean; cupo_maximo?: number | null }
+    >();
+
+    const colMap = new Map<string, BoardColumn>();
+
+    // Seed with draft/default empty columns
+    for (const draft of draftGroups[tipoGrupo]) {
+      colMap.set(draft.nombre_grupo, {
+        nombre_grupo: draft.nombre_grupo,
+        cupo_maximo: draft.cupo_maximo ?? null,
+        sexo_permitido: draft.sexo_permitido ?? null,
+        members: [],
+      });
+    }
+
+    // Merge server-persisted groups
+    for (const grp of serverGroups) {
+      const members: BoardParticipant[] = grp.integrantes.map((m) => {
+        assignedIds.add(m.inscripcion_id);
+        prevGroupMap.set(m.inscripcion_id, {
+          nombre_grupo: grp.nombre_grupo,
+          es_capitan: m.es_capitan,
+          cupo_maximo: grp.cupo_maximo,
+        });
+        return {
+          inscripcion_id: m.inscripcion_id,
+          nombre_completo: m.nombre_completo,
+          dni: m.dni,
+          sexo: m.sexo,
+          rol_evento: m.rol_evento,
+          es_capitan: m.es_capitan,
+        };
+      });
+
+      colMap.set(grp.nombre_grupo, {
+        nombre_grupo: grp.nombre_grupo,
+        cupo_maximo: grp.cupo_maximo ?? colMap.get(grp.nombre_grupo)?.cupo_maximo ?? null,
+        sexo_permitido:
+          grp.sexo_permitido ?? colMap.get(grp.nombre_grupo)?.sexo_permitido ?? null,
+        members,
+      });
+    }
+
+    let cols = Array.from(colMap.values());
+    if (tipoGrupo === "HABITACION" && sexFilter !== "ALL") {
+      cols = cols.filter(
+        (c) => !c.sexo_permitido || c.sexo_permitido === sexFilter
+      );
+    }
+
+    const unassignedList: BoardParticipant[] = enrollments
+      .filter((enr) => !assignedIds.has(enr.id) && enr.persona)
+      .filter((enr) => sexFilter === "ALL" || enr.persona?.sexo === sexFilter)
+      .map((enr) => ({
+        inscripcion_id: enr.id,
+        nombre_completo: enr.persona!.nombre_completo,
+        dni: enr.persona!.dni,
+        sexo: enr.persona!.sexo,
+        rol_evento: enr.rol_evento,
+      }));
+
+    return {
+      columns: cols,
+      unassigned: unassignedList,
+      currentGroupByInscription: prevGroupMap,
+    };
+  }, [draftGroups, enrollments, sexFilter, subgroupsData?.grupos, tipoGrupo]);
+
+  const handleAssignMember = async (
+    participant: BoardParticipant,
+    targetGroupName: string,
+    options?: { es_capitan?: boolean; cupo_maximo?: number | null }
+  ) => {
+    if (!activeEventId) return;
+    const previous = currentGroupByInscription.get(participant.inscripcion_id);
+
+    try {
+      await saacApi.assignSubgroups(activeEventId, [
+        {
+          inscripcion_id: participant.inscripcion_id,
+          tipo_grupo: tipoGrupo,
+          nombre_grupo: targetGroupName,
+          es_capitan: options?.es_capitan ?? false,
+          cupo_maximo:
+            tipoGrupo === "HABITACION" ? options?.cupo_maximo ?? null : null,
+        },
+      ]);
+      await queryClient.invalidateQueries({
+        queryKey: ["subgroups", activeEventId, tipoGrupo],
+      });
+
+      showSnackbar({
+        message: `${participant.nombre_completo} asignado a "${targetGroupName}".`,
+        tone: "success",
+        onUndo: previous
+          ? async () => {
+              await saacApi.assignSubgroups(activeEventId, [
+                {
+                  inscripcion_id: participant.inscripcion_id,
+                  tipo_grupo: tipoGrupo,
+                  nombre_grupo: previous.nombre_grupo,
+                  es_capitan: previous.es_capitan,
+                  cupo_maximo: previous.cupo_maximo ?? null,
+                },
+              ]);
+              await queryClient.invalidateQueries({
+                queryKey: ["subgroups", activeEventId, tipoGrupo],
+              });
+            }
+          : undefined,
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo asignar el participante.",
+        tone: "error",
+      });
+    }
+  };
+
+  const handleToggleCaptain = async (
+    participant: BoardParticipant,
+    groupName: string
+  ) => {
+    if (!activeEventId) return;
+    const nextCaptain = !participant.es_capitan;
+    try {
+      await saacApi.assignSubgroups(activeEventId, [
+        {
+          inscripcion_id: participant.inscripcion_id,
+          tipo_grupo: "EQUIPO_COMPETICION",
+          nombre_grupo: groupName,
+          es_capitan: nextCaptain,
+        },
+      ]);
+      await queryClient.invalidateQueries({
+        queryKey: ["subgroups", activeEventId, "EQUIPO_COMPETICION"],
+      });
+      showSnackbar({
+        message: nextCaptain
+          ? `${participant.nombre_completo} designado Capitán (C) de ${groupName}.`
+          : `Se quitó la capitanía a ${participant.nombre_completo}.`,
+        tone: "info",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Error actualizando capitanía.",
+        tone: "error",
+      });
+    }
+  };
+
+  const handleCreateDraftGroup = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = newGroupName.trim();
+    if (trimmed.length < 2) return;
+
+    setDraftGroups((prev) => ({
+      ...prev,
+      [tipoGrupo]: [
+        ...prev[tipoGrupo].filter((g) => g.nombre_grupo !== trimmed),
+        {
+          nombre_grupo: trimmed,
+          cupo_maximo:
+            tipoGrupo === "HABITACION" && newGroupCupo
+              ? Number(newGroupCupo)
+              : null,
+          sexo_permitido:
+            tipoGrupo === "HABITACION" && newGroupSex ? newGroupSex : null,
+        },
+      ],
+    }));
+    setNewGroupName("");
+    setNewGroupOpen(false);
+    showSnackbar({
+      message: `Grupo "${trimmed}" listo para recibir participantes.`,
+      tone: "info",
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+            Sub-grupos Multidimensionales
+          </h2>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            Equipos balanceados con Capitanes (C) y Habitaciones con segregación
+            estricta por sexo (M/F)
+          </p>
+        </div>
+
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setNewGroupOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Nuevo{" "}
+            {tipoGrupo === "HABITACION"
+              ? "Dormitorio"
+              : tipoGrupo === "EQUIPO_COMPETICION"
+              ? "Equipo"
+              : "Grupo"}
+          </button>
+        )}
+      </div>
+
+      {/* Dimension tabs + Sex filter */}
+      <Card className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+          {DIMENSIONS.map((dim) => {
+            const Icon = dim.icon;
+            const active = tipoGrupo === dim.id;
+            return (
+              <button
+                key={dim.id}
+                type="button"
+                onClick={() => setTipoGrupo(dim.id)}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition",
+                  active
+                    ? "bg-pine-600 text-white"
+                    : "bg-surface-subtle text-stone-700 hover:bg-stone-200/70 dark:bg-surface-darkSubtle dark:text-stone-300"
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {dim.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Sex filter (especially key for RF-4.2 Rooms) */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-stone-500">Sexo:</span>
+          {[
+            { id: "ALL" as const, label: "Todos" },
+            { id: "F" as const, label: "Femenino (F)" },
+            { id: "M" as const, label: "Masculino (M)" },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSexFilter(opt.id)}
+              className={cn(
+                "rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition",
+                sexFilter === opt.id
+                  ? "border-terracotta-500 bg-terracotta-50 text-terracotta-600 dark:bg-orange-950/60 dark:text-orange-300"
+                  : "border-stone-200 bg-surface-light text-stone-600 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      {/* Drag & Drop + 1-Tap Board */}
+      <DragDropBoard
+        tipoGrupo={tipoGrupo}
+        unassigned={unassigned}
+        columns={columns}
+        canEdit={canEdit}
+        onAssignMember={handleAssignMember}
+        onToggleCaptain={handleToggleCaptain}
+      />
+
+      {/* Create New Group / Room BottomSheet */}
+      <BottomSheet
+        open={newGroupOpen}
+        onClose={() => setNewGroupOpen(false)}
+        title={
+          tipoGrupo === "HABITACION"
+            ? "Crear Nueva Habitación"
+            : "Crear Nuevo Grupo"
+        }
+        subtitle="El grupo se persistirá al asignar su primer participante"
+      >
+        <form onSubmit={handleCreateDraftGroup} className="space-y-3.5">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Nombre del Grupo
+            </label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder={
+                tipoGrupo === "HABITACION"
+                  ? "Ej. Cabaña Femenina B"
+                  : "Ej. Equipo 3"
+              }
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+            />
+          </div>
+
+          {tipoGrupo === "HABITACION" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Cupo Máximo de Camas
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={newGroupCupo}
+                  onChange={(e) => setNewGroupCupo(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Segregación de Sexo
+                </label>
+                <select
+                  value={newGroupSex}
+                  onChange={(e) => setNewGroupSex(e.target.value as "" | Sexo)}
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                >
+                  <option value="">Automática según 1° integrante</option>
+                  <option value="F">Solo Femenino (F)</option>
+                  <option value="M">Solo Masculino (M)</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewGroupOpen(false)}
+              className="rounded-xl border border-stone-200 px-4 py-2 text-xs font-semibold"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-xl bg-pine-600 px-4 py-2 text-xs font-bold text-white hover:bg-pine-700"
+            >
+              Agregar al Tablero
+            </button>
+          </div>
+        </form>
+      </BottomSheet>
+    </div>
+  );
+}

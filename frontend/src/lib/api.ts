@@ -1,0 +1,332 @@
+import { useAuthStore } from "@/store/useAuthStore";
+import type {
+  AccountStatementDTO,
+  EnrollmentListDTO,
+  EventDTO,
+  EventFinancialSummaryDTO,
+  EventMedicalRecordsDTO,
+  EventSubgroupsDTO,
+  ExcelImportReportDTO,
+  InsuranceRosterDTO,
+  KitchenSummaryDTO,
+  MedicalRecordDTO,
+  MetodoPago,
+  RoleName,
+  Sexo,
+  TipoGrupo,
+  TokenResponseDTO,
+  TransportRosterDTO,
+  UserDTO,
+  UserListDTO,
+} from "@/types/saac";
+
+const API_BASE =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) || "/api/v1";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = useAuthStore.getState().token;
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (response.status === 401) {
+    useAuthStore.getState().logout();
+  }
+
+  if (!response.ok) {
+    let detail = `Error HTTP ${response.status}`;
+    try {
+      const errBody = await response.json();
+      if (typeof errBody?.detail === "string") {
+        detail = errBody.detail;
+      } else if (Array.isArray(errBody?.detail) && errBody.detail[0]?.msg) {
+        detail = errBody.detail[0].msg;
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new ApiError(response.status, detail);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+export const saacApi = {
+  // --- Auth ---
+  login: (username: string, password: string) =>
+    request<TokenResponseDTO>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+
+  me: () => request<UserDTO>("/auth/me"),
+
+  // --- Users & RBAC Admin ---
+  listUsers: (params?: {
+    role?: string;
+    activo?: string;
+    search?: string;
+  }) => {
+    const clean: Record<string, string> = {};
+    if (params?.role) clean.role = params.role;
+    if (params?.activo) clean.activo = params.activo;
+    if (params?.search) clean.search = params.search;
+    const qs = Object.keys(clean).length
+      ? `?${new URLSearchParams(clean).toString()}`
+      : "";
+    return request<UserListDTO>(`/users${qs}`);
+  },
+
+  createUser: (payload: {
+    nombre_completo: string;
+    email: string;
+    username?: string;
+    password: string;
+    roles: RoleName[];
+    activo?: boolean;
+  }) =>
+    request<UserDTO>("/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateUser: (
+    userId: number,
+    payload: {
+      nombre_completo?: string;
+      email?: string;
+      roles?: RoleName[];
+      activo?: boolean;
+    }
+  ) =>
+    request<UserDTO>(`/users/${userId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  resetUserPassword: (userId: number, new_password: string) =>
+    request<UserDTO>(`/users/${userId}/reset-password`, {
+      method: "PUT",
+      body: JSON.stringify({ new_password }),
+    }),
+
+  importExcel: (file: File, eventoId?: number | null) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (eventoId) {
+      formData.append("evento_id", String(eventoId));
+    }
+    return request<ExcelImportReportDTO>("/admin/import-excel", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  // --- Events ---
+  listEvents: () => request<EventDTO[]>("/events/"),
+
+  // --- Enrollments ---
+  listEventEnrollments: (eventId: number, params?: Record<string, string>) => {
+    const qs = params ? `?${new URLSearchParams(params).toString()}` : "";
+    return request<EnrollmentListDTO>(`/enrollments/event/${eventId}${qs}`);
+  },
+
+  // --- Financial Module (Phase 2) ---
+  getFinancialSummary: (eventId: number) =>
+    request<EventFinancialSummaryDTO>(`/events/${eventId}/financial-summary`),
+
+  getInscriptionStatement: (inscriptionId: number) =>
+    request<AccountStatementDTO>(`/inscriptions/${inscriptionId}/statement`),
+
+  createPayment: (payload: {
+    inscripcion_id: number;
+    monto: string;
+    metodo_pago: MetodoPago;
+    fecha_pago: string;
+    comprobante?: string;
+    observaciones?: string;
+  }) =>
+    request("/payments", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  createSalesCredit: (payload: {
+    inscripcion_id: number;
+    actividad: string;
+    monto: string;
+    fecha_acreditacion: string;
+    observaciones?: string;
+  }) =>
+    request("/sales-credits", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  createOfferingFund: (payload: {
+    evento_id: number;
+    origen: string;
+    monto_total: string;
+    fecha_ingreso: string;
+    observaciones?: string;
+  }) =>
+    request("/offerings/funds", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  assignOffering: (payload: {
+    inscripcion_id: number;
+    monto: string;
+    motivo: string;
+    fecha_asignacion: string;
+  }) =>
+    request("/offerings/assign", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  overrideTariff: (
+    inscriptionId: number,
+    payload: { nueva_tarifa: string; motivo: string }
+  ) =>
+    request(`/inscriptions/${inscriptionId}/tariff`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  // --- Medical & Kitchen (Phase 3) ---
+  getMedicalRecords: (eventId: number) =>
+    request<EventMedicalRecordsDTO>(`/events/${eventId}/medical-records`),
+
+  getKitchenSummary: (eventId: number) =>
+    request<KitchenSummaryDTO>(`/events/${eventId}/kitchen-summary`),
+
+  updateMedicalRecord: (
+    inscriptionId: number,
+    payload: Partial<MedicalRecordDTO>
+  ) =>
+    request<MedicalRecordDTO>(
+      `/inscriptions/${inscriptionId}/medical-record`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // --- Subgroups & Logistics (Phase 4) ---
+  getSubgroups: (eventId: number, tipoGrupo: TipoGrupo) =>
+    request<EventSubgroupsDTO>(`/events/${eventId}/subgroups/${tipoGrupo}`),
+
+  assignSubgroups: (
+    eventId: number,
+    asignaciones: Array<{
+      inscripcion_id: number;
+      tipo_grupo: TipoGrupo;
+      nombre_grupo: string;
+      es_capitan?: boolean;
+      cupo_maximo?: number | null;
+      sexo_permitido?: Sexo | null;
+      notas?: string | null;
+    }>
+  ) =>
+    request(`/events/${eventId}/subgroups/assign`, {
+      method: "POST",
+      body: JSON.stringify({ asignaciones }),
+    }),
+
+  getTransportRoster: (eventId: number) =>
+    request<TransportRosterDTO>(`/events/${eventId}/transport`),
+
+  updateTransport: (
+    inscriptionId: number,
+    payload: {
+      viaja_ida: boolean;
+      viaja_vuelta: boolean;
+      check_in_ida: boolean;
+      check_in_vuelta: boolean;
+      observaciones?: string | null;
+    }
+  ) =>
+    request(`/inscriptions/${inscriptionId}/transport`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  getInsuranceRoster: (eventId: number) =>
+    request<InsuranceRosterDTO>(`/events/${eventId}/reports/insurance`),
+
+  downloadReport: async (
+    eventId: number,
+    params: {
+      report_type: "insurance" | "transport" | "subgroups" | "kitchen";
+      format: "pdf" | "xlsx";
+      tipo_grupo?: TipoGrupo;
+    }
+  ) => {
+    const token = useAuthStore.getState().token;
+    const qs = new URLSearchParams({
+      report_type: params.report_type,
+      format: params.format,
+      ...(params.tipo_grupo ? { tipo_grupo: params.tipo_grupo } : {}),
+    });
+
+    const response = await fetch(
+      `${API_BASE}/events/${eventId}/reports/export?${qs.toString()}`,
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
+    );
+
+    if (!response.ok) {
+      let detail = `No se pudo generar el reporte (HTTP ${response.status})`;
+      try {
+        const body = await response.json();
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(response.status, detail);
+    }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename =
+      match?.[1] ||
+      `saac_${params.report_type}_evento_${eventId}.${params.format}`;
+
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  },
+};

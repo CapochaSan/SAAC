@@ -1,0 +1,74 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type { AppSection } from "@/types/saac";
+
+export type ThemeMode = "light" | "dark";
+
+interface AppState {
+  theme: ThemeMode;
+  activeSection: AppSection;
+  activeEventId: number | null;
+  campOfflineMode: boolean;
+  isOnline: boolean;
+  lastSyncedAt: string | null;
+  pendingMutationsCount: number;
+  globalSearchOpen: boolean;
+  quickPaymentInscriptionId: number | null;
+  quickMedicalInscriptionId: number | null;
+
+  toggleTheme: () => void;
+  setTheme: (theme: ThemeMode) => void;
+  setActiveSection: (section: AppSection) => void;
+  setActiveEventId: (eventId: number | null) => void;
+  setCampOfflineMode: (enabled: boolean) => void;
+  setIsOnline: (online: boolean) => void;
+  setLastSyncedAt: (iso: string | null) => void;
+  setPendingMutationsCount: (count: number) => void;
+  setGlobalSearchOpen: (open: boolean) => void;
+  openQuickPayment: (inscriptionId: number | null) => void;
+  openQuickMedical: (inscriptionId: number | null) => void;
+}
+
+export const useAppStore = create<AppState>()(
+  persist(
+    (set) => ({
+      theme: "light",
+      activeSection: "dashboard",
+      activeEventId: null,
+      campOfflineMode: false,
+      isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+      lastSyncedAt: null,
+      pendingMutationsCount: 0,
+      globalSearchOpen: false,
+      quickPaymentInscriptionId: null,
+      quickMedicalInscriptionId: null,
+
+      toggleTheme: () =>
+        set((state) => ({
+          theme: state.theme === "light" ? "dark" : "light",
+        })),
+      setTheme: (theme) => set({ theme }),
+      setActiveSection: (activeSection) => set({ activeSection }),
+      setActiveEventId: (activeEventId) => set({ activeEventId }),
+      setCampOfflineMode: (campOfflineMode) => set({ campOfflineMode }),
+      setIsOnline: (isOnline) => set({ isOnline }),
+      setLastSyncedAt: (lastSyncedAt) => set({ lastSyncedAt }),
+      setPendingMutationsCount: (pendingMutationsCount) =>
+        set({ pendingMutationsCount }),
+      setGlobalSearchOpen: (globalSearchOpen) => set({ globalSearchOpen }),
+      openQuickPayment: (quickPaymentInscriptionId) =>
+        set({ quickPaymentInscriptionId }),
+      openQuickMedical: (quickMedicalInscriptionId) =>
+        set({ quickMedicalInscriptionId }),
+    }),
+    {
+      name: "saac-app-preferences",
+      partialize: (state) => ({
+        theme: state.theme,
+        activeEventId: state.activeEventId,
+        campOfflineMode: state.campOfflineMode,
+        lastSyncedAt: state.lastSyncedAt,
+      }),
+    }
+  )
+);

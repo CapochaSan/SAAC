@@ -1,0 +1,298 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Banknote, Gift, Pizza } from "lucide-react";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { triggerPaymentCelebration } from "@/components/ui/CelebrationBurst";
+import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
+import { saacApi } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { useAppStore } from "@/store/useAppStore";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
+import type { MetodoPago } from "@/types/saac";
+
+type MovementTab = "payment" | "sales" | "offering";
+
+export function QuickPaymentSheet() {
+  const {
+    activeEventId,
+    quickPaymentInscriptionId,
+    openQuickPayment,
+  } = useAppStore();
+  const showSnackbar = useSnackbarStore((s) => s.show);
+  const queryClient = useQueryClient();
+
+  const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
+
+  const [tab, setTab] = useState<MovementTab>("payment");
+  const [selectedInscriptionId, setSelectedInscriptionId] = useState<string>("");
+  const [monto, setMonto] = useState("");
+  const [metodoPago, setMetodoPago] = useState<MetodoPago>("EFECTIVO");
+  const [comprobante, setComprobante] = useState("");
+  const [actividad, setActividad] = useState("Venta de Pizzas");
+  const [motivo, setMotivo] = useState("Beca parcial de ofrenda");
+  const [fecha, setFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [submitting, setSubmitting] = useState(false);
+
+  const isOpen = quickPaymentInscriptionId !== null;
+
+  useEffect(() => {
+    if (quickPaymentInscriptionId && quickPaymentInscriptionId > 0) {
+      setSelectedInscriptionId(String(quickPaymentInscriptionId));
+    } else if (enrollments.length > 0 && !selectedInscriptionId) {
+      setSelectedInscriptionId(String(enrollments[0].id));
+    }
+  }, [quickPaymentInscriptionId, enrollments, selectedInscriptionId]);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const inscriptionId = Number(selectedInscriptionId);
+    const numericAmount = Number(monto);
+
+    if (!inscriptionId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      showSnackbar({
+        message: "Ingresá un participante y un monto válido mayor a cero.",
+        tone: "warning",
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const normalizedAmount = numericAmount.toFixed(2);
+      if (tab === "payment") {
+        await saacApi.createPayment({
+          inscripcion_id: inscriptionId,
+          monto: normalizedAmount,
+          metodo_pago: metodoPago,
+          fecha_pago: fecha,
+          comprobante: comprobante.trim() || undefined,
+        });
+      } else if (tab === "sales") {
+        await saacApi.createSalesCredit({
+          inscripcion_id: inscriptionId,
+          actividad: actividad.trim(),
+          monto: normalizedAmount,
+          fecha_acreditacion: fecha,
+        });
+      } else {
+        await saacApi.assignOffering({
+          inscripcion_id: inscriptionId,
+          monto: normalizedAmount,
+          motivo: motivo.trim(),
+          fecha_asignacion: fecha,
+        });
+      }
+
+      // Check updated account statement to fire 100% completion celebration!
+      let completedNow = false;
+      try {
+        const statement = await saacApi.getInscriptionStatement(inscriptionId);
+        completedNow = statement.estado_pago === "COMPLETAMENTE_PAGO";
+      } catch {
+        // ignore secondary check failure
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["financial-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["enrollments"] }),
+        queryClient.invalidateQueries({ queryKey: ["statement", inscriptionId] }),
+      ]);
+
+      if (completedNow) {
+        triggerPaymentCelebration();
+        showSnackbar({
+          message: "¡Movimiento registrado y cuenta 100% COMPLETAMENTE PAGA!",
+          tone: "success",
+        });
+      } else {
+        showSnackbar({
+          message: "Movimiento financiero registrado correctamente.",
+          tone: "success",
+        });
+      }
+
+      setMonto("");
+      setComprobante("");
+      openQuickPayment(null);
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Error al registrar el movimiento financiero.",
+        tone: "error",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <BottomSheet
+      open={isOpen}
+      onClose={() => openQuickPayment(null)}
+      title="Registrar Movimiento Financiero"
+      subtitle="Cobranzas directas, créditos por autogestión (pizzas/locro) o becas de ofrendas"
+    >
+      {/* Movement type selector */}
+      <div className="mb-4 grid grid-cols-3 gap-2 rounded-xl bg-surface-subtle p-1 dark:bg-surface-darkSubtle">
+        {[
+          { id: "payment" as const, label: "Cobro", icon: Banknote },
+          { id: "sales" as const, label: "Ventas", icon: Pizza },
+          { id: "offering" as const, label: "Ofrenda", icon: Gift },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition",
+                active
+                  ? "bg-surface-light text-pine-700 shadow-sm dark:bg-surface-dark dark:text-pine-200"
+                  : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+            Participante
+          </label>
+          <select
+            required
+            value={selectedInscriptionId}
+            onChange={(e) => setSelectedInscriptionId(e.target.value)}
+            className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+          >
+            {enrollments.map((enr) => (
+              <option key={enr.id} value={enr.id}>
+                {enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`} — DNI{" "}
+                {enr.persona?.dni ?? "-"}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Monto (ARS)
+            </label>
+            <input
+              type="number"
+              min="1"
+              step="0.01"
+              required
+              value={monto}
+              onChange={(e) => setMonto(e.target.value)}
+              placeholder="Ej. 30000"
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Fecha
+            </label>
+            <input
+              type="date"
+              required
+              value={fecha}
+              onChange={(e) => setFecha(e.target.value)}
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+          </div>
+        </div>
+
+        {tab === "payment" && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                Método de Pago
+              </label>
+              <select
+                value={metodoPago}
+                onChange={(e) => setMetodoPago(e.target.value as MetodoPago)}
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+              >
+                <option value="EFECTIVO">Efectivo (Caja)</option>
+                <option value="TRANSFERENCIA">Transferencia Bancaria</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                N° Comprobante
+              </label>
+              <input
+                type="text"
+                value={comprobante}
+                onChange={(e) => setComprobante(e.target.value)}
+                placeholder="Ej. REC-045 / TRF-992"
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+              />
+            </div>
+          </div>
+        )}
+
+        {tab === "sales" && (
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Actividad de Autogestión
+            </label>
+            <input
+              type="text"
+              required
+              value={actividad}
+              onChange={(e) => setActividad(e.target.value)}
+              placeholder="Ej. Venta de Pizzas, Locro 25 de Mayo"
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+          </div>
+        )}
+
+        {tab === "offering" && (
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Motivo de Asignación de Beca
+            </label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ej. Beca parcial hermanos"
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => openQuickPayment(null)}
+            className="rounded-xl border border-stone-200 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="rounded-xl bg-pine-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-60"
+          >
+            {submitting ? "Guardando..." : "Confirmar Movimiento"}
+          </button>
+        </div>
+      </form>
+    </BottomSheet>
+  );
+}
