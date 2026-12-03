@@ -1,9 +1,15 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.domain.enums import EstadoPago, GrupoSanguineo, RolEvento
+from app.domain.enums import (
+    EstadoInscripcion,
+    EstadoPago,
+    GrupoSanguineo,
+    RolEvento,
+)
 from app.schemas.person import PersonCreate, PersonResponse
 
 
@@ -19,7 +25,18 @@ class EnrollmentCreate(BaseModel):
     persona: Optional[PersonCreate] = None
 
     rol_evento: RolEvento = RolEvento.ACAMPANTE
-    estado_pago: EstadoPago = EstadoPago.PENDIENTE
+    estado_pago: Optional[EstadoPago] = None
+    tarifa_asignada: Optional[Decimal] = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        decimal_places=2,
+        description="Sobreescritura manual de tarifa al inscribir (requiere tarifa_override_motivo).",
+    )
+    tarifa_override_motivo: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Motivo obligatorio si se sobreescribe la tarifa asignada manualmente.",
+    )
     va_colectivo_ida: bool = False
     va_colectivo_vuelta: bool = False
     obra_social: Optional[str] = Field(default=None, max_length=150)
@@ -28,12 +45,19 @@ class EnrollmentCreate(BaseModel):
     restriccion_alimentaria: Optional[str] = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
-    def validate_person_reference(self) -> "EnrollmentCreate":
+    def validate_enrollment_rules(self) -> "EnrollmentCreate":
         if (self.persona_id is None and self.persona is None) or (
             self.persona_id is not None and self.persona is not None
         ):
             raise ValueError(
                 "Debe especificar exactamente uno de: 'persona_id' o 'persona'."
+            )
+        if self.tarifa_asignada is not None and (
+            not self.tarifa_override_motivo
+            or not self.tarifa_override_motivo.strip()
+        ):
+            raise ValueError(
+                "Debe indicar un 'tarifa_override_motivo' obligatorio al sobreescribir la tarifa manualmente."
             )
         return self
 
@@ -47,7 +71,12 @@ class EnrollmentResponse(BaseModel):
     evento_id: int
     persona_id: int
     rol_evento: RolEvento
+    estado_inscripcion: EstadoInscripcion = EstadoInscripcion.PENDIENTE
     estado_pago: EstadoPago
+    tarifa_asignada: Decimal
+    tarifa_override_motivo: Optional[str] = None
+    tarifa_override_por_id: Optional[int] = None
+    tarifa_override_at: Optional[datetime] = None
     va_colectivo_ida: bool
     va_colectivo_vuelta: bool
     obra_social: Optional[str] = None

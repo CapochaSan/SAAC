@@ -6,16 +6,34 @@ from typing import Optional
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
+    MedicalRecordEntity,
+    OfferingAssignmentEntity,
+    OfferingFundEntity,
+    PaymentEntity,
     PersonEntity,
     RoleEntity,
+    SalesCreditEntity,
     UserEntity,
 )
-from app.domain.enums import EstadoPago, GrupoSanguineo, RolEvento, RoleName, Sexo
+from app.domain.enums import (
+    EstadoInscripcion,
+    EstadoPago,
+    GrupoSanguineo,
+    MetodoPago,
+    RolEvento,
+    RoleName,
+    Sexo,
+)
+from app.models.medical import MedicalRecordModel
 from app.repositories.sqlalchemy.models import (
     EnrollmentModel,
     EventModel,
+    OfferingAssignmentModel,
+    OfferingFundModel,
+    PaymentModel,
     PersonModel,
     RoleModel,
+    SalesCreditModel,
     UserModel,
 )
 
@@ -48,6 +66,11 @@ def event_model_to_entity(model: EventModel) -> EventEntity:
         nombre=model.nombre,
         anio=model.anio,
         costo_base=Decimal(model.costo_base),
+        costo_profe=(
+            Decimal(model.costo_profe)
+            if model.costo_profe is not None
+            else None
+        ),
         fecha_inicio=model.fecha_inicio,
         fecha_fin=model.fecha_fin,
         activo=model.activo,
@@ -83,7 +106,12 @@ def enrollment_model_to_entity(
         evento_id=model.evento_id,
         persona_id=model.persona_id,
         rol_evento=RolEvento(model.rol_evento),
+        estado_inscripcion=EstadoInscripcion(model.estado_inscripcion),
         estado_pago=EstadoPago(model.estado_pago),
+        tarifa_asignada=Decimal(model.tarifa_asignada),
+        tarifa_override_motivo=model.tarifa_override_motivo,
+        tarifa_override_por_id=model.tarifa_override_por_id,
+        tarifa_override_at=model.tarifa_override_at,
         va_colectivo_ida=model.va_colectivo_ida,
         va_colectivo_vuelta=model.va_colectivo_vuelta,
         obra_social=model.obra_social,
@@ -97,4 +125,94 @@ def enrollment_model_to_entity(
         created_at=model.created_at,
         updated_at=model.updated_at,
         persona=persona_entity,
+    )
+
+
+def payment_model_to_entity(model: PaymentModel) -> PaymentEntity:
+    return PaymentEntity(
+        id=model.id,
+        inscripcion_id=model.inscripcion_id,
+        evento_id=model.evento_id,
+        monto=Decimal(model.monto),
+        metodo_pago=MetodoPago(model.metodo_pago),
+        fecha_pago=model.fecha_pago,
+        comprobante=model.comprobante,
+        observaciones=model.observaciones,
+        registrado_por_id=model.registrado_por_id,
+        created_at=model.created_at,
+    )
+
+
+def sales_credit_model_to_entity(model: SalesCreditModel) -> SalesCreditEntity:
+    return SalesCreditEntity(
+        id=model.id,
+        inscripcion_id=model.inscripcion_id,
+        evento_id=model.evento_id,
+        actividad=model.actividad,
+        monto=Decimal(model.monto),
+        porcentaje_cubierto=Decimal(model.porcentaje_cubierto),
+        fecha_acreditacion=model.fecha_acreditacion,
+        observaciones=model.observaciones,
+        registrado_por_id=model.registrado_por_id,
+        created_at=model.created_at,
+    )
+
+
+def offering_fund_model_to_entity(
+    model: OfferingFundModel,
+) -> OfferingFundEntity:
+    return OfferingFundEntity(
+        id=model.id,
+        evento_id=model.evento_id,
+        origen=model.origen,
+        monto_total=Decimal(model.monto_total),
+        fecha_ingreso=model.fecha_ingreso,
+        observaciones=model.observaciones,
+        registrado_por_id=model.registrado_por_id,
+        created_at=model.created_at,
+    )
+
+
+def offering_assignment_model_to_entity(
+    model: OfferingAssignmentModel,
+) -> OfferingAssignmentEntity:
+    return OfferingAssignmentEntity(
+        id=model.id,
+        evento_id=model.evento_id,
+        inscripcion_id=model.inscripcion_id,
+        offering_fund_id=model.offering_fund_id,
+        monto=Decimal(model.monto),
+        motivo=model.motivo,
+        fecha_asignacion=model.fecha_asignacion,
+        asignado_por_id=model.asignado_por_id,
+        created_at=model.created_at,
+    )
+
+
+def medical_record_model_to_entity(
+    model: MedicalRecordModel,
+) -> MedicalRecordEntity:
+    return MedicalRecordEntity(
+        id=model.id,
+        persona_id=model.persona_id,
+        obra_social=model.obra_social,
+        numero_afiliado=model.numero_afiliado,
+        grupo_sanguineo=(
+            GrupoSanguineo(model.grupo_sanguineo)
+            if model.grupo_sanguineo is not None
+            else None
+        ),
+        alergias=model.alergias,
+        afecciones_cardiacas=model.afecciones_cardiacas,
+        afecciones_asmaticas=model.afecciones_asmaticas,
+        condiciones_aire_libre=model.condiciones_aire_libre,
+        restricciones_alimentarias=model.restricciones_alimentarias,
+        menu_especial=model.menu_especial,
+        tutor_nombre=model.tutor_nombre,
+        tutor_telefono_emergencia=model.tutor_telefono_emergencia,
+        dni_dorso_url=model.dni_dorso_url,
+        dni_reverso_url=model.dni_reverso_url,
+        observaciones_medicas=model.observaciones_medicas,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
     )

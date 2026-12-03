@@ -54,7 +54,7 @@ def test_user_multi_role_checks() -> None:
     user = UserEntity(
         id=1,
         username="profe_cocina",
-        email="multi@saac.local",
+        email="multi@saac.org",
         nombre_completo="Ana Multirol",
         hashed_password="hash",
         roles=[

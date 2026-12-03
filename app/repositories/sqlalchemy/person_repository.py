@@ -5,6 +5,7 @@ from typing import List, Optional
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import EntityNotFoundError
 from app.domain.entities import PersonEntity
 from app.repositories.interfaces import PersonRepositoryInterface
 from app.repositories.sqlalchemy.mappers import person_model_to_entity
@@ -28,6 +29,30 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
             tutor_telefono=person.tutor_telefono,
         )
         self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return person_model_to_entity(model)
+
+    async def update(self, person: PersonEntity) -> PersonEntity:
+        assert person.id is not None
+        stmt = select(PersonModel).where(PersonModel.id == person.id)
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró la persona con id={person.id}."
+            )
+
+        model.nombre_completo = person.nombre_completo
+        model.fecha_nacimiento = person.fecha_nacimiento
+        model.sexo = person.sexo.value
+        if person.direccion is not None:
+            model.direccion = person.direccion
+        if person.tutor_nombre is not None:
+            model.tutor_nombre = person.tutor_nombre
+        if person.tutor_telefono is not None:
+            model.tutor_telefono = person.tutor_telefono
+
         await self._session.flush()
         await self._session.refresh(model)
         return person_model_to_entity(model)

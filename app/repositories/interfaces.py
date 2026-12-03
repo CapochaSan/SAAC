@@ -1,16 +1,29 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List, Optional, Sequence, Tuple
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
+    MedicalRecordEntity,
+    OfferingAssignmentEntity,
+    OfferingFundEntity,
+    PaymentEntity,
     PersonEntity,
     RoleEntity,
+    SalesCreditEntity,
     UserEntity,
 )
-from app.domain.enums import EstadoPago, RolEvento, RoleName
+from app.domain.enums import (
+    EstadoInscripcion,
+    EstadoPago,
+    GrupoSanguineo,
+    RolEvento,
+    RoleName,
+)
 
 
 class UserRepositoryInterface(ABC):
@@ -61,6 +74,10 @@ class EventRepositoryInterface(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def get_latest_active(self) -> Optional[EventEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
     async def list_events(
         self,
         *,
@@ -77,6 +94,10 @@ class PersonRepositoryInterface(ABC):
 
     @abstractmethod
     async def create(self, person: PersonEntity) -> PersonEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update(self, person: PersonEntity) -> PersonEntity:
         raise NotImplementedError
 
     @abstractmethod
@@ -130,4 +151,132 @@ class EnrollmentRepositoryInterface(ABC):
         skip: int = 0,
         limit: int = 100,
     ) -> Tuple[List[EnrollmentEntity], int]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_payment_status(
+        self, enrollment_id: int, estado_pago: EstadoPago
+    ) -> EnrollmentEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_tariff_override(
+        self,
+        enrollment_id: int,
+        *,
+        tarifa_asignada: Decimal,
+        motivo: str,
+        override_por_id: Optional[int],
+        override_at: datetime,
+        estado_pago: EstadoPago,
+    ) -> EnrollmentEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_medical_sync_and_status(
+        self,
+        enrollment_id: int,
+        *,
+        estado_inscripcion: Optional[EstadoInscripcion] = None,
+        va_colectivo_ida: Optional[bool] = None,
+        va_colectivo_vuelta: Optional[bool] = None,
+        obra_social: Optional[str] = None,
+        grupo_sanguineo: Optional[GrupoSanguineo] = None,
+        alergias_condiciones: Optional[str] = None,
+        restriccion_alimentaria: Optional[str] = None,
+    ) -> EnrollmentEntity:
+        raise NotImplementedError
+
+
+class FinancialRepositoryInterface(ABC):
+    """Port for financial movements, offering pool, and aggregations."""
+
+    @abstractmethod
+    async def create_payment(self, payment: PaymentEntity) -> PaymentEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_payments_by_inscription(
+        self, inscripcion_id: int
+    ) -> List[PaymentEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def create_sales_credit(
+        self, credit: SalesCreditEntity
+    ) -> SalesCreditEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_sales_credits_by_inscription(
+        self, inscripcion_id: int
+    ) -> List[SalesCreditEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def create_offering_fund(
+        self, fund: OfferingFundEntity
+    ) -> OfferingFundEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_offering_fund_by_id(
+        self, fund_id: int
+    ) -> Optional[OfferingFundEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def create_offering_assignment(
+        self, assignment: OfferingAssignmentEntity
+    ) -> OfferingAssignmentEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_offering_assignments_by_inscription(
+        self, inscripcion_id: int
+    ) -> List[OfferingAssignmentEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_inscription_totals(
+        self, inscripcion_id: int
+    ) -> Tuple[Decimal, Decimal, Decimal]:
+        """Return ``(pagos_directos, credito_ventas, subsidio_ofrendas)``."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_event_offering_pool_balances(
+        self, evento_id: int, *, lock_for_update: bool = False
+    ) -> Tuple[Decimal, Decimal]:
+        """Return ``(total_pozo, total_asignado)`` for an event's offering pool."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_event_financial_aggregates(
+        self, evento_id: int
+    ) -> Dict[str, Any]:
+        """Return consolidated SQL aggregates for an event's financial dashboard."""
+        raise NotImplementedError
+
+
+class MedicalRecordRepositoryInterface(ABC):
+    """Port for participant Medical Records (Ficha Médica) persistence."""
+
+    @abstractmethod
+    async def get_by_persona_id(
+        self, persona_id: int
+    ) -> Optional[MedicalRecordEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def upsert_for_persona(
+        self, record: MedicalRecordEntity
+    ) -> MedicalRecordEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_event_enrollments_with_medical_records(
+        self, evento_id: int
+    ) -> List[Tuple[EnrollmentEntity, Optional[MedicalRecordEntity]]]:
+        """Return all event enrollments paired with their Person's MedicalRecord."""
         raise NotImplementedError

@@ -1,33 +1,77 @@
-"""Domain layer: enums, value objects, and core business entities."""
+"""Domain layer: enums, value objects, financial rules, and core business entities."""
 
 from app.domain.entities import (
+    AccountStatementEntity,
     EnrollmentEntity,
     EventEntity,
+    EventFinancialSummaryEntity,
+    EventMedicalRecordEntity,
+    FinancialMovementEntity,
+    KitchenParticipantEntity,
+    KitchenSummaryEntity,
+    MedicalRecordEntity,
+    OfferingAssignmentEntity,
+    OfferingFundEntity,
+    PaymentEntity,
     PersonEntity,
     RoleEntity,
+    SalesCreditEntity,
     UserEntity,
 )
 from app.domain.enums import (
+    EstadoInscripcion,
     EstadoPago,
     GrupoSanguineo,
+    MetodoPago,
     RolEvento,
     RoleName,
     Sexo,
+    TipoMovimientoFinanciero,
 )
-from app.domain.value_objects import DNI, DateRange, MoneyAmount
+from app.domain.financial_rules import (
+    calculate_account_balance,
+    calculate_role_tariff,
+    calculate_sales_credit_percentage,
+    classify_payment_status,
+)
+from app.domain.value_objects import (
+    DNI,
+    DateRange,
+    MoneyAmount,
+    PositiveMoneyAmount,
+)
 
 __all__ = [
+    "AccountStatementEntity",
     "DNI",
     "DateRange",
     "EnrollmentEntity",
+    "EstadoInscripcion",
     "EstadoPago",
     "EventEntity",
+    "EventFinancialSummaryEntity",
+    "EventMedicalRecordEntity",
+    "FinancialMovementEntity",
     "GrupoSanguineo",
+    "KitchenParticipantEntity",
+    "KitchenSummaryEntity",
+    "MedicalRecordEntity",
+    "MetodoPago",
     "MoneyAmount",
+    "OfferingAssignmentEntity",
+    "OfferingFundEntity",
+    "PaymentEntity",
     "PersonEntity",
+    "PositiveMoneyAmount",
     "RolEvento",
     "RoleEntity",
     "RoleName",
+    "SalesCreditEntity",
     "Sexo",
+    "TipoMovimientoFinanciero",
     "UserEntity",
+    "calculate_account_balance",
+    "calculate_role_tariff",
+    "calculate_sales_credit_percentage",
+    "classify_payment_status",
 ]

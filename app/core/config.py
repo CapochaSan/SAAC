@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
+    # Webhooks
+    GOOGLE_FORMS_WEBHOOK_SECRET: str = Field(
+        default="",
+        description="Optional shared secret validated against X-Webhook-Secret header.",
+    )
+
     # CORS
     CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://localhost:5173"]

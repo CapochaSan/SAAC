@@ -61,3 +61,16 @@ class MoneyAmount:
         if dec < Decimal("0.00"):
             raise DomainValidationError("El monto no puede ser negativo.")
         object.__setattr__(self, "amount", dec)
+
+
+@dataclass(frozen=True)
+class PositiveMoneyAmount:
+    """Value object representing a strictly positive (> 0) monetary amount."""
+
+    amount: Decimal
+
+    def __post_init__(self) -> None:
+        validated = MoneyAmount(self.amount).amount
+        if validated <= Decimal("0.00"):
+            raise DomainValidationError("El monto debe ser mayor a cero.")
+        object.__setattr__(self, "amount", validated)

@@ -66,7 +66,7 @@ Documentación interactiva disponible en:
 - Swagger UI: `http://127.0.0.1:8000/docs`
 - ReDoc: `http://127.0.0.1:8000/redoc`
 
-## Endpoints Implementados (Fase 1)
+## Endpoints Implementados (Fases 1, 2 y 3)
 
 | Método | Endpoint | Roles Permitidos | Descripción |
 | :--- | :--- | :--- | :--- |
@@ -80,8 +80,19 @@ Documentación interactiva disponible en:
 | `POST` | `/api/v1/persons/` | `Admin`, `Tesorero`, `Profe` | Registrar una persona |
 | `GET` | `/api/v1/persons/` | Autenticado | Listar / buscar personas por nombre o DNI |
 | `GET` | `/api/v1/persons/{person_id}` | Autenticado | Detalle de una persona |
-| `POST` | `/api/v1/enrollments/` | `Admin`, `Tesorero`, `Profe` | Registrar inscripción (por `persona_id` o `persona` embebida) |
+| `POST` | `/api/v1/enrollments/` | `Admin`, `Tesorero`, `Profe` | Registrar inscripción (tarifa automática por rol o sobreescritura auditada) |
 | `GET` | `/api/v1/enrollments/event/{event_id}` | Autenticado | Listado filtrado (`rol_evento`, `estado_pago`, colectivos, restricciones alimentarias, alergias, búsqueda) |
+| `POST` | `/api/v1/payments` | `Admin`, `Tesorero` | Registrar cobranza directa (`EFECTIVO` / `TRANSFERENCIA`) |
+| `POST` | `/api/v1/sales-credits` | `Admin`, `Tesorero` | Acreditar ventas de autogestión (pizzas, locro) con % cubierto automático |
+| `POST` | `/api/v1/offerings/funds` | `Admin`, `Tesorero` | Registrar ingreso al pozo de ofrendas del evento |
+| `POST` | `/api/v1/offerings/assign` | `Admin`, `Tesorero` | Asignar subsidios/becas del pozo de ofrendas (ACID) |
+| `PATCH` | `/api/v1/inscriptions/{inscription_id}/tariff` | `Admin`, `Tesorero` | Sobreescritura manual auditada de tarifa (motivo obligatorio) |
+| `GET` | `/api/v1/events/{event_id}/financial-summary` | `Admin`, `Tesorero` | Dashboard financiero consolidado del evento |
+| `GET` | `/api/v1/inscriptions/{inscription_id}/statement` | `Admin`, `Tesorero`, `Profe` | Cuenta corriente individual con historial de movimientos |
+| `POST` | `/api/v1/webhooks/google-forms` | Webhook (`X-Webhook-Secret` opcional) | Ingesta asíncrona `202 Accepted` con `BackgroundTasks` y upsert por DNI (CU-01) |
+| `GET` | `/api/v1/events/{event_id}/medical-records` | `Admin`, `Profe`, `Cocina`, `Medico` | Listado de fichas médicas del evento (sin datos financieros) |
+| `GET` | `/api/v1/events/{event_id}/kitchen-summary` | `Admin`, `Profe`, `Cocina`, `Medico` | Reporte consolidado de Cocina (menús especiales y alergias alimentarias) |
+| `PUT` | `/api/v1/inscriptions/{inscription_id}/medical-record` | `Admin`, `Profe`, `Medico` | Edición manual de ficha médica desde panel administrativo/médico |
 
 ## Ejecutar Pruebas
 

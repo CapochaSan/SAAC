@@ -22,6 +22,7 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
             nombre=event.nombre,
             anio=event.anio,
             costo_base=event.costo_base,
+            costo_profe=event.costo_profe,
             fecha_inicio=event.fecha_inicio,
             fecha_fin=event.fecha_fin,
             activo=event.activo,
@@ -43,6 +44,17 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
         stmt = select(EventModel).where(
             EventModel.nombre == nombre,
             EventModel.anio == anio,
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        return event_model_to_entity(model) if model else None
+
+    async def get_latest_active(self) -> Optional[EventEntity]:
+        stmt = (
+            select(EventModel)
+            .where(EventModel.activo.is_(True))
+            .order_by(EventModel.anio.desc(), EventModel.fecha_inicio.desc(), EventModel.id.desc())
+            .limit(1)
         )
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()

@@ -28,11 +28,13 @@ router = APIRouter(prefix="/enrollments", tags=["Inscripciones"])
 async def create_enrollment(
     payload: EnrollmentCreate,
     enrollment_service: EnrollmentService = Depends(get_enrollment_service),
-    _: UserEntity = Depends(
+    current_user: UserEntity = Depends(
         require_roles(RoleName.ADMIN, RoleName.TESORERO, RoleName.PROFE)
     ),
 ) -> EnrollmentResponse:
-    created = await enrollment_service.create_enrollment(payload)
+    created = await enrollment_service.create_enrollment(
+        payload, actor_user_id=current_user.id
+    )
     return EnrollmentResponse.model_validate(created)
 
 

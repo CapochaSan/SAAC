@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from decimal import Decimal
 from typing import List, Optional, Tuple
 
 from app.core.exceptions import (
@@ -9,7 +11,12 @@ from app.core.exceptions import (
 )
 from app.domain.entities import EnrollmentEntity, PersonEntity
 from app.domain.enums import EstadoPago, RolEvento
-from app.domain.value_objects import DNI
+from app.domain.financial_rules import (
+    ZERO,
+    calculate_role_tariff,
+    classify_payment_status,
+)
+from app.domain.value_objects import DNI, MoneyAmount
 from app.repositories.interfaces import (
     EnrollmentRepositoryInterface,
     EventRepositoryInterface,
@@ -31,7 +38,12 @@ class EnrollmentService:
         self._event_repo = event_repository
         self._person_repo = person_repository
 
-    async def create_enrollment(self, data: EnrollmentCreate) -> EnrollmentEntity:
+    async def create_enrollment(
+        self,
+        data: EnrollmentCreate,
+        *,
+        actor_user_id: Optional[int] = None,
+    ) -> EnrollmentEntity:
         # 1. Verify event exists and is active
         event = await self._event_repo.get_by_id(data.evento_id)
         if event is None:
@@ -96,12 +108,49 @@ class EnrollmentService:
                 f"ya se encuentra inscripta en el evento '{event.nombre}'."
             )
 
-        # 4. Persist enrollment
+        # 4. Compute assigned tariff according to ERS v1.0 role rules or audited override
+        tarifa_override_motivo: Optional[str] = None
+        tarifa_override_por_id: Optional[int] = None
+        tarifa_override_at: Optional[datetime] = None
+
+        if data.tarifa_asignada is not None:
+            motivo = (data.tarifa_override_motivo or "").strip()
+            if not motivo:
+                raise BusinessRuleViolationError(
+                    "Se requiere un motivo obligatorio para sobreescribir la tarifa manualmente."
+                )
+            tarifa_asignada: Decimal = MoneyAmount(data.tarifa_asignada).amount
+            tarifa_override_motivo = motivo
+            tarifa_override_por_id = actor_user_id
+            tarifa_override_at = datetime.now(timezone.utc)
+        else:
+            tarifa_asignada = calculate_role_tariff(
+                rol_evento=data.rol_evento,
+                costo_base=event.costo_base,
+                costo_profe=event.costo_profe,
+            )
+
+        initial_status = (
+            data.estado_pago
+            if data.estado_pago is not None
+            else classify_payment_status(
+                tarifa_asignada=tarifa_asignada,
+                pagos_directos=ZERO,
+                credito_ventas=ZERO,
+                subsidio_ofrendas=ZERO,
+            )
+        )
+
+        # 5. Persist enrollment
         enrollment = EnrollmentEntity(
             evento_id=data.evento_id,
             persona_id=person.id,
             rol_evento=data.rol_evento,
-            estado_pago=data.estado_pago,
+            estado_pago=initial_status,
+            tarifa_asignada=tarifa_asignada,
+            tarifa_override_motivo=tarifa_override_motivo,
+            tarifa_override_por_id=tarifa_override_por_id,
+            tarifa_override_at=tarifa_override_at,
             va_colectivo_ida=data.va_colectivo_ida,
             va_colectivo_vuelta=data.va_colectivo_vuelta,
             obra_social=data.obra_social.strip() if data.obra_social else None,

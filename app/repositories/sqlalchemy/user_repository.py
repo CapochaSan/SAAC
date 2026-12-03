@@ -21,6 +21,7 @@ DEFAULT_ROLE_DESCRIPTIONS: Dict[RoleName, str] = {
     RoleName.COCINA: "Consulta de restricciones alimentarias y logística de comedor",
     RoleName.PROFE: "Gestión de acampantes, grupos y seguimiento médico",
     RoleName.ENCARGADO_PIEZA: "Organización y control de habitaciones/piezas",
+    RoleName.MEDICO: "Consulta y actualización de fichas médicas y alertas de salud",
 }
 
 

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
 from app.core.database import Base
+import app.models.medical  # noqa: F401 - register medical ORM models in Base.metadata
 import app.repositories.sqlalchemy.models  # noqa: F401 - register ORM models in Base.metadata
 
 config = context.config

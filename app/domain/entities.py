@@ -3,10 +3,25 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional
 
-from app.domain.enums import EstadoPago, GrupoSanguineo, RolEvento, RoleName, Sexo
-from app.domain.value_objects import DNI, DateRange, MoneyAmount
+from app.domain.enums import (
+    EstadoInscripcion,
+    EstadoPago,
+    GrupoSanguineo,
+    MetodoPago,
+    RolEvento,
+    RoleName,
+    Sexo,
+    TipoMovimientoFinanciero,
+)
+from app.domain.financial_rules import DEFAULT_PROFE_TARIFF_FACTOR, quantize_money
+from app.domain.value_objects import (
+    DNI,
+    DateRange,
+    MoneyAmount,
+    PositiveMoneyAmount,
+)
 
 
 @dataclass
@@ -54,15 +69,23 @@ class EventEntity:
     fecha_inicio: date
     fecha_fin: date
     activo: bool = True
+    costo_profe: Optional[Decimal] = None
     id: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
     def __post_init__(self) -> None:
         self.nombre = self.nombre.strip()
-        validated_money = MoneyAmount(self.costo_base)
-        self.costo_base = validated_money.amount
+        self.costo_base = MoneyAmount(self.costo_base).amount
+        if self.costo_profe is not None:
+            self.costo_profe = MoneyAmount(self.costo_profe).amount
         DateRange(self.fecha_inicio, self.fecha_fin)
+
+    @property
+    def tarifa_profe_efectiva(self) -> Decimal:
+        if self.costo_profe is not None:
+            return self.costo_profe
+        return quantize_money(self.costo_base * DEFAULT_PROFE_TARIFF_FACTOR)
 
     @property
     def duration_days(self) -> int:
@@ -100,13 +123,65 @@ class PersonEntity:
 
 
 @dataclass
+class MedicalRecordEntity:
+    """Domain entity for a Person's sensitive Medical Record (Ficha Médica)."""
+
+    persona_id: int
+    obra_social: Optional[str] = None
+    numero_afiliado: Optional[str] = None
+    grupo_sanguineo: Optional[GrupoSanguineo] = None
+    alergias: Optional[str] = None
+    afecciones_cardiacas: Optional[str] = None
+    afecciones_asmaticas: Optional[str] = None
+    condiciones_aire_libre: Optional[str] = None
+    restricciones_alimentarias: Optional[str] = None
+    menu_especial: Optional[str] = None
+    tutor_nombre: Optional[str] = None
+    tutor_telefono_emergencia: Optional[str] = None
+    dni_dorso_url: Optional[str] = None
+    dni_reverso_url: Optional[str] = None
+    observaciones_medicas: Optional[str] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    @property
+    def condiciones_consolidadas(self) -> Optional[str]:
+        parts = [
+            f"Alergias: {self.alergias}" if self.alergias else None,
+            (
+                f"Cardíacas: {self.afecciones_cardiacas}"
+                if self.afecciones_cardiacas
+                else None
+            ),
+            (
+                f"Asmáticas: {self.afecciones_asmaticas}"
+                if self.afecciones_asmaticas
+                else None
+            ),
+            (
+                f"Aire libre: {self.condiciones_aire_libre}"
+                if self.condiciones_aire_libre
+                else None
+            ),
+        ]
+        filtered = [part for part in parts if part]
+        return " | ".join(filtered) if filtered else None
+
+
+@dataclass
 class EnrollmentEntity:
     """Domain entity for an Event Enrollment (Inscripción)."""
 
     evento_id: int
     persona_id: int
     rol_evento: RolEvento = RolEvento.ACAMPANTE
-    estado_pago: EstadoPago = EstadoPago.PENDIENTE
+    estado_inscripcion: EstadoInscripcion = EstadoInscripcion.PENDIENTE
+    estado_pago: EstadoPago = EstadoPago.SIN_SALDO_A_FAVOR
+    tarifa_asignada: Decimal = Decimal("0.00")
+    tarifa_override_motivo: Optional[str] = None
+    tarifa_override_por_id: Optional[int] = None
+    tarifa_override_at: Optional[datetime] = None
     va_colectivo_ida: bool = False
     va_colectivo_vuelta: bool = False
     obra_social: Optional[str] = None
@@ -118,6 +193,195 @@ class EnrollmentEntity:
     updated_at: Optional[datetime] = None
     persona: Optional[PersonEntity] = None
 
+    def __post_init__(self) -> None:
+        self.tarifa_asignada = MoneyAmount(self.tarifa_asignada).amount
+
     @property
     def is_settled(self) -> bool:
-        return self.estado_pago in {EstadoPago.PAGADO, EstadoPago.BECADO}
+        return self.estado_pago in {
+            EstadoPago.COMPLETAMENTE_PAGO,
+            EstadoPago.PAGADO,
+            EstadoPago.BECADO,
+        }
+
+
+@dataclass
+class EventMedicalRecordEntity:
+    """Projection joining an Event Enrollment, Person, and Medical Record (no financial data)."""
+
+    inscripcion_id: int
+    evento_id: int
+    persona_id: int
+    dni: str
+    nombre_completo: str
+    fecha_nacimiento: date
+    edad: int
+    sexo: Sexo
+    rol_evento: RolEvento
+    estado_inscripcion: EstadoInscripcion
+    ficha_medica: Optional[MedicalRecordEntity] = None
+
+
+@dataclass
+class KitchenParticipantEntity:
+    """Kitchen-focused projection for participants requiring special menus or with food allergies."""
+
+    inscripcion_id: int
+    persona_id: int
+    dni: str
+    nombre_completo: str
+    edad: int
+    rol_evento: RolEvento
+    menu_especial: Optional[str] = None
+    restricciones_alimentarias: Optional[str] = None
+    alergias: Optional[str] = None
+    tutor_nombre: Optional[str] = None
+    tutor_telefono_emergencia: Optional[str] = None
+
+
+@dataclass
+class KitchenSummaryEntity:
+    """Consolidated Kitchen summary report for an Event (strictly excludes financial info)."""
+
+    evento_id: int
+    evento_nombre: str
+    total_inscriptos: int
+    total_con_restricciones_o_menu_especial: int
+    resumen_por_categoria: Dict[str, int] = field(default_factory=dict)
+    participantes: List[KitchenParticipantEntity] = field(default_factory=list)
+
+
+@dataclass
+class PaymentEntity:
+    """Domain entity for a direct payment (Efectivo / Transferencia)."""
+
+    inscripcion_id: int
+    evento_id: int
+    monto: Decimal
+    metodo_pago: MetodoPago
+    fecha_pago: date
+    comprobante: Optional[str] = None
+    observaciones: Optional[str] = None
+    registrado_por_id: Optional[int] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        self.monto = PositiveMoneyAmount(self.monto).amount
+
+
+@dataclass
+class SalesCreditEntity:
+    """Domain entity for a self-financing sales credit (e.g., pizzas, locro)."""
+
+    inscripcion_id: int
+    evento_id: int
+    actividad: str
+    monto: Decimal
+    porcentaje_cubierto: Decimal
+    fecha_acreditacion: date
+    observaciones: Optional[str] = None
+    registrado_por_id: Optional[int] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        self.actividad = self.actividad.strip()
+        self.monto = PositiveMoneyAmount(self.monto).amount
+        self.porcentaje_cubierto = MoneyAmount(self.porcentaje_cubierto).amount
+
+
+@dataclass
+class OfferingFundEntity:
+    """Domain entity representing an incoming deposit into an event's offering pool."""
+
+    evento_id: int
+    origen: str
+    monto_total: Decimal
+    fecha_ingreso: date
+    observaciones: Optional[str] = None
+    registrado_por_id: Optional[int] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        self.origen = self.origen.strip()
+        self.monto_total = PositiveMoneyAmount(self.monto_total).amount
+
+
+@dataclass
+class OfferingAssignmentEntity:
+    """Domain entity representing a subsidy/scholarship assigned from offerings."""
+
+    evento_id: int
+    inscripcion_id: int
+    monto: Decimal
+    motivo: str
+    fecha_asignacion: date
+    offering_fund_id: Optional[int] = None
+    asignado_por_id: Optional[int] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        self.motivo = self.motivo.strip()
+        self.monto = PositiveMoneyAmount(self.monto).amount
+
+
+@dataclass
+class FinancialMovementEntity:
+    """Unified ledger entry inside an individual account statement."""
+
+    tipo: TipoMovimientoFinanciero
+    movimiento_id: int
+    fecha: date
+    monto: Decimal
+    descripcion: str
+    metodo_pago: Optional[MetodoPago] = None
+    comprobante: Optional[str] = None
+    porcentaje_cubierto: Optional[Decimal] = None
+    created_at: Optional[datetime] = None
+
+
+@dataclass
+class AccountStatementEntity:
+    """Detailed individual account statement (Cuenta Corriente)."""
+
+    inscripcion_id: int
+    evento_id: int
+    persona_id: int
+    persona_nombre: str
+    persona_dni: str
+    rol_evento: RolEvento
+    tarifa_asignada: Decimal
+    tarifa_override_motivo: Optional[str]
+    total_pagos_directos: Decimal
+    total_credito_ventas: Decimal
+    total_subsidio_ofrendas: Decimal
+    total_acreditado: Decimal
+    saldo_faltante: Decimal
+    porcentaje_cubierto: Decimal
+    estado_pago: EstadoPago
+    movimientos: List[FinancialMovementEntity] = field(default_factory=list)
+
+
+@dataclass
+class EventFinancialSummaryEntity:
+    """Consolidated managerial financial dashboard for an Event."""
+
+    evento_id: int
+    evento_nombre: str
+    costo_base: Decimal
+    total_inscriptos: int
+    presupuesto_total_evento: Decimal
+    total_efectivo: Decimal
+    total_transferencias: Decimal
+    total_pagos_directos: Decimal
+    total_ventas_autogestion: Decimal
+    total_ofrendas_pozo: Decimal
+    total_ofrendas_asignadas: Decimal
+    total_ofrendas_sin_asignar: Decimal
+    total_recaudado_imputado: Decimal
+    saldo_pendiente_global: Decimal
+    porcentaje_ejecucion_presupuesto: Decimal
+    distribucion_estados: Dict[str, int] = field(default_factory=dict)

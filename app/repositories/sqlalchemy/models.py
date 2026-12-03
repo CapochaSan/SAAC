@@ -22,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.medical import MedicalRecordModel  # noqa: F401
 
 
 def _utcnow() -> datetime:
@@ -103,6 +104,10 @@ class EventModel(Base):
         UniqueConstraint("nombre", "anio", name="uq_events_nombre_anio"),
         CheckConstraint("fecha_fin >= fecha_inicio", name="ck_events_fecha_rango"),
         CheckConstraint("costo_base >= 0", name="ck_events_costo_base_non_negative"),
+        CheckConstraint(
+            "costo_profe IS NULL OR costo_profe >= 0",
+            name="ck_events_costo_profe_non_negative",
+        ),
         Index("ix_events_anio_activo", "anio", "activo"),
     )
 
@@ -110,6 +115,9 @@ class EventModel(Base):
     nombre: Mapped[str] = mapped_column(String(150), nullable=False)
     anio: Mapped[int] = mapped_column("anio", Integer, nullable=False, index=True)
     costo_base: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    costo_profe: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(12, 2), nullable=True
+    )
     fecha_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     fecha_fin: Mapped[date] = mapped_column(Date, nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -157,6 +165,13 @@ class PersonModel(Base):
         back_populates="persona",
         lazy="select",
     )
+    ficha_medica: Mapped[Optional["MedicalRecordModel"]] = relationship(
+        "MedicalRecordModel",
+        back_populates="persona",
+        uselist=False,
+        cascade="all, delete-orphan",
+        lazy="select",
+    )
 
 
 class EnrollmentModel(Base):
@@ -166,6 +181,9 @@ class EnrollmentModel(Base):
     __table_args__ = (
         UniqueConstraint(
             "evento_id", "persona_id", name="uq_enrollments_evento_persona"
+        ),
+        CheckConstraint(
+            "tarifa_asignada >= 0", name="ck_enrollments_tarifa_non_negative"
         ),
         Index("ix_enrollments_evento_rol", "evento_id", "rol_evento"),
         Index("ix_enrollments_evento_pago", "evento_id", "estado_pago"),
@@ -187,8 +205,25 @@ class EnrollmentModel(Base):
     rol_evento: Mapped[str] = mapped_column(
         String(50), nullable=False, default="Acampante"
     )
+    estado_inscripcion: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="Pendiente"
+    )
     estado_pago: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="Pendiente"
+        String(30), nullable=False, default="SIN_SALDO_A_FAVOR"
+    )
+    tarifa_asignada: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00")
+    )
+    tarifa_override_motivo: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    tarifa_override_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tarifa_override_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     va_colectivo_ida: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
@@ -216,4 +251,156 @@ class EnrollmentModel(Base):
         "PersonModel",
         back_populates="inscripciones",
         lazy="selectin",
+    )
+
+
+class PaymentModel(Base):
+    """ORM model for direct payments (Efectivo / Transferencia)."""
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("monto > 0", name="ck_payments_monto_positive"),
+        Index("ix_payments_evento_metodo", "evento_id", "metodo_pago"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    inscripcion_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("enrollments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    metodo_pago: Mapped[str] = mapped_column(String(30), nullable=False)
+    fecha_pago: Mapped[date] = mapped_column(Date, nullable=False)
+    comprobante: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    observaciones: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    registrado_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class SalesCreditModel(Base):
+    """ORM model for self-financing fundraising sales credits (pizzas, locro, etc.)."""
+
+    __tablename__ = "sales_credits"
+    __table_args__ = (
+        CheckConstraint("monto > 0", name="ck_sales_credits_monto_positive"),
+        CheckConstraint(
+            "porcentaje_cubierto >= 0",
+            name="ck_sales_credits_porcentaje_non_negative",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    inscripcion_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("enrollments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actividad: Mapped[str] = mapped_column(String(150), nullable=False)
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    porcentaje_cubierto: Mapped[Decimal] = mapped_column(
+        Numeric(6, 2), nullable=False
+    )
+    fecha_acreditacion: Mapped[date] = mapped_column(Date, nullable=False)
+    observaciones: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    registrado_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class OfferingFundModel(Base):
+    """ORM model for incoming deposits to an event's offering pool (pozo de ofrendas)."""
+
+    __tablename__ = "offering_funds"
+    __table_args__ = (
+        CheckConstraint(
+            "monto_total > 0", name="ck_offering_funds_monto_positive"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    origen: Mapped[str] = mapped_column(String(150), nullable=False)
+    monto_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    fecha_ingreso: Mapped[date] = mapped_column(Date, nullable=False)
+    observaciones: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    registrado_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class OfferingAssignmentModel(Base):
+    """ORM model for scholarships/subsidies assigned from offerings to participants."""
+
+    __tablename__ = "offering_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "monto > 0", name="ck_offering_assignments_monto_positive"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    inscripcion_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("enrollments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    offering_fund_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("offering_funds.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    motivo: Mapped[str] = mapped_column(String(255), nullable=False)
+    fecha_asignacion: Mapped[date] = mapped_column(Date, nullable=False)
+    asignado_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
     )

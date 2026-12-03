@@ -20,6 +20,12 @@ class EventCreate(BaseModel):
         description="Año del campamento o evento.",
     )
     costo_base: Decimal = Field(..., ge=Decimal("0.00"), decimal_places=2)
+    costo_profe: Optional[Decimal] = Field(
+        default=None,
+        ge=Decimal("0.00"),
+        decimal_places=2,
+        description="Tarifa preferencial/bonificada para Profes. Si se omite, equivale al 50% de costo_base.",
+    )
     fecha_inicio: date
     fecha_fin: date
     activo: bool = True
@@ -46,6 +52,7 @@ class EventResponse(BaseModel):
         serialization_alias="año",
     )
     costo_base: Decimal
+    costo_profe: Optional[Decimal] = None
     fecha_inicio: date
     fecha_fin: date
     activo: bool

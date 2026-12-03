@@ -1,0 +1,326 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy import case, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.entities import (
+    OfferingAssignmentEntity,
+    OfferingFundEntity,
+    PaymentEntity,
+    SalesCreditEntity,
+)
+from app.domain.enums import EstadoPago, MetodoPago
+from app.domain.financial_rules import ZERO, quantize_money
+from app.repositories.interfaces import FinancialRepositoryInterface
+from app.repositories.sqlalchemy.mappers import (
+    offering_assignment_model_to_entity,
+    offering_fund_model_to_entity,
+    payment_model_to_entity,
+    sales_credit_model_to_entity,
+)
+from app.repositories.sqlalchemy.models import (
+    EnrollmentModel,
+    EventModel,
+    OfferingAssignmentModel,
+    OfferingFundModel,
+    PaymentModel,
+    SalesCreditModel,
+)
+
+
+def _to_decimal(value: object) -> Decimal:
+    if value is None:
+        return ZERO
+    return quantize_money(Decimal(str(value)))
+
+
+class SQLAlchemyFinancialRepository(FinancialRepositoryInterface):
+    """Async SQLAlchemy implementation for financial transactions and reporting."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create_payment(self, payment: PaymentEntity) -> PaymentEntity:
+        model = PaymentModel(
+            inscripcion_id=payment.inscripcion_id,
+            evento_id=payment.evento_id,
+            monto=payment.monto,
+            metodo_pago=payment.metodo_pago.value,
+            fecha_pago=payment.fecha_pago,
+            comprobante=payment.comprobante,
+            observaciones=payment.observaciones,
+            registrado_por_id=payment.registrado_por_id,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return payment_model_to_entity(model)
+
+    async def list_payments_by_inscription(
+        self, inscripcion_id: int
+    ) -> List[PaymentEntity]:
+        stmt = (
+            select(PaymentModel)
+            .where(PaymentModel.inscripcion_id == inscripcion_id)
+            .order_by(PaymentModel.fecha_pago.asc(), PaymentModel.id.asc())
+        )
+        result = await self._session.execute(stmt)
+        return [payment_model_to_entity(row) for row in result.scalars().all()]
+
+    async def create_sales_credit(
+        self, credit: SalesCreditEntity
+    ) -> SalesCreditEntity:
+        model = SalesCreditModel(
+            inscripcion_id=credit.inscripcion_id,
+            evento_id=credit.evento_id,
+            actividad=credit.actividad,
+            monto=credit.monto,
+            porcentaje_cubierto=credit.porcentaje_cubierto,
+            fecha_acreditacion=credit.fecha_acreditacion,
+            observaciones=credit.observaciones,
+            registrado_por_id=credit.registrado_por_id,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return sales_credit_model_to_entity(model)
+
+    async def list_sales_credits_by_inscription(
+        self, inscripcion_id: int
+    ) -> List[SalesCreditEntity]:
+        stmt = (
+            select(SalesCreditModel)
+            .where(SalesCreditModel.inscripcion_id == inscripcion_id)
+            .order_by(
+                SalesCreditModel.fecha_acreditacion.asc(),
+                SalesCreditModel.id.asc(),
+            )
+        )
+        result = await self._session.execute(stmt)
+        return [
+            sales_credit_model_to_entity(row) for row in result.scalars().all()
+        ]
+
+    async def create_offering_fund(
+        self, fund: OfferingFundEntity
+    ) -> OfferingFundEntity:
+        model = OfferingFundModel(
+            evento_id=fund.evento_id,
+            origen=fund.origen,
+            monto_total=fund.monto_total,
+            fecha_ingreso=fund.fecha_ingreso,
+            observaciones=fund.observaciones,
+            registrado_por_id=fund.registrado_por_id,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return offering_fund_model_to_entity(model)
+
+    async def get_offering_fund_by_id(
+        self, fund_id: int
+    ) -> Optional[OfferingFundEntity]:
+        stmt = select(OfferingFundModel).where(OfferingFundModel.id == fund_id)
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        return offering_fund_model_to_entity(model) if model else None
+
+    async def create_offering_assignment(
+        self, assignment: OfferingAssignmentEntity
+    ) -> OfferingAssignmentEntity:
+        model = OfferingAssignmentModel(
+            evento_id=assignment.evento_id,
+            inscripcion_id=assignment.inscripcion_id,
+            offering_fund_id=assignment.offering_fund_id,
+            monto=assignment.monto,
+            motivo=assignment.motivo,
+            fecha_asignacion=assignment.fecha_asignacion,
+            asignado_por_id=assignment.asignado_por_id,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return offering_assignment_model_to_entity(model)
+
+    async def list_offering_assignments_by_inscription(
+        self, inscripcion_id: int
+    ) -> List[OfferingAssignmentEntity]:
+        stmt = (
+            select(OfferingAssignmentModel)
+            .where(OfferingAssignmentModel.inscripcion_id == inscripcion_id)
+            .order_by(
+                OfferingAssignmentModel.fecha_asignacion.asc(),
+                OfferingAssignmentModel.id.asc(),
+            )
+        )
+        result = await self._session.execute(stmt)
+        return [
+            offering_assignment_model_to_entity(row)
+            for row in result.scalars().all()
+        ]
+
+    async def get_inscription_totals(
+        self, inscripcion_id: int
+    ) -> Tuple[Decimal, Decimal, Decimal]:
+        payments_sum = (
+            await self._session.execute(
+                select(func.coalesce(func.sum(PaymentModel.monto), 0)).where(
+                    PaymentModel.inscripcion_id == inscripcion_id
+                )
+            )
+        ).scalar_one()
+
+        sales_sum = (
+            await self._session.execute(
+                select(
+                    func.coalesce(func.sum(SalesCreditModel.monto), 0)
+                ).where(SalesCreditModel.inscripcion_id == inscripcion_id)
+            )
+        ).scalar_one()
+
+        offerings_sum = (
+            await self._session.execute(
+                select(
+                    func.coalesce(func.sum(OfferingAssignmentModel.monto), 0)
+                ).where(OfferingAssignmentModel.inscripcion_id == inscripcion_id)
+            )
+        ).scalar_one()
+
+        return (
+            _to_decimal(payments_sum),
+            _to_decimal(sales_sum),
+            _to_decimal(offerings_sum),
+        )
+
+    async def get_event_offering_pool_balances(
+        self, evento_id: int, *, lock_for_update: bool = False
+    ) -> Tuple[Decimal, Decimal]:
+        # Acquire row-level lock on the event row on PostgreSQL to prevent
+        # concurrent oversubscription of the event's offering pool.
+        if lock_for_update:
+            bind = self._session.get_bind()
+            dialect_name = bind.dialect.name if bind is not None else ""
+            if dialect_name != "sqlite":
+                await self._session.execute(
+                    select(EventModel.id)
+                    .where(EventModel.id == evento_id)
+                    .with_for_update()
+                )
+
+        total_pozo = (
+            await self._session.execute(
+                select(
+                    func.coalesce(func.sum(OfferingFundModel.monto_total), 0)
+                ).where(OfferingFundModel.evento_id == evento_id)
+            )
+        ).scalar_one()
+
+        total_asignado = (
+            await self._session.execute(
+                select(
+                    func.coalesce(func.sum(OfferingAssignmentModel.monto), 0)
+                ).where(OfferingAssignmentModel.evento_id == evento_id)
+            )
+        ).scalar_one()
+
+        return _to_decimal(total_pozo), _to_decimal(total_asignado)
+
+    async def get_event_financial_aggregates(
+        self, evento_id: int
+    ) -> Dict[str, Any]:
+        # 1. Total inscriptions & total assigned budget for the event
+        enrollment_row = (
+            await self._session.execute(
+                select(
+                    func.count(EnrollmentModel.id),
+                    func.coalesce(func.sum(EnrollmentModel.tarifa_asignada), 0),
+                ).where(EnrollmentModel.evento_id == evento_id)
+            )
+        ).one()
+        total_inscriptos = int(enrollment_row[0] or 0)
+        presupuesto_total = _to_decimal(enrollment_row[1])
+
+        # 2. Payment status distribution
+        status_rows = (
+            await self._session.execute(
+                select(
+                    EnrollmentModel.estado_pago,
+                    func.count(EnrollmentModel.id),
+                )
+                .where(EnrollmentModel.evento_id == evento_id)
+                .group_by(EnrollmentModel.estado_pago)
+            )
+        ).all()
+        distribucion_estados: Dict[str, int] = {
+            EstadoPago.COMPLETAMENTE_PAGO.value: 0,
+            EstadoPago.PARCIALMENTE_PAGO.value: 0,
+            EstadoPago.SIN_SALDO_A_FAVOR.value: 0,
+        }
+        for estado, count in status_rows:
+            distribucion_estados[estado] = int(count)
+
+        # 3. Direct payments split by EFECTIVO vs TRANSFERENCIA
+        payment_row = (
+            await self._session.execute(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (
+                                    PaymentModel.metodo_pago
+                                    == MetodoPago.EFECTIVO.value,
+                                    PaymentModel.monto,
+                                ),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (
+                                    PaymentModel.metodo_pago
+                                    == MetodoPago.TRANSFERENCIA.value,
+                                    PaymentModel.monto,
+                                ),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                ).where(PaymentModel.evento_id == evento_id)
+            )
+        ).one()
+        total_efectivo = _to_decimal(payment_row[0])
+        total_transferencias = _to_decimal(payment_row[1])
+
+        # 4. Self-financing sales credits
+        total_ventas = _to_decimal(
+            (
+                await self._session.execute(
+                    select(
+                        func.coalesce(func.sum(SalesCreditModel.monto), 0)
+                    ).where(SalesCreditModel.evento_id == evento_id)
+                )
+            ).scalar_one()
+        )
+
+        # 5. Offering pool vs assigned offerings
+        total_pozo, total_asignadas = await self.get_event_offering_pool_balances(
+            evento_id, lock_for_update=False
+        )
+
+        return {
+            "total_inscriptos": total_inscriptos,
+            "presupuesto_total_evento": presupuesto_total,
+            "total_efectivo": total_efectivo,
+            "total_transferencias": total_transferencias,
+            "total_ventas_autogestion": total_ventas,
+            "total_ofrendas_pozo": total_pozo,
+            "total_ofrendas_asignadas": total_asignadas,
+            "distribucion_estados": distribucion_estados,
+        }

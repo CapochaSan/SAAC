@@ -26,6 +26,7 @@ class EventService:
             nombre=nombre,
             anio=data.anio,
             costo_base=data.costo_base,
+            costo_profe=data.costo_profe,
             fecha_inicio=data.fecha_inicio,
             fecha_fin=data.fecha_fin,
             activo=data.activo,
