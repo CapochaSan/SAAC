@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from typing import List, Optional
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.entities import PersonEntity
+from app.repositories.interfaces import PersonRepositoryInterface
+from app.repositories.sqlalchemy.mappers import person_model_to_entity
+from app.repositories.sqlalchemy.models import PersonModel
+
+
+class SQLAlchemyPersonRepository(PersonRepositoryInterface):
+    """Async SQLAlchemy implementation of PersonRepositoryInterface."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self, person: PersonEntity) -> PersonEntity:
+        model = PersonModel(
+            dni=person.dni,
+            nombre_completo=person.nombre_completo,
+            fecha_nacimiento=person.fecha_nacimiento,
+            sexo=person.sexo.value,
+            direccion=person.direccion,
+            tutor_nombre=person.tutor_nombre,
+            tutor_telefono=person.tutor_telefono,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return person_model_to_entity(model)
+
+    async def get_by_id(self, person_id: int) -> Optional[PersonEntity]:
+        stmt = select(PersonModel).where(PersonModel.id == person_id)
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        return person_model_to_entity(model) if model else None
+
+    async def get_by_dni(self, dni: str) -> Optional[PersonEntity]:
+        stmt = select(PersonModel).where(PersonModel.dni == dni)
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        return person_model_to_entity(model) if model else None
+
+    async def list_persons(
+        self,
+        *,
+        search: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> List[PersonEntity]:
+        stmt = select(PersonModel)
+
+        if search:
+            pattern = f"%{search.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    PersonModel.nombre_completo.ilike(pattern),
+                    PersonModel.dni.ilike(pattern),
+                )
+            )
+
+        stmt = (
+            stmt.order_by(PersonModel.nombre_completo.asc())
+            .offset(skip)
+            .limit(limit)
+        )
+        result = await self._session.execute(stmt)
+        return [person_model_to_entity(model) for model in result.scalars().all()]
