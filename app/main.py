@@ -39,10 +39,14 @@ def create_application() -> FastAPI:
         redoc_url="/redoc",
     )
 
+    cors_origins = list(settings.CORS_ORIGINS)
+    if "*" not in cors_origins:
+        cors_origins.append("*")
+
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
-        allow_origins=["*"],
+        allow_origins=cors_origins,
+        allow_origin_regex=".*",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

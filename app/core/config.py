@@ -51,7 +51,11 @@ class Settings(BaseSettings):
 
     # CORS
     CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
-        default_factory=lambda: ["http://localhost:3000", "http://localhost:5173"]
+        default_factory=lambda: [
+            "*",
+            "http://localhost:3000",
+            "http://localhost:5173",
+        ]
     )
 
     @field_validator("CORS_ORIGINS", mode="before")
@@ -60,7 +64,7 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             raw = value.strip()
             if not raw:
-                return []
+                return ["*"]
             if raw.startswith("["):
                 return json.loads(raw)
             return [origin.strip() for origin in raw.split(",") if origin.strip()]
