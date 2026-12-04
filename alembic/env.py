@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
-from app.core.database import Base
+from app.core.database import Base, normalize_async_database_url
 import app.models.logistics  # noqa: F401 - register logistics ORM models
 import app.models.medical  # noqa: F401 - register medical ORM models in Base.metadata
 import app.models.subgroups  # noqa: F401 - register subgroup ORM models
@@ -20,8 +20,11 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Always load database URL from application settings (.env / environment)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Always load and normalize database URL from application settings (.env / environment)
+normalized_url, async_connect_args = normalize_async_database_url(
+    settings.DATABASE_URL
+)
+config.set_main_option("sqlalchemy.url", normalized_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
@@ -58,6 +61,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=async_connect_args,
     )
 
     async with connectable.connect() as connection:
