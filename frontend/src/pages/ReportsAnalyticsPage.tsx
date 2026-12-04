@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/Card";
 import { DonutChart, type DonutSegment } from "@/components/ui/DonutChart";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { PaymentStatusBadge } from "@/components/ui/StatusBadge";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
   useFinancialSummaryQuery,
   useInsuranceRosterQuery,
@@ -29,7 +30,6 @@ import {
 } from "@/lib/format";
 import { canAccessFinance, canAccessLogistics, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 
 const EXPENSE_COLOR_MAP: Record<string, { label: string; color: string }> = {
@@ -41,7 +41,7 @@ const EXPENSE_COLOR_MAP: Record<string, { label: string; color: string }> = {
 };
 
 export function ReportsAnalyticsPage() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const canViewFinance = canAccessFinance(roles);
   const canViewLogistics = canAccessLogistics(roles);
 
@@ -101,6 +101,25 @@ export function ReportsAnalyticsPage() {
         label: "Pozo de Ofrendas",
         value: toNumber(summary.total_ofrendas_pozo),
         color: "#C85A32",
+      },
+    ];
+  }, [summary]);
+
+  // Donut 3: Total Pagado vs. Saldo Faltante (Total a Recaudar)
+  const collectionSegments: DonutSegment[] = useMemo(() => {
+    if (!summary) return [];
+    return [
+      {
+        id: "recaudado",
+        label: "Total Pagado / Acreditado",
+        value: toNumber(summary.total_recaudado_imputado),
+        color: "#1F5E4B",
+      },
+      {
+        id: "pendiente",
+        label: "Falta Recaudar",
+        value: toNumber(summary.saldo_pendiente_global),
+        color: "#EF4444",
       },
     ];
   }, [summary]);
@@ -165,11 +184,11 @@ export function ReportsAnalyticsPage() {
         <div>
           <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
             <BarChart3 className="h-5 w-5 text-pine-600 dark:text-pine-400" />
-            Reportes Gerenciales y Analytics
+            Reportes
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Gráficos financieros, cuentas con saldo pendiente y centro de
-            exportación oficial en PDF y Excel
+            Gráficos de gastos, ingresos, cuentas pendientes y descargas en PDF
+            y Excel
           </p>
         </div>
       </div>
@@ -287,25 +306,34 @@ export function ReportsAnalyticsPage() {
             </div>
           </Card>
 
-          {/* Donut Charts Grid */}
+          {/* Donut Charts Grid: Gastos + Ingresos + Total Pagado vs A Recaudar */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card className="p-5">
               <DonutChart
-                title="Egresos por Categoría"
-                subtitle="Distribución de gastos operativos del campamento"
+                title="Gastos por Categoría"
+                subtitle="Porcentaje y monto gastado en cada rubro"
                 segments={expenseSegments}
-                emptyText="Todavía no se registraron egresos operativos."
+                emptyText="Todavía no se registraron gastos."
               />
             </Card>
             <Card className="p-5">
               <DonutChart
                 title="Ingresos por Fuente"
-                subtitle="Pagos Directos vs. Ventas de Autogestión vs. Pozo de Ofrendas"
+                subtitle="Pagos Directos vs. Ventas vs. Ofrendas"
                 segments={incomeSegments}
                 emptyText="Todavía no se registraron ingresos."
               />
             </Card>
           </div>
+
+          <Card className="p-5">
+            <DonutChart
+              title="Total Pagado vs. Total a Recaudar"
+              subtitle="Comparación visual entre lo ya recaudado y lo que falta cobrar"
+              segments={collectionSegments}
+              emptyText="Aún no hay tarifas asignadas en este campamento."
+            />
+          </Card>
 
           {/* Pending Accounts Receivable Table */}
           <Card padded={false} className="overflow-hidden">

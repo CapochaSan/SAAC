@@ -169,7 +169,7 @@ export function AdminUsersPage() {
     event.preventDefault();
     if (selectedRoles.length === 0) {
       showSnackbar({
-        message: "Asigná al menos un rol RBAC al usuario.",
+        message: "Asigná al menos un rol al usuario.",
         tone: "warning",
       });
       return;
@@ -304,7 +304,7 @@ export function AdminUsersPage() {
           Acceso restringido a Administrador General
         </p>
         <p className="mt-1 text-xs text-stone-500">
-          Solo el rol Admin puede administrar usuarios, roles RBAC e importar
+          Solo el administrador puede gestionar usuarios, permisos e importar
           planillas masivas.
         </p>
       </Card>
@@ -317,7 +317,7 @@ export function AdminUsersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            Administración: Usuarios RBAC e Importador Excel
+            Administración de Usuarios e Importador Excel
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
             Gestión de cuentas, matriz de permisos y carga masiva de planillas
@@ -490,7 +490,7 @@ export function AdminUsersPage() {
             <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
               <tr>
                 <th className="px-4 py-3">Usuario</th>
-                <th className="px-4 py-3">Roles RBAC</th>
+                <th className="px-4 py-3">Permisos / Roles</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3 text-right">Acciones</th>
               </tr>
@@ -608,7 +608,7 @@ export function AdminUsersPage() {
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={editingUser ? "Editar Usuario y Roles" : "Crear Nuevo Usuario"}
-        subtitle="Asigná uno o más perfiles operacionales con permisos segmentados (RBAC)"
+        subtitle="Asigná uno o más roles para definir a qué secciones accede este usuario"
         maxWidthClass="md:max-w-2xl"
       >
         <form onSubmit={handleSaveUser} className="space-y-4">

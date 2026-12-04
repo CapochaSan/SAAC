@@ -19,6 +19,31 @@ class GoogleLoginRequest(BaseModel):
     id_token: str = Field(..., min_length=20)
 
 
+class RegisterRequestCodePayload(BaseModel):
+    """Step 1 of self-registration: validate details and email a 6-digit verification code."""
+
+    nombre_completo: str = Field(..., min_length=2, max_length=200)
+    email: EmailStr
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class RegisterRequestCodeResponse(BaseModel):
+    """Confirmation returned after issuing a 6-digit verification code."""
+
+    message: str
+    email: EmailStr
+    expires_in_minutes: int = 15
+    delivery_mode: str = "smtp"
+    dev_code: Optional[str] = None
+
+
+class RegisterVerifyPayload(BaseModel):
+    """Step 2 of self-registration: verify 6-digit code and create account."""
+
+    email: EmailStr
+    code: str = Field(..., min_length=6, max_length=12)
+
+
 class RoleResponse(BaseModel):
     """Serialized representation of an RBAC Role."""
 

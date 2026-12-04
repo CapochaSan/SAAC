@@ -16,9 +16,11 @@ import type {
   ExpenseListDTO,
   InsuranceRosterDTO,
   KitchenSummaryDTO,
+  EstadoInscripcion,
   MedicalRecordDTO,
   MetodoPago,
   PendingBalancesDTO,
+  RegisterRequestCodeResponseDTO,
   RolEvento,
   RoleName,
   Sexo,
@@ -97,6 +99,22 @@ export const saacApi = {
     request<TokenResponseDTO>("/auth/google", {
       method: "POST",
       body: JSON.stringify({ id_token }),
+    }),
+
+  requestRegisterCode: (payload: {
+    nombre_completo: string;
+    email: string;
+    password: string;
+  }) =>
+    request<RegisterRequestCodeResponseDTO>("/auth/register/request-code", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  verifyRegisterCode: (email: string, code: string) =>
+    request<TokenResponseDTO>("/auth/register/verify", {
+      method: "POST",
+      body: JSON.stringify({ email, code }),
     }),
 
   me: () => request<UserDTO>("/auth/me"),
@@ -259,6 +277,38 @@ export const saacApi = {
       body: JSON.stringify(payload),
     }),
 
+  updateEnrollment: (
+    enrollmentId: number,
+    payload: {
+      nombre_completo?: string;
+      dni?: string;
+      fecha_nacimiento?: string;
+      sexo?: Sexo;
+      direccion?: string;
+      tutor_nombre?: string;
+      tutor_telefono?: string;
+      rol_evento?: RolEvento;
+      estado_inscripcion?: EstadoInscripcion;
+      va_colectivo_ida?: boolean;
+      va_colectivo_vuelta?: boolean;
+    }
+  ) =>
+    request<EnrollmentDTO>(`/enrollments/${enrollmentId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  toggleEnrollmentAttendance: (enrollmentId: number, asiste: boolean) =>
+    request<EnrollmentDTO>(`/enrollments/${enrollmentId}/attendance`, {
+      method: "PATCH",
+      body: JSON.stringify({ asiste }),
+    }),
+
+  deleteEnrollment: (enrollmentId: number) =>
+    request<void>(`/enrollments/${enrollmentId}`, {
+      method: "DELETE",
+    }),
+
   // --- Financial Module (Phase 2) ---
   getFinancialSummary: (eventId: number) =>
     request<EventFinancialSummaryDTO>(`/events/${eventId}/financial-summary`),
@@ -405,6 +455,24 @@ export const saacApi = {
   ) =>
     request<TeamRenameResponseDTO>(
       `/events/${eventId}/subgroups/teams/${encodeURIComponent(teamId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          nuevo_nombre,
+          ...(color !== undefined ? { color } : {}),
+        }),
+      }
+    ),
+
+  renameSubgroup: (
+    eventId: number,
+    tipoGrupo: TipoGrupo,
+    groupId: string,
+    nuevo_nombre: string,
+    color?: string | null
+  ) =>
+    request<TeamRenameResponseDTO>(
+      `/events/${eventId}/subgroups/${encodeURIComponent(tipoGrupo)}/${encodeURIComponent(groupId)}`,
       {
         method: "PUT",
         body: JSON.stringify({

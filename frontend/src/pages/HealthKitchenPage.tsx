@@ -15,12 +15,12 @@ import {
 } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
 import { canAccessHealth } from "@/lib/utils";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 
 export function HealthKitchenPage() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const canRead = canAccessHealth(roles);
   const { activeEventId, openQuickMedical } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
@@ -80,7 +80,7 @@ export function HealthKitchenPage() {
     return (
       <Card className="p-8 text-center">
         <p className="text-sm font-bold text-stone-800 dark:text-stone-200">
-          Acceso restringido por RBAC
+          Acceso restringido
         </p>
         <p className="mt-1 text-xs text-stone-500">
           Solo los roles Admin, Profe, Cocina y Médico pueden consultar fichas
@@ -98,8 +98,7 @@ export function HealthKitchenPage() {
             Fichas Médicas y Cocina
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Datos de salud protegidos por RBAC · Consulta 100% disponible en
-            Modo Campamento Offline
+            Fichas médicas y alertas alimentarias disponibles incluso sin conexión
           </p>
         </div>
 

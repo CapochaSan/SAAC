@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Menu,
   ShieldCheck,
+  UserCheck,
   Users,
   Wallet,
 } from "lucide-react";
@@ -34,6 +35,12 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
       shortLabel: "Inicio",
       icon: LayoutGrid,
     },
+    {
+      id: "campers",
+      label: "Campamentistas",
+      shortLabel: "Lista",
+      icon: UserCheck,
+    },
   ];
 
   if (canAccessFinance(roles) || canViewStatements(roles)) {
@@ -57,7 +64,7 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
   if (!roles.every((r) => r === "Cocina" || r === "Medico")) {
     items.push({
       id: "subgroups",
-      label: "Equipos y Piezas",
+      label: "Grupos",
       shortLabel: "Grupos",
       icon: Users,
     });
@@ -66,13 +73,13 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
   if (canAccessLogistics(roles)) {
     items.push({
       id: "transport",
-      label: "Colectivo / Logística",
+      label: "Colectivo",
       shortLabel: "Colectivo",
       icon: Bus,
     });
     items.push({
       id: "reports",
-      label: "Reportes y Analytics",
+      label: "Reportes",
       shortLabel: "Reportes",
       icon: BarChart3,
     });
@@ -81,7 +88,7 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
   if (canManageUsers(roles)) {
     items.push({
       id: "admin_users",
-      label: "Usuarios e Import",
+      label: "Usuarios",
       shortLabel: "Admin",
       icon: ShieldCheck,
     });

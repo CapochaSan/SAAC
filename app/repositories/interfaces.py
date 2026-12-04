@@ -330,6 +330,22 @@ class EnrollmentRepositoryInterface(ABC):
     ) -> EnrollmentEntity:
         raise NotImplementedError
 
+    @abstractmethod
+    async def update_enrollment_details(
+        self,
+        enrollment_id: int,
+        *,
+        rol_evento: Optional[RolEvento] = None,
+        estado_inscripcion: Optional[EstadoInscripcion] = None,
+        va_colectivo_ida: Optional[bool] = None,
+        va_colectivo_vuelta: Optional[bool] = None,
+    ) -> EnrollmentEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete(self, enrollment_id: int) -> bool:
+        raise NotImplementedError
+
 
 class FinancialRepositoryInterface(ABC):
     """Port for financial movements, offering pool, and aggregations."""
@@ -490,9 +506,10 @@ class SubgroupRepositoryInterface(ABC):
         team_identifier: str,
         nuevo_nombre: str,
         *,
+        tipo_grupo: TipoGrupo = TipoGrupo.EQUIPO_COMPETICION,
         color: Optional[str] = None,
     ) -> Tuple[str, int, Optional[str]]:
-        """Rename/recolor a competition team and return ``(old_name, updated_rows, color)``."""
+        """Rename/recolor any subgroup and return ``(old_name, updated_rows, color)``."""
         raise NotImplementedError
 
 

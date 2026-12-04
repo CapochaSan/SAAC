@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { BentoItem } from "@/components/ui/BentoItem";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
   useEventEnrollmentsQuery,
   useFinancialSummaryQuery,
@@ -24,7 +25,6 @@ import {
   canAccessLogistics,
 } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 
 interface DonutSegment {
   key: string;
@@ -146,7 +146,7 @@ function InteractivePaymentDonut({
 }
 
 export function DashboardPage() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const { activeEventId, setActiveSection } = useAppStore();
 
   const showFinance = canAccessFinance(roles);
@@ -201,7 +201,7 @@ export function DashboardPage() {
             Tablero del Campamento
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Resumen operacional consolidado en tiempo real (Bento Grid)
+            Resumen general del campamento en tiempo real
           </p>
         </div>
       </div>
@@ -308,7 +308,7 @@ export function DashboardPage() {
           <BentoItem
             colSpan={2}
             title="Estados de Pago"
-            subtitle="Clasificación automática ERS v1.0"
+            subtitle="Distribución de pagos confirmados y pendientes"
             icon={<Wallet className="h-4 w-4" />}
           >
             {financial ? (
@@ -445,8 +445,8 @@ export function DashboardPage() {
         {/* Subgroups Snapshot */}
         <BentoItem
           colSpan={2}
-          title="Equipos y Habitaciones"
-          subtitle="Armado multidimensional del predio"
+          title="Grupos y Habitaciones"
+          subtitle="Organización de equipos y dormitorios"
           icon={<Users className="h-4 w-4" />}
           action={
             <button
@@ -489,7 +489,7 @@ export function DashboardPage() {
           <BentoItem
             colSpan={2}
             title="Cobertura y Salud"
-            subtitle="Acceso offline protegido por RBAC"
+            subtitle="Fichas médicas disponibles incluso sin señal"
             icon={<HeartPulse className="h-4 w-4" />}
           >
             <div className="flex items-center justify-between gap-4">

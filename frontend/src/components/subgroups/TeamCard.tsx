@@ -183,15 +183,22 @@ export function TeamCard({
             <h4 className="truncate text-sm font-extrabold text-stone-900 dark:text-stone-100">
               {col.nombre_grupo}
             </h4>
-            {isTeam && canEdit && onRenameTeam && (
+            {canEdit && onRenameTeam && (
               <button
                 type="button"
                 onClick={() => onRenameTeam(col.nombre_grupo, teamColor)}
-                title={`Editar nombre y color de "${col.nombre_grupo}"`}
+                title={
+                  isTeam
+                    ? `Editar nombre y color de "${col.nombre_grupo}"`
+                    : `Renombrar "${col.nombre_grupo}"`
+                }
                 aria-label={`Editar ${col.nombre_grupo}`}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-100 hover:text-stone-900 dark:hover:bg-stone-800 dark:hover:text-white"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-stone-200/80 bg-surface-subtle px-2 text-[11px] font-semibold text-stone-600 transition hover:border-pine-500 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300 dark:hover:text-white"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Pencil className="h-3 w-3" />
+                <span className="hidden xs:inline">
+                  {isTeam ? "Color / Editar" : "Editar"}
+                </span>
               </button>
             )}
           </div>

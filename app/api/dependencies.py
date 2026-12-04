@@ -1,12 +1,13 @@
-from typing import Callable
+from typing import Callable, Optional, Sequence
 
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, get_db_session
-from app.core.exceptions import AuthenticationError
+from app.core.exceptions import AuthenticationError, AuthorizationError
 from app.core.permissions import (
     FINANCIAL_ADMIN_ROLES,
     FINANCIAL_STATEMENT_ROLES,
@@ -20,6 +21,8 @@ from app.core.permissions import (
 from app.core.security import decode_access_token
 from app.domain.entities import UserEntity
 from app.domain.enums import RoleName
+from app.models.event_access import UserEventRoleModel
+from app.repositories.sqlalchemy.models import EnrollmentModel, EventModel
 from app.repositories.sqlalchemy.enrollment_repository import (
     SQLAlchemyEnrollmentRepository,
 )
@@ -180,3 +183,65 @@ require_operational_reports = require_roles(
     *OPERATIONAL_REPORTS_ROLES,
     resource_name="reportes operacionales y planilla de seguro",
 )
+
+
+async def assert_event_access_roles(
+    session: AsyncSession,
+    current_user: UserEntity,
+    allowed_roles: Sequence[RoleName],
+    *,
+    event_id: Optional[int] = None,
+    inscription_id: Optional[int] = None,
+    resource_name: str = "este recurso",
+) -> None:
+    """Allow access if user holds an allowed global role OR an allowed role/creator status on the target Event."""
+    if current_user.has_any_role(allowed_roles) or current_user.has_role(RoleName.ADMIN):
+        return
+
+    resolved_event_id = event_id
+    if resolved_event_id is None and inscription_id is not None:
+        resolved_event_id = (
+            await session.execute(
+                select(EnrollmentModel.evento_id).where(
+                    EnrollmentModel.id == inscription_id
+                )
+            )
+        ).scalar_one_or_none()
+
+    if resolved_event_id is not None and current_user.id is not None:
+        creado_por_id = (
+            await session.execute(
+                select(EventModel.creado_por_id).where(
+                    EventModel.id == resolved_event_id
+                )
+            )
+        ).scalar_one_or_none()
+        if creado_por_id == current_user.id:
+            return
+
+        event_role_row = (
+            await session.execute(
+                select(
+                    UserEventRoleModel.rol_evento_acceso,
+                    UserEventRoleModel.es_creador,
+                ).where(
+                    UserEventRoleModel.evento_id == resolved_event_id,
+                    UserEventRoleModel.user_id == current_user.id,
+                )
+            )
+        ).one_or_none()
+        if event_role_row is not None:
+            role_str, es_creador = event_role_row
+            if es_creador:
+                return
+            try:
+                ev_role = RoleName(role_str)
+                if ev_role == RoleName.ADMIN or ev_role in set(allowed_roles):
+                    return
+            except ValueError:
+                pass
+
+    allowed_str = ", ".join(r.value for r in allowed_roles)
+    raise AuthorizationError(
+        f"Acceso denegado a {resource_name}. Se requiere uno de los roles: {allowed_str}."
+    )

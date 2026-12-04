@@ -69,6 +69,7 @@ export type ExpenseCategory =
 
 export type AppSection =
   | "dashboard"
+  | "campers"
   | "finance"
   | "subgroups"
   | "health"
@@ -100,6 +101,14 @@ export interface TokenResponseDTO {
   expires_in: number;
   is_new_user?: boolean;
   user: UserDTO;
+}
+
+export interface RegisterRequestCodeResponseDTO {
+  message: string;
+  email: string;
+  expires_in_minutes: number;
+  delivery_mode: "smtp" | "fallback" | string;
+  dev_code?: string | null;
 }
 
 export interface EventDTO {

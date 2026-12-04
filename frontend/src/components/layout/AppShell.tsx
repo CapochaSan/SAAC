@@ -28,6 +28,7 @@ import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
 import { MobileDrawer } from "@/components/layout/MobileDrawer";
 import { FAB, type FABAction } from "@/components/ui/FAB";
 import { SnackbarHost } from "@/components/ui/SnackbarHost";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import {
@@ -50,7 +51,8 @@ function isArchived(ev: EventDTO): boolean {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const { user, logout, roles } = useAuthStore();
+  const { user, logout } = useAuthStore();
+  const roles = useEffectiveRoles();
   const navItems = getNavItemsForRoles(roles);
 
   const {
@@ -127,7 +129,11 @@ export function AppShell({ children }: AppShellProps) {
         onClick: () => triggerNewSubgroupModal(),
       });
     }
-  } else if (activeSection === "health" || activeSection === "transport") {
+  } else if (
+    activeSection === "campers" ||
+    activeSection === "health" ||
+    activeSection === "transport"
+  ) {
     fabActions.push({
       id: "fab-enroll-participant",
       label: "👤 Inscribir Participante",
@@ -156,8 +162,8 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen bg-canvas-light text-stone-900 dark:bg-canvas-dark dark:text-stone-100">
-      {/* Desktop Left Sidebar (100% Solid) */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-stone-200/90 bg-surface-light px-4 py-5 dark:border-stone-800 dark:bg-surface-dark md:flex">
+      {/* Desktop Left Sidebar (100% Solid & Sticky Full-Viewport Height so Offline Card & User NEVER disappear on tall pages!) */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r border-stone-200/90 bg-surface-light px-4 py-5 dark:border-stone-800 dark:bg-surface-dark md:flex">
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-pine-600 text-white">
             <Tent className="h-5 w-5" />

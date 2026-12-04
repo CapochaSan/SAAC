@@ -170,18 +170,19 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
         team_identifier: str,
         nuevo_nombre: str,
         *,
+        tipo_grupo: TipoGrupo = TipoGrupo.EQUIPO_COMPETICION,
         color: Optional[str] = None,
     ) -> Tuple[str, int, Optional[str]]:
         identifier = team_identifier.strip()
         cleaned_new_name = nuevo_nombre.strip()
         old_name: str = identifier
 
-        # Allow passing either a GroupAssignment ID or the team's current name
+        # Allow passing either a GroupAssignment ID or the group's current name
         if identifier.isdigit():
             id_stmt = select(GroupAssignmentModel).where(
                 GroupAssignmentModel.id == int(identifier),
                 GroupAssignmentModel.evento_id == evento_id,
-                GroupAssignmentModel.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION.value,
+                GroupAssignmentModel.tipo_grupo == tipo_grupo.value,
             )
             row = (await self._session.execute(id_stmt)).scalar_one_or_none()
             if row is not None:
@@ -190,13 +191,13 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
         # Find all members belonging to old_name (case-insensitive fallback)
         members_stmt = select(GroupAssignmentModel).where(
             GroupAssignmentModel.evento_id == evento_id,
-            GroupAssignmentModel.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION.value,
+            GroupAssignmentModel.tipo_grupo == tipo_grupo.value,
             func.lower(GroupAssignmentModel.nombre_grupo) == old_name.lower(),
         )
         members = list((await self._session.execute(members_stmt)).scalars().all())
         if not members:
             raise EntityNotFoundError(
-                f"No se encontró el equipo '{team_identifier}' en el evento {evento_id}."
+                f"No se encontró el grupo '{team_identifier}' en el evento {evento_id}."
             )
 
         canonical_old_name = members[0].nombre_grupo
@@ -204,14 +205,13 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
             color.strip() if color and color.strip() else members[0].color
         )
 
-        # Prevent merging into an already existing team with a different name
+        # Prevent merging into an already existing group with a different name
         if canonical_old_name.lower() != cleaned_new_name.lower():
             conflict_stmt = (
                 select(GroupAssignmentModel.id)
                 .where(
                     GroupAssignmentModel.evento_id == evento_id,
-                    GroupAssignmentModel.tipo_grupo
-                    == TipoGrupo.EQUIPO_COMPETICION.value,
+                    GroupAssignmentModel.tipo_grupo == tipo_grupo.value,
                     func.lower(GroupAssignmentModel.nombre_grupo)
                     == cleaned_new_name.lower(),
                 )
@@ -220,7 +220,7 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
             conflict = (await self._session.execute(conflict_stmt)).scalar_one_or_none()
             if conflict is not None:
                 raise EntityAlreadyExistsError(
-                    f"Ya existe un equipo llamado '{cleaned_new_name}' en este campamento."
+                    f"Ya existe un grupo llamado '{cleaned_new_name}' en este campamento."
                 )
 
         for member in members:

@@ -4,13 +4,13 @@ import { Bus, CheckCircle2, FileText } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useTransportRosterQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
 import { cacheKeys, offlineDb } from "@/lib/db";
 import { formatDNI } from "@/lib/format";
 import { canAccessLogistics, canManageSubgroups, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { TransportParticipantDTO } from "@/types/saac";
 
@@ -22,7 +22,7 @@ type TransportFilter =
   | "VUELTA_PENDIENTE";
 
 export function TransportPage() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const canView = canAccessLogistics(roles);
   const canEditTransport = canManageSubgroups(roles);
 
@@ -187,7 +187,7 @@ export function TransportPage() {
             Colectivo y Logística de Viaje
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Pase de lista rápido (Tramo IDA / VUELTA) con soporte Offline-First
+            Pase de lista rápido (Tramo IDA / VUELTA) — funciona incluso sin conexión
           </p>
         </div>
 
@@ -241,38 +241,45 @@ export function TransportPage() {
       </div>
 
       {/* Filter & Search Bar */}
-      <Card className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: "ALL" as const, label: "Todos" },
-            { id: "IDA_VIAJA" as const, label: "Viajan IDA" },
-            { id: "IDA_PENDIENTE" as const, label: "Faltan IDA" },
-            { id: "VUELTA_VIAJA" as const, label: "Viajan VUELTA" },
-            { id: "VUELTA_PENDIENTE" as const, label: "Faltan VUELTA" },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setFilter(opt.id)}
-              className={cn(
-                "rounded-xl border px-3 py-1.5 text-xs font-bold transition",
-                filter === opt.id
-                  ? "border-pine-600 bg-pine-600 text-white"
-                  : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+      <Card className="space-y-2.5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "ALL" as const, label: "Todos" },
+              { id: "IDA_VIAJA" as const, label: "Anotados IDA" },
+              { id: "IDA_PENDIENTE" as const, label: "Sin subir (IDA)" },
+              { id: "VUELTA_VIAJA" as const, label: "Anotados VUELTA" },
+              { id: "VUELTA_PENDIENTE" as const, label: "Sin subir (VUELTA)" },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setFilter(opt.id)}
+                className={cn(
+                  "rounded-xl border px-3 py-1.5 text-xs font-bold transition",
+                  filter === opt.id
+                    ? "border-pine-600 bg-pine-600 text-white"
+                    : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          onDebouncedChange={setDebouncedSearch}
-          placeholder="Buscar pasajero por nombre o DNI..."
-          className="lg:max-w-xs"
-        />
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            onDebouncedChange={setDebouncedSearch}
+            placeholder="Buscar pasajero por nombre o DNI..."
+            className="lg:max-w-xs"
+          />
+        </div>
+        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+          Usá <strong>Sin subir (IDA / VUELTA)</strong> para ver rápidamente
+          quiénes están anotados para viajar pero todavía no confirmaron que
+          subieron al colectivo.
+        </p>
       </Card>
 
       {/* Tactile Bus Check-In List */}

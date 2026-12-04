@@ -112,3 +112,45 @@ async def rename_competition_team(
         color=color,
         integrantes_actualizados=updated_count,
     )
+
+
+@router.put(
+    "/events/{event_id}/subgroups/{tipo_grupo}/{group_id}",
+    response_model=TeamRenameResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Renombrar (y opcionalmente cambiar color de) cualquier grupo: Equipos, Habitaciones, Devocionales o Servicio",
+)
+async def rename_any_subgroup(
+    event_id: int,
+    tipo_grupo: str = Path(
+        ...,
+        description="Dimensión: EQUIPO_COMPETICION, HABITACION, DEVOCIONAL o CUADRANTE_SERVICIO.",
+    ),
+    group_id: str = Path(
+        ...,
+        description="Nombre actual del grupo (URL-encoded) o ID de asignación.",
+    ),
+    payload: TeamRenameRequest = ...,
+    subgroup_service: SubgroupService = Depends(get_subgroup_service),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> TeamRenameResponse:
+    normalized = normalize_tipo_grupo(tipo_grupo)
+    if not isinstance(normalized, TipoGrupo):
+        allowed = ", ".join(t.value for t in TipoGrupo)
+        raise DomainValidationError(
+            f"tipo_grupo '{tipo_grupo}' inválido. Valores permitidos: {allowed}."
+        )
+    old_name, new_name, updated_count, color = await subgroup_service.rename_team(
+        event_id=event_id,
+        team_id=group_id,
+        nuevo_nombre=payload.nuevo_nombre,
+        tipo_grupo=normalized,
+        color=payload.color,
+    )
+    return TeamRenameResponse(
+        evento_id=event_id,
+        nombre_anterior=old_name,
+        nombre_nuevo=new_name,
+        color=color,
+        integrantes_actualizados=updated_count,
+    )

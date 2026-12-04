@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
 
@@ -9,6 +9,7 @@ from app.domain.enums import (
     EstadoPago,
     GrupoSanguineo,
     RolEvento,
+    Sexo,
 )
 from app.schemas.person import PersonCreate, PersonResponse
 
@@ -94,3 +95,28 @@ class EnrollmentListResponse(BaseModel):
     evento_id: int
     total: int
     items: List[EnrollmentResponse]
+
+
+class EnrollmentUpdate(BaseModel):
+    """DTO to edit a registered camper's personal data & camp enrollment details."""
+
+    # Person fields
+    nombre_completo: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    dni: Optional[str] = Field(default=None, min_length=6, max_length=20)
+    fecha_nacimiento: Optional[date] = None
+    sexo: Optional[Sexo] = None
+    direccion: Optional[str] = Field(default=None, max_length=255)
+    tutor_nombre: Optional[str] = Field(default=None, max_length=200)
+    tutor_telefono: Optional[str] = Field(default=None, max_length=50)
+
+    # Enrollment fields
+    rol_evento: Optional[RolEvento] = None
+    estado_inscripcion: Optional[EstadoInscripcion] = None
+    va_colectivo_ida: Optional[bool] = None
+    va_colectivo_vuelta: Optional[bool] = None
+
+
+class EnrollmentAttendanceUpdate(BaseModel):
+    """Toggle whether a participant attends or is marked 'No asiste' (Cancelada)."""
+
+    asiste: bool

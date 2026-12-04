@@ -3,8 +3,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
+    assert_event_access_roles,
     get_current_user,
     get_event_service,
     get_financial_service,
@@ -13,6 +15,7 @@ from app.api.dependencies import (
     require_operational_reports,
     require_subgroup_logistics,
 )
+from app.core.database import get_db_session
 from app.core.exceptions import DomainValidationError
 from app.core.permissions import (
     FINANCIAL_ADMIN_ROLES,
@@ -125,25 +128,32 @@ async def export_event_report(
     event_service: EventService = Depends(get_event_service),
     medical_service: MedicalService = Depends(get_medical_service),
     financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
     current_user: UserEntity = Depends(get_current_user),
 ) -> StreamingResponse:
-    # Enforce role-segregated export permissions
+    # Enforce role-segregated export permissions (global OR event-level role)
     if report_type == ReportType.KITCHEN:
-        assert_user_has_any_role(
+        await assert_event_access_roles(
+            session,
             current_user,
             KITCHEN_REPORT_ROLES,
+            event_id=event_id,
             resource_name="exportación de reporte de Cocina",
         )
     elif report_type == ReportType.FINANCIAL:
-        assert_user_has_any_role(
+        await assert_event_access_roles(
+            session,
             current_user,
             FINANCIAL_ADMIN_ROLES,
+            event_id=event_id,
             resource_name="exportación de reporte Financiero",
         )
     else:
-        assert_user_has_any_role(
+        await assert_event_access_roles(
+            session,
             current_user,
             OPERATIONAL_REPORTS_ROLES,
+            event_id=event_id,
             resource_name=f"exportación de reporte '{report_type.value}'",
         )
 

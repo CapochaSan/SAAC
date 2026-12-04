@@ -20,6 +20,7 @@ import {
   PaymentStatusBadge,
   StatusBadge,
 } from "@/components/ui/StatusBadge";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
   useAccountStatementQuery,
   useEventEnrollmentsQuery,
@@ -30,12 +31,11 @@ import { saacApi } from "@/lib/api";
 import { formatARS, formatDateAR, formatPercent, toNumber } from "@/lib/format";
 import { canAccessFinance, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { EstadoPago, ExpenseCategory } from "@/types/saac";
 
 export function FinancePage() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const isFinanceAdmin = canAccessFinance(roles);
   const { activeEventId, openQuickPayment, setQuickExpenseOpen } =
     useAppStore();
@@ -653,6 +653,23 @@ export function FinancePage() {
                 </span>
               </div>
             </div>
+
+            {/* Primary 1-Click Register Payment CTA inside Statement Sheet */}
+            {isFinanceAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = statement.inscripcion_id;
+                  setStatementInscriptionId(null);
+                  openQuickPayment(id);
+                }}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
+              >
+                <Banknote className="h-4 w-4" />
+                Registrar Pago / Venta / Ofrenda para{" "}
+                {statement.persona_nombre.split(" ")[0]}
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <div className="rounded-xl border border-stone-200 p-2.5 dark:border-stone-800">

@@ -365,9 +365,10 @@ class SubgroupService:
         team_id: str,
         nuevo_nombre: str,
         *,
+        tipo_grupo: TipoGrupo = TipoGrupo.EQUIPO_COMPETICION,
         color: Optional[str] = None,
     ) -> Tuple[str, str, int, Optional[str]]:
-        """Rename and/or recolor a competition team across all its members in an Event."""
+        """Rename and/or recolor any subgroup (Team, Room, Devotional, Service) in an Event."""
         event = await self._event_repo.get_by_id(event_id)
         if event is None:
             raise EntityNotFoundError(
@@ -376,13 +377,14 @@ class SubgroupService:
         cleaned_new = nuevo_nombre.strip()
         if len(cleaned_new) < 2:
             raise BusinessRuleViolationError(
-                "El nuevo nombre del equipo debe tener al menos 2 caracteres."
+                "El nuevo nombre del grupo debe tener al menos 2 caracteres."
             )
         await self._subgroup_repo.lock_event_for_update(event_id)
         old_name, updated_count, resolved_color = await self._subgroup_repo.rename_team(
             evento_id=event_id,
             team_identifier=team_id,
             nuevo_nombre=cleaned_new,
+            tipo_grupo=tipo_grupo,
             color=color,
         )
         return old_name, cleaned_new, updated_count, resolved_color

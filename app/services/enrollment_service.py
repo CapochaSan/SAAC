@@ -10,7 +10,7 @@ from app.core.exceptions import (
     EntityNotFoundError,
 )
 from app.domain.entities import EnrollmentEntity, PersonEntity
-from app.domain.enums import EstadoPago, RolEvento
+from app.domain.enums import EstadoInscripcion, EstadoPago, RolEvento
 from app.domain.financial_rules import (
     ZERO,
     calculate_role_tariff,
@@ -22,7 +22,7 @@ from app.repositories.interfaces import (
     EventRepositoryInterface,
     PersonRepositoryInterface,
 )
-from app.schemas.enrollment import EnrollmentCreate
+from app.schemas.enrollment import EnrollmentCreate, EnrollmentUpdate
 
 
 class EnrollmentService:
@@ -200,3 +200,89 @@ class EnrollmentService:
             skip=skip,
             limit=limit,
         )
+
+    async def update_enrollment(
+        self, enrollment_id: int, data: EnrollmentUpdate
+    ) -> EnrollmentEntity:
+        existing = await self._enrollment_repo.get_by_id(enrollment_id)
+        if existing is None or existing.persona is None:
+            raise EntityNotFoundError(
+                f"No se encontró la inscripción con id={enrollment_id}."
+            )
+
+        person = existing.persona
+        new_dni = person.dni
+        if data.dni is not None:
+            normalized_dni = DNI(data.dni).value
+            if normalized_dni != person.dni:
+                conflict = await self._person_repo.get_by_dni(normalized_dni)
+                if conflict is not None and conflict.id != person.id:
+                    raise EntityAlreadyExistsError(
+                        f"Ya existe otra persona registrada con el DNI '{normalized_dni}'."
+                    )
+                new_dni = normalized_dni
+
+        updated_person = PersonEntity(
+            id=person.id,
+            dni=new_dni,
+            nombre_completo=(
+                data.nombre_completo.strip()
+                if data.nombre_completo is not None
+                else person.nombre_completo
+            ),
+            fecha_nacimiento=(
+                data.fecha_nacimiento
+                if data.fecha_nacimiento is not None
+                else person.fecha_nacimiento
+            ),
+            sexo=data.sexo if data.sexo is not None else person.sexo,
+            direccion=(
+                data.direccion.strip()
+                if data.direccion is not None
+                else person.direccion
+            ),
+            tutor_nombre=(
+                data.tutor_nombre.strip()
+                if data.tutor_nombre is not None
+                else person.tutor_nombre
+            ),
+            tutor_telefono=(
+                data.tutor_telefono.strip()
+                if data.tutor_telefono is not None
+                else person.tutor_telefono
+            ),
+        )
+        await self._person_repo.update(updated_person)
+
+        return await self._enrollment_repo.update_enrollment_details(
+            enrollment_id,
+            rol_evento=data.rol_evento,
+            estado_inscripcion=data.estado_inscripcion,
+            va_colectivo_ida=data.va_colectivo_ida,
+            va_colectivo_vuelta=data.va_colectivo_vuelta,
+        )
+
+    async def set_attendance(
+        self, enrollment_id: int, *, asiste: bool
+    ) -> EnrollmentEntity:
+        existing = await self._enrollment_repo.get_by_id(enrollment_id)
+        if existing is None:
+            raise EntityNotFoundError(
+                f"No se encontró la inscripción con id={enrollment_id}."
+            )
+        next_status = (
+            EstadoInscripcion.PENDIENTE
+            if asiste
+            else EstadoInscripcion.CANCELADA
+        )
+        return await self._enrollment_repo.update_enrollment_details(
+            enrollment_id,
+            estado_inscripcion=next_status,
+        )
+
+    async def delete_enrollment(self, enrollment_id: int) -> None:
+        deleted = await self._enrollment_repo.delete(enrollment_id)
+        if not deleted:
+            raise EntityNotFoundError(
+                f"No se encontró la inscripción con id={enrollment_id}."
+            )

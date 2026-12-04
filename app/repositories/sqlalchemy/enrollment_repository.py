@@ -258,3 +258,44 @@ class SQLAlchemyEnrollmentRepository(EnrollmentRepositoryInterface):
         await self._session.flush()
         await self._session.refresh(model, attribute_names=["persona"])
         return enrollment_model_to_entity(model, include_persona=True)
+
+    async def update_enrollment_details(
+        self,
+        enrollment_id: int,
+        *,
+        rol_evento: Optional[RolEvento] = None,
+        estado_inscripcion: Optional[EstadoInscripcion] = None,
+        va_colectivo_ida: Optional[bool] = None,
+        va_colectivo_vuelta: Optional[bool] = None,
+    ) -> EnrollmentEntity:
+        stmt = (
+            select(EnrollmentModel)
+            .options(selectinload(EnrollmentModel.persona))
+            .where(EnrollmentModel.id == enrollment_id)
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró la inscripción con id={enrollment_id}."
+            )
+        if rol_evento is not None:
+            model.rol_evento = rol_evento.value
+        if estado_inscripcion is not None:
+            model.estado_inscripcion = estado_inscripcion.value
+        if va_colectivo_ida is not None:
+            model.va_colectivo_ida = va_colectivo_ida
+        if va_colectivo_vuelta is not None:
+            model.va_colectivo_vuelta = va_colectivo_vuelta
+
+        await self._session.flush()
+        await self._session.refresh(model, attribute_names=["persona"])
+        return enrollment_model_to_entity(model, include_persona=True)
+
+    async def delete(self, enrollment_id: int) -> bool:
+        stmt = select(EnrollmentModel).where(EnrollmentModel.id == enrollment_id)
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            return False
+        await self._session.delete(model)
+        await self._session.flush()
+        return True

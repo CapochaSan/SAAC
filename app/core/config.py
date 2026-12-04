@@ -55,6 +55,14 @@ class Settings(BaseSettings):
         description="Google OAuth 2.0 Web Client ID used to validate Google ID Tokens.",
     )
 
+    # SMTP Email Delivery (Verification Codes)
+    SMTP_HOST: str = Field(default="", description="SMTP server hostname (e.g. smtp.gmail.com).")
+    SMTP_PORT: int = Field(default=587, description="SMTP server port.")
+    SMTP_USER: str = Field(default="", description="SMTP username / email.")
+    SMTP_PASSWORD: str = Field(default="", description="SMTP password / App Password.")
+    SMTP_FROM_EMAIL: str = Field(default="", description="Sender email address.")
+    SMTP_USE_TLS: bool = Field(default=True, description="Enable STARTTLS.")
+
     # CORS
     CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: [

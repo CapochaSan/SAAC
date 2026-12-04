@@ -28,12 +28,14 @@ def render_table_pdf(
     subtitle: str,
     headers: Sequence[str],
     rows: Sequence[Sequence[Any]],
+    col_width_weights: Optional[Sequence[float]] = None,
 ) -> bytes:
-    """Render a styled printable PDF table using ReportLab."""
+    """Render a styled printable PDF table using ReportLab with automatic word-wrapping so columns never overflow."""
     try:
+        from xml.sax.saxutils import escape as xml_escape
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.lib.units import cm
         from reportlab.pdfbase import pdfdoc
         from reportlab.platypus import (
@@ -61,43 +63,87 @@ def render_table_pdf(
 
     buffer = io.BytesIO()
     page_size = landscape(A4) if len(headers) > 5 else A4
+    margin = 1.2 * cm
     doc = SimpleDocTemplate(
         buffer,
         pagesize=page_size,
-        leftMargin=1.5 * cm,
-        rightMargin=1.5 * cm,
-        topMargin=1.5 * cm,
-        bottomMargin=1.5 * cm,
+        leftMargin=margin,
+        rightMargin=margin,
+        topMargin=margin,
+        bottomMargin=margin,
         title=title,
     )
 
     styles = getSampleStyleSheet()
+    header_style = ParagraphStyle(
+        "SaacTableHeader",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=8.0,
+        leading=10.0,
+        textColor=colors.whitesmoke,
+        alignment=1,  # Center
+    )
+    cell_style = ParagraphStyle(
+        "SaacTableCell",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=7.8,
+        leading=9.8,
+        textColor=colors.HexColor("#1C1917"),
+        wordWrap="LTR",
+    )
+
     elements: List[Any] = [
-        Paragraph(f"<b>{title}</b>", styles["Title"]),
-        Paragraph(subtitle, styles["Normal"]),
-        Spacer(1, 0.5 * cm),
+        Paragraph(f"<b>{xml_escape(title)}</b>", styles["Title"]),
+        Paragraph(xml_escape(subtitle), styles["Normal"]),
+        Spacer(1, 0.4 * cm),
     ]
 
-    table_data: List[List[str]] = [list(headers)]
+    num_cols = max(1, len(headers))
+    if col_width_weights and len(col_width_weights) == num_cols:
+        weights = list(col_width_weights)
+    else:
+        # Derive smart proportional weights from header/content lengths (clamped so no column dominates)
+        weights = []
+        for c_idx in range(num_cols):
+            sample_lens = [len(str(headers[c_idx]))]
+            for row in rows[:40]:
+                if c_idx < len(row) and row[c_idx] is not None:
+                    sample_lens.append(min(len(str(row[c_idx])), 36))
+            avg_len = max(4.0, sum(sample_lens) / len(sample_lens))
+            weights.append(min(max(avg_len, 4.0), 28.0))
+    total_weight = sum(weights) or 1.0
+    col_widths = [(w / total_weight) * doc.width for w in weights]
+
+    table_data: List[List[Any]] = [
+        [Paragraph(xml_escape(str(h)), header_style) for h in headers]
+    ]
     for row in rows:
-        table_data.append(["" if val is None else str(val) for val in row])
+        table_data.append(
+            [
+                Paragraph(
+                    xml_escape("" if val is None else str(val)).replace("\n", "<br/>"),
+                    cell_style,
+                )
+                for val in row
+            ]
+        )
 
     if len(table_data) == 1:
-        table_data.append(["Sin registros disponibles"] + [""] * (len(headers) - 1))
+        table_data.append(
+            [Paragraph("Sin registros disponibles", cell_style)]
+            + [Paragraph("", cell_style)] * (num_cols - 1)
+        )
 
-    table = Table(table_data, repeatRows=1)
+    table = Table(table_data, colWidths=col_widths, repeatRows=1)
     table.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, 0), 9),
-                ("ALIGN", (0, 0), (-1, 0), "CENTER"),
-                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
-                ("TOPPADDING", (0, 0), (-1, 0), 8),
-                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-                ("FONTSIZE", (0, 1), (-1, -1), 8.5),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
+                ("TOPPADDING", (0, 0), (-1, 0), 6),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 (
                     "ROWBACKGROUNDS",
@@ -105,9 +151,11 @@ def render_table_pdf(
                     (-1, -1),
                     [colors.white, colors.HexColor("#F3F6FA")],
                 ),
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#CBD5E1")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 1), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 4),
             ]
         )
     )
@@ -217,7 +265,11 @@ def export_insurance_roster(
 
     if export_format == ExportFormat.PDF:
         content = render_table_pdf(
-            title=title, subtitle=subtitle, headers=headers, rows=rows
+            title=title,
+            subtitle=subtitle,
+            headers=headers,
+            rows=rows,
+            col_width_weights=[4, 17, 9, 5, 8, 15, 18, 14, 14],
         )
         return (
             f"planilla_seguro_evento_{roster.evento_id}.pdf",
@@ -283,7 +335,11 @@ def export_transport_roster(
 
     if export_format == ExportFormat.PDF:
         content = render_table_pdf(
-            title=title, subtitle=subtitle, headers=headers, rows=rows
+            title=title,
+            subtitle=subtitle,
+            headers=headers,
+            rows=rows,
+            col_width_weights=[4, 17, 9, 5, 8, 15, 18, 14, 14],
         )
         return (
             f"logistica_colectivo_evento_{evento_id}.pdf",
@@ -508,7 +564,11 @@ def export_subgroups_report(
 
     if export_format == ExportFormat.PDF:
         content = render_table_pdf(
-            title=title, subtitle=subtitle, headers=headers, rows=rows
+            title=title,
+            subtitle=subtitle,
+            headers=headers,
+            rows=rows,
+            col_width_weights=[4, 17, 9, 5, 8, 15, 18, 14, 14],
         )
         return (
             f"subgrupos_{tipo_grupo.value.lower()}_evento_{evento_id}.pdf",
@@ -571,7 +631,11 @@ def export_kitchen_summary(
 
     if export_format == ExportFormat.PDF:
         content = render_table_pdf(
-            title=title, subtitle=subtitle, headers=headers, rows=rows
+            title=title,
+            subtitle=subtitle,
+            headers=headers,
+            rows=rows,
+            col_width_weights=[4, 17, 9, 5, 8, 15, 18, 14, 14],
         )
         return (
             f"reporte_cocina_evento_{summary.evento_id}.pdf",

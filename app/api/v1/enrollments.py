@@ -1,18 +1,22 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
+    assert_event_access_roles,
     get_current_user,
     get_enrollment_service,
-    require_roles,
 )
+from app.core.database import get_db_session
 from app.domain.entities import UserEntity
 from app.domain.enums import EstadoPago, RolEvento, RoleName
 from app.schemas.enrollment import (
+    EnrollmentAttendanceUpdate,
     EnrollmentCreate,
     EnrollmentListResponse,
     EnrollmentResponse,
+    EnrollmentUpdate,
 )
 from app.services.enrollment_service import EnrollmentService
 
@@ -28,10 +32,16 @@ router = APIRouter(prefix="/enrollments", tags=["Inscripciones"])
 async def create_enrollment(
     payload: EnrollmentCreate,
     enrollment_service: EnrollmentService = Depends(get_enrollment_service),
-    current_user: UserEntity = Depends(
-        require_roles(RoleName.ADMIN, RoleName.TESORERO, RoleName.PROFE)
-    ),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
 ) -> EnrollmentResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        (RoleName.ADMIN, RoleName.TESORERO, RoleName.PROFE),
+        event_id=payload.evento_id,
+        resource_name="inscripciones del campamento",
+    )
     created = await enrollment_service.create_enrollment(
         payload, actor_user_id=current_user.id
     )
@@ -97,3 +107,73 @@ async def list_event_enrollments(
         total=total,
         items=[EnrollmentResponse.model_validate(item) for item in items],
     )
+
+
+@router.put(
+    "/{enrollment_id}",
+    response_model=EnrollmentResponse,
+    summary="Modificar datos personales e inscripción de un campamentista",
+)
+async def update_enrollment(
+    enrollment_id: int,
+    payload: EnrollmentUpdate,
+    enrollment_service: EnrollmentService = Depends(get_enrollment_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> EnrollmentResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        (RoleName.ADMIN, RoleName.TESORERO, RoleName.PROFE),
+        inscription_id=enrollment_id,
+        resource_name="edición de campamentistas",
+    )
+    updated = await enrollment_service.update_enrollment(enrollment_id, payload)
+    return EnrollmentResponse.model_validate(updated)
+
+
+@router.patch(
+    "/{enrollment_id}/attendance",
+    response_model=EnrollmentResponse,
+    summary="Marcar un campamentista como 'No asiste' o reactivarlo",
+)
+async def toggle_enrollment_attendance(
+    enrollment_id: int,
+    payload: EnrollmentAttendanceUpdate,
+    enrollment_service: EnrollmentService = Depends(get_enrollment_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> EnrollmentResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        (RoleName.ADMIN, RoleName.TESORERO, RoleName.PROFE),
+        inscription_id=enrollment_id,
+        resource_name="asistencia de campamentistas",
+    )
+    updated = await enrollment_service.set_attendance(
+        enrollment_id, asiste=payload.asiste
+    )
+    return EnrollmentResponse.model_validate(updated)
+
+
+@router.delete(
+    "/{enrollment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar a un campamentista de este evento",
+)
+async def delete_enrollment(
+    enrollment_id: int,
+    enrollment_service: EnrollmentService = Depends(get_enrollment_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> Response:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        (RoleName.ADMIN, RoleName.TESORERO, RoleName.PROFE),
+        inscription_id=enrollment_id,
+        resource_name="eliminación de campamentistas",
+    )
+    await enrollment_service.delete_enrollment(enrollment_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

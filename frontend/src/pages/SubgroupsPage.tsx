@@ -19,6 +19,7 @@ import {
   type BoardColumn,
   type BoardParticipant,
 } from "@/components/ui/DragDropBoard";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
   useEventEnrollmentsQuery,
   useSubgroupsQuery,
@@ -26,7 +27,6 @@ import {
 import { saacApi } from "@/lib/api";
 import { canManageSubgroups, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { Sexo, TipoGrupo } from "@/types/saac";
 
@@ -70,7 +70,7 @@ interface DraftGroupMeta {
 }
 
 export function SubgroupsPage() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const canEdit = canManageSubgroups(roles);
   const activeEventId = useAppStore((s) => s.activeEventId);
   const quickNewSubgroupTick = useAppStore((s) => s.quickNewSubgroupTick);
@@ -79,27 +79,14 @@ export function SubgroupsPage() {
 
   const [tipoGrupo, setTipoGrupo] = useState<TipoGrupo>("EQUIPO_COMPETICION");
   const [sexFilter, setSexFilter] = useState<"ALL" | Sexo>("ALL");
+  // Start with empty drafts so we NEVER inject ghost "Equipo 1/2" when real teams already exist
   const [draftGroups, setDraftGroups] = useState<
     Record<TipoGrupo, DraftGroupMeta[]>
   >({
-    EQUIPO_COMPETICION: [
-      { nombre_grupo: "Equipo 1", color: "#EF4444" },
-      { nombre_grupo: "Equipo 2", color: "#3B82F6" },
-    ],
-    HABITACION: [
-      {
-        nombre_grupo: "Dormitorio Femenino A",
-        cupo_maximo: 8,
-        sexo_permitido: "F",
-      },
-      {
-        nombre_grupo: "Dormitorio Masculino A",
-        cupo_maximo: 8,
-        sexo_permitido: "M",
-      },
-    ],
-    DEVOCIONAL: [{ nombre_grupo: "Devocional 1" }],
-    CUADRANTE_SERVICIO: [{ nombre_grupo: "Turno Limpieza A" }],
+    EQUIPO_COMPETICION: [],
+    HABITACION: [],
+    DEVOCIONAL: [],
+    CUADRANTE_SERVICIO: [],
   });
 
   const [newGroupOpen, setNewGroupOpen] = useState(false);
@@ -344,28 +331,34 @@ export function SubgroupsPage() {
     setRenaming(true);
     try {
       if (existsOnServer && activeEventId) {
-        await saacApi.renameTeam(
+        await saacApi.renameSubgroup(
           activeEventId,
+          tipoGrupo,
           renameTarget,
           trimmed,
-          renameColor
+          tipoGrupo === "EQUIPO_COMPETICION" ? renameColor : undefined
         );
         await queryClient.invalidateQueries({
-          queryKey: ["subgroups", activeEventId, "EQUIPO_COMPETICION"],
+          queryKey: ["subgroups", activeEventId, tipoGrupo],
         });
       }
 
       setDraftGroups((prev) => ({
         ...prev,
-        EQUIPO_COMPETICION: prev.EQUIPO_COMPETICION.map((g) =>
+        [tipoGrupo]: prev[tipoGrupo].map((g) =>
           g.nombre_grupo === renameTarget
-            ? { ...g, nombre_grupo: trimmed, color: renameColor }
+            ? {
+                ...g,
+                nombre_grupo: trimmed,
+                color:
+                  tipoGrupo === "EQUIPO_COMPETICION" ? renameColor : g.color,
+              }
             : g
         ),
       }));
 
       showSnackbar({
-        message: `Equipo "${trimmed}" actualizado con su color personalizado.`,
+        message: `Grupo "${trimmed}" actualizado correctamente.`,
         tone: "success",
       });
       setRenameTarget(null);
@@ -374,7 +367,7 @@ export function SubgroupsPage() {
         message:
           err instanceof Error
             ? err.message
-            : "No se pudo actualizar el equipo.",
+            : "No se pudo actualizar el grupo.",
         tone: "error",
       });
     } finally {
@@ -411,11 +404,11 @@ export function SubgroupsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            Sub-grupos Multidimensionales
+            Grupos
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Equipos balanceados con Capitanes (C) y Habitaciones con segregación
-            estricta por sexo (M/F)
+            Organizá equipos con capitanes, habitaciones, devocionales y turnos
+            de servicio
           </p>
         </div>
 
@@ -506,26 +499,30 @@ export function SubgroupsPage() {
         canEdit={canEdit}
         onAssignMember={handleAssignMember}
         onToggleCaptain={handleToggleCaptain}
-        onRenameTeam={
-          tipoGrupo === "EQUIPO_COMPETICION" ? handleOpenRenameTeam : undefined
-        }
+        onRenameTeam={handleOpenRenameTeam}
       />
 
-      {/* Rename & Recolor Competition Team BottomSheet */}
+      {/* Rename & Customize Group BottomSheet (works for ALL 4 dimensions!) */}
       <BottomSheet
         open={Boolean(renameTarget)}
         onClose={() => !renaming && setRenameTarget(null)}
-        title="Personalizar Equipo de Competición"
+        title={
+          tipoGrupo === "EQUIPO_COMPETICION"
+            ? "Personalizar Equipo"
+            : tipoGrupo === "HABITACION"
+            ? "Renombrar Habitación"
+            : "Renombrar Grupo"
+        }
         subtitle={
           renameTarget
-            ? `Editando "${renameTarget}" · Nombre y color distintivo`
-            : "Personalizá la denominación y color del equipo"
+            ? `Editando "${renameTarget}"`
+            : "Modificá el nombre del grupo"
         }
       >
         <form onSubmit={handleRenameTeamSubmit} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-              Nombre del equipo
+              Nombre del grupo
             </label>
             <input
               type="text"
@@ -534,12 +531,14 @@ export function SubgroupsPage() {
               maxLength={150}
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              placeholder="Ej. Los Leones / Equipo Rojo"
+              placeholder="Ej. Equipo Celeste / Cabaña 1"
               className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
             />
           </div>
 
-          <TeamColorPicker value={renameColor} onChange={setRenameColor} />
+          {tipoGrupo === "EQUIPO_COMPETICION" && (
+            <TeamColorPicker value={renameColor} onChange={setRenameColor} />
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -552,8 +551,12 @@ export function SubgroupsPage() {
             <button
               type="submit"
               disabled={renaming}
-              style={{ backgroundColor: renameColor }}
-              className="h-10 rounded-xl px-5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
+              style={
+                tipoGrupo === "EQUIPO_COMPETICION"
+                  ? { backgroundColor: renameColor }
+                  : undefined
+              }
+              className="h-10 rounded-xl bg-pine-600 px-5 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
             >
               {renaming ? "Guardando..." : "Guardar Cambios"}
             </button>

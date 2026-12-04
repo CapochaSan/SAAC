@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bus,
   CloudDownload,
+  HeartPulse,
   LogOut,
   Moon,
   Plus,
@@ -11,16 +12,24 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
-import { canAccessLogistics, canManageUsers, cn } from "@/lib/utils";
+import {
+  canAccessHealth,
+  canAccessLogistics,
+  canManageUsers,
+  cn,
+} from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 
 export function MobileDrawer() {
-  const { user, roles, logout } = useAuthStore();
+  const { user, logout } = useAuthStore();
+  const roles = useEffectiveRoles();
   const {
     theme,
     toggleTheme,
@@ -260,48 +269,91 @@ export function MobileDrawer() {
                 </button>
               </div>
 
-              {/* Settings / Logistics / Reports / Admin Quick Links */}
-              {canAccessLogistics(roles) && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDrawerOpen(false);
-                      setActiveSection("transport");
-                    }}
-                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
-                  >
-                    <Bus className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                    Colectivo / Logística
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDrawerOpen(false);
-                      setActiveSection("reports");
-                    }}
-                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
-                  >
-                    <BarChart3 className="h-4 w-4 text-terracotta-500" />
-                    Reportes y Analytics
-                  </button>
-                </>
-              )}
-
-              {isGlobalAdmin && (
+              {/* Quick Navigation Links for Mobile */}
+              <div className="space-y-2">
+                <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                  Secciones
+                </p>
                 <button
                   type="button"
                   onClick={() => {
                     setMobileDrawerOpen(false);
-                    setActiveSection("admin_users");
+                    setActiveSection("campers");
                   }}
                   className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
                 >
-                  <ShieldCheck className="h-4 w-4 text-stone-500" />
-                  Usuarios e Importador Excel
+                  <UserCheck className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Campamentistas
                 </button>
-              )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setActiveSection("subgroups");
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Grupos (Equipos y Piezas)
+                </button>
+
+                {canAccessHealth(roles) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setActiveSection("health");
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                  >
+                    <HeartPulse className="h-4 w-4 text-terracotta-500" />
+                    Salud y Cocina
+                  </button>
+                )}
+
+                {canAccessLogistics(roles) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawerOpen(false);
+                        setActiveSection("transport");
+                      }}
+                      className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                    >
+                      <Bus className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                      Colectivo
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawerOpen(false);
+                        setActiveSection("reports");
+                      }}
+                      className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                    >
+                      <BarChart3 className="h-4 w-4 text-terracotta-500" />
+                      Reportes
+                    </button>
+                  </>
+                )}
+
+                {isGlobalAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setActiveSection("admin_users");
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-stone-500" />
+                    Administración de Usuarios
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Prominent Logout Button */}

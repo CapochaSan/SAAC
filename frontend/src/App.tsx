@@ -12,6 +12,7 @@ import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { offlineDb } from "@/lib/db";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
+import { CampersPage } from "@/pages/CampersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { EventSettingsPage } from "@/pages/EventSettingsPage";
 import { FinancePage } from "@/pages/FinancePage";
@@ -60,6 +61,12 @@ export function App() {
     if (reportsMatch) {
       setActiveEventId(Number(reportsMatch[1]));
       setActiveSection("reports");
+      return;
+    }
+    const campersMatch = path.match(/^\/events\/(\d+)\/campers\/?$/);
+    if (campersMatch) {
+      setActiveEventId(Number(campersMatch[1]));
+      setActiveSection("campers");
     }
   }, [setActiveEventId, setActiveSection]);
 
@@ -73,6 +80,8 @@ export function App() {
       targetPath = `/events/${activeEventId}/transport`;
     } else if (activeSection === "reports" && activeEventId) {
       targetPath = `/events/${activeEventId}/reports`;
+    } else if (activeSection === "campers" && activeEventId) {
+      targetPath = `/events/${activeEventId}/campers`;
     }
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, "", targetPath);
@@ -159,6 +168,8 @@ export function App() {
 
   const renderSection = () => {
     switch (activeSection) {
+      case "campers":
+        return <CampersPage />;
       case "finance":
         return <FinancePage />;
       case "subgroups":

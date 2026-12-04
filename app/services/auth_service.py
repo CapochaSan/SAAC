@@ -172,6 +172,47 @@ class AuthService:
         access_token, expires_in = self._issue_jwt_for_user(user)
         return access_token, expires_in, user, is_new_user
 
+    async def create_verified_user_and_issue_token(
+        self,
+        *,
+        email: str,
+        nombre_completo: str,
+        hashed_password: str,
+    ) -> Tuple[str, int, UserEntity]:
+        """Create a newly email-verified user, claim pending camp invitations, and issue JWT."""
+        normalized_email = email.strip().lower()
+        if await self._user_repo.get_by_email(normalized_email) is not None:
+            raise EntityAlreadyExistsError(
+                f"Ya existe un usuario con el email '{normalized_email}'."
+            )
+
+        base = _derive_username_from_email(normalized_email)
+        username = base
+        suffix = 1
+        while await self._user_repo.get_by_username(username) is not None:
+            suffix += 1
+            username = f"{base}{suffix}"
+
+        await self._user_repo.ensure_default_roles()
+        default_roles = await self._user_repo.get_roles_by_names(
+            [RoleName.PROFE]
+        )
+        new_entity = UserEntity(
+            username=username,
+            email=normalized_email,
+            nombre_completo=nombre_completo.strip(),
+            hashed_password=hashed_password,
+            activo=True,
+            roles=default_roles,
+        )
+        created = await self._user_repo.create(new_entity)
+        if self._event_repo is not None and created.id is not None:
+            await self._event_repo.claim_pending_invitations_for_user(
+                created.id, created.email
+            )
+        access_token, expires_in = self._issue_jwt_for_user(created)
+        return access_token, expires_in, created
+
     async def get_active_user_by_id(self, user_id: int) -> UserEntity:
         """Fetch an active user by primary key for JWT request authentication."""
         user = await self._user_repo.get_by_id(user_id)

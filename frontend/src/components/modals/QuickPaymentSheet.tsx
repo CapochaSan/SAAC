@@ -94,6 +94,7 @@ export function QuickPaymentSheet() {
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["financial-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["pending-balances"] }),
         queryClient.invalidateQueries({ queryKey: ["enrollments"] }),
         queryClient.invalidateQueries({ queryKey: ["statement", inscriptionId] }),
       ]);
