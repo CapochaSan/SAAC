@@ -30,6 +30,7 @@ class RolEvento(str, Enum):
     COCINA = "Cocina"
     RECREACION = "Recreacion"
     PREDICADOR = "Predicador"
+    NINO = "Niño"
     TESORERO = "Tesorero"
     ENCARGADO_PIEZA = "EncargadoPieza"
     ORGANIZADOR = "Organizador"
@@ -86,3 +87,28 @@ class GrupoSanguineo(str, Enum):
     O_POS = "O+"
     O_NEG = "O-"
     DESCONOCIDO = "Desconocido"
+
+
+class TipoGrupo(str, Enum):
+    """Multidimensional subgroup dimensions (ERS v1.0 Module 4)."""
+
+    EQUIPO_COMPETICION = "EQUIPO_COMPETICION"
+    HABITACION = "HABITACION"
+    DEVOCIONAL = "DEVOCIONAL"
+    CUADRANTE_SERVICIO = "CUADRANTE_SERVICIO"
+
+
+class ExportFormat(str, Enum):
+    """Supported binary export formats for camp reports (RF-5.4)."""
+
+    PDF = "pdf"
+    XLSX = "xlsx"
+
+
+class ReportType(str, Enum):
+    """Exportable operational camp reports."""
+
+    INSURANCE = "insurance"
+    TRANSPORT = "transport"
+    SUBGROUPS = "subgroups"
+    KITCHEN = "kitchen"

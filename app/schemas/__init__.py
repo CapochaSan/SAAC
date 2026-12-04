@@ -28,6 +28,12 @@ from app.schemas.financial import (
     TariffOverrideRequest,
     TariffOverrideResponse,
 )
+from app.schemas.logistics import (
+    InsuranceRosterResponse,
+    InsuranceRosterRowResponse,
+    TransportLogisticsResponse,
+    TransportLogisticsUpdate,
+)
 from app.schemas.medical import (
     EventMedicalRecordItem,
     EventMedicalRecordsResponse,
@@ -39,6 +45,15 @@ from app.schemas.medical import (
     WebhookAcceptedResponse,
 )
 from app.schemas.person import PersonCreate, PersonResponse
+from app.schemas.subgroups import (
+    EventSubgroupsResponse,
+    GroupAssignmentResponse,
+    GroupMemberResponse,
+    SubgroupAssignmentItem,
+    SubgroupAssignRequest,
+    SubgroupAssignResponse,
+    SubgroupSummaryResponse,
+)
 
 __all__ = [
     "AccountStatementResponse",
@@ -50,8 +65,13 @@ __all__ = [
     "EventMedicalRecordItem",
     "EventMedicalRecordsResponse",
     "EventResponse",
+    "EventSubgroupsResponse",
     "FinancialMovementResponse",
     "GoogleFormsWebhookPayload",
+    "GroupAssignmentResponse",
+    "GroupMemberResponse",
+    "InsuranceRosterResponse",
+    "InsuranceRosterRowResponse",
     "KitchenParticipantItem",
     "KitchenSummaryResponse",
     "LoginRequest",
@@ -68,9 +88,15 @@ __all__ = [
     "RoleResponse",
     "SalesCreditCreate",
     "SalesCreditResponse",
+    "SubgroupAssignRequest",
+    "SubgroupAssignResponse",
+    "SubgroupAssignmentItem",
+    "SubgroupSummaryResponse",
     "TariffOverrideRequest",
     "TariffOverrideResponse",
     "TokenResponse",
+    "TransportLogisticsResponse",
+    "TransportLogisticsUpdate",
     "UserCreate",
     "UserResponse",
     "WebhookAcceptedResponse",

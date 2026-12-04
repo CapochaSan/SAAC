@@ -6,6 +6,7 @@ from typing import Optional
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
+    GroupAssignmentEntity,
     MedicalRecordEntity,
     OfferingAssignmentEntity,
     OfferingFundEntity,
@@ -13,6 +14,7 @@ from app.domain.entities import (
     PersonEntity,
     RoleEntity,
     SalesCreditEntity,
+    TransportLogisticsEntity,
     UserEntity,
 )
 from app.domain.enums import (
@@ -23,8 +25,11 @@ from app.domain.enums import (
     RolEvento,
     RoleName,
     Sexo,
+    TipoGrupo,
 )
+from app.models.logistics import TransportLogisticsModel
 from app.models.medical import MedicalRecordModel
+from app.models.subgroups import GroupAssignmentModel
 from app.repositories.sqlalchemy.models import (
     EnrollmentModel,
     EventModel,
@@ -213,6 +218,46 @@ def medical_record_model_to_entity(
         dni_dorso_url=model.dni_dorso_url,
         dni_reverso_url=model.dni_reverso_url,
         observaciones_medicas=model.observaciones_medicas,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
+    )
+
+
+def group_assignment_model_to_entity(
+    model: GroupAssignmentModel,
+) -> GroupAssignmentEntity:
+    return GroupAssignmentEntity(
+        id=model.id,
+        evento_id=model.evento_id,
+        inscripcion_id=model.inscripcion_id,
+        tipo_grupo=TipoGrupo(model.tipo_grupo),
+        nombre_grupo=model.nombre_grupo,
+        es_capitan=model.es_capitan,
+        cupo_maximo=model.cupo_maximo,
+        sexo_permitido=(
+            Sexo(model.sexo_permitido)
+            if model.sexo_permitido is not None
+            else None
+        ),
+        profe_responsable_id=model.profe_responsable_id,
+        notas=model.notas,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
+    )
+
+
+def transport_logistics_model_to_entity(
+    model: TransportLogisticsModel,
+) -> TransportLogisticsEntity:
+    return TransportLogisticsEntity(
+        id=model.id,
+        inscripcion_id=model.inscripcion_id,
+        evento_id=model.evento_id,
+        viaja_ida=model.viaja_ida,
+        viaja_vuelta=model.viaja_vuelta,
+        check_in_ida=model.check_in_ida,
+        check_in_vuelta=model.check_in_vuelta,
+        observaciones=model.observaciones,
         created_at=model.created_at,
         updated_at=model.updated_at,
     )

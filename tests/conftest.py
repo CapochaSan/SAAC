@@ -79,6 +79,15 @@ async def session_factory() -> AsyncGenerator[async_sessionmaker, None]:
                 roles=[RoleName.MEDICO],
             )
         )
+        await auth_service.register_user(
+            UserCreate(
+                username="profe_test",
+                email="profe@saac.org",
+                nombre_completo="Profe Test",
+                password="Password123!",
+                roles=[RoleName.PROFE],
+            )
+        )
         await session.commit()
 
     yield factory

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.exceptions import EntityNotFoundError
 from app.domain.entities import RoleEntity, UserEntity
 from app.domain.enums import RoleName
 from app.repositories.interfaces import UserRepositoryInterface
@@ -78,6 +79,93 @@ class SQLAlchemyUserRepository(UserRepositoryInterface):
             roles=role_models,
         )
         self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model, attribute_names=["roles"])
+        return user_model_to_entity(model)
+
+    async def list_users(
+        self,
+        *,
+        role: Optional[RoleName] = None,
+        activo: Optional[bool] = None,
+        search: Optional[str] = None,
+    ) -> List[UserEntity]:
+        stmt = select(UserModel).options(selectinload(UserModel.roles))
+
+        if role is not None:
+            stmt = stmt.join(UserModel.roles).where(
+                RoleModel.nombre == role.value
+            )
+        if activo is not None:
+            stmt = stmt.where(UserModel.activo == activo)
+        if search and search.strip():
+            pattern = f"%{search.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    UserModel.nombre_completo.ilike(pattern),
+                    UserModel.email.ilike(pattern),
+                    UserModel.username.ilike(pattern),
+                )
+            )
+
+        stmt = stmt.order_by(UserModel.nombre_completo.asc(), UserModel.id.asc())
+        result = await self._session.execute(stmt)
+        models = result.scalars().unique().all()
+        return [user_model_to_entity(m) for m in models]
+
+    async def update_user(
+        self,
+        user_id: int,
+        *,
+        nombre_completo: Optional[str] = None,
+        email: Optional[str] = None,
+        activo: Optional[bool] = None,
+        role_names: Optional[Sequence[RoleName]] = None,
+    ) -> UserEntity:
+        stmt = (
+            select(UserModel)
+            .options(selectinload(UserModel.roles))
+            .where(UserModel.id == user_id)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró el usuario con id={user_id}."
+            )
+
+        if nombre_completo is not None:
+            model.nombre_completo = nombre_completo
+        if email is not None:
+            model.email = email
+        if activo is not None:
+            model.activo = activo
+        if role_names is not None:
+            names = [r.value for r in role_names]
+            role_stmt = select(RoleModel).where(RoleModel.nombre.in_(names))
+            role_models = list((await self._session.execute(role_stmt)).scalars().all())
+            model.roles = role_models
+
+        await self._session.flush()
+        await self._session.refresh(model, attribute_names=["roles"])
+        return user_model_to_entity(model)
+
+    async def update_password(
+        self, user_id: int, hashed_password: str
+    ) -> UserEntity:
+        stmt = (
+            select(UserModel)
+            .options(selectinload(UserModel.roles))
+            .where(UserModel.id == user_id)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró el usuario con id={user_id}."
+            )
+
+        model.hashed_password = hashed_password
         await self._session.flush()
         await self._session.refresh(model, attribute_names=["roles"])
         return user_model_to_entity(model)

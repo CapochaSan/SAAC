@@ -49,6 +49,21 @@ FINANCIAL_STATEMENT_ROLES: Tuple[RoleName, ...] = (
     RoleName.PROFE,
 )
 
+# Subgroups & logistics operations (RF-4.x, RF-5.1, CU-03)
+SUBGROUP_LOGISTICS_ROLES: Tuple[RoleName, ...] = (
+    RoleName.ADMIN,
+    RoleName.PROFE,
+    RoleName.ENCARGADO_PIEZA,
+)
+
+# Operational reports & insurance export (RF-5.2, RF-5.4, CU-04)
+OPERATIONAL_REPORTS_ROLES: Tuple[RoleName, ...] = (
+    RoleName.ADMIN,
+    RoleName.PROFE,
+    RoleName.TESORERO,
+    RoleName.ENCARGADO_PIEZA,
+)
+
 
 def assert_user_has_any_role(
     user: UserEntity,

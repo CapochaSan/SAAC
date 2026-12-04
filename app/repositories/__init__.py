@@ -1,12 +1,16 @@
 """Repositories layer: abstract interfaces and SQLAlchemy async implementations."""
 
+from app.models.logistics import TransportLogisticsModel
 from app.models.medical import MedicalRecordModel
+from app.models.subgroups import GroupAssignmentModel
 from app.repositories.interfaces import (
     EnrollmentRepositoryInterface,
     EventRepositoryInterface,
     FinancialRepositoryInterface,
+    LogisticsRepositoryInterface,
     MedicalRecordRepositoryInterface,
     PersonRepositoryInterface,
+    SubgroupRepositoryInterface,
     UserRepositoryInterface,
 )
 from app.repositories.sqlalchemy.enrollment_repository import (
@@ -16,8 +20,14 @@ from app.repositories.sqlalchemy.event_repository import SQLAlchemyEventReposito
 from app.repositories.sqlalchemy.financial_repository import (
     SQLAlchemyFinancialRepository,
 )
+from app.repositories.sqlalchemy.logistics_repository import (
+    SQLAlchemyLogisticsRepository,
+)
 from app.repositories.sqlalchemy.medical_repository import (
     SQLAlchemyMedicalRecordRepository,
+)
+from app.repositories.sqlalchemy.subgroup_repository import (
+    SQLAlchemySubgroupRepository,
 )
 from app.repositories.sqlalchemy.models import (
     EnrollmentModel,
@@ -40,6 +50,8 @@ __all__ = [
     "EventModel",
     "EventRepositoryInterface",
     "FinancialRepositoryInterface",
+    "GroupAssignmentModel",
+    "LogisticsRepositoryInterface",
     "MedicalRecordModel",
     "MedicalRecordRepositoryInterface",
     "OfferingAssignmentModel",
@@ -51,10 +63,14 @@ __all__ = [
     "SQLAlchemyEnrollmentRepository",
     "SQLAlchemyEventRepository",
     "SQLAlchemyFinancialRepository",
+    "SQLAlchemyLogisticsRepository",
     "SQLAlchemyMedicalRecordRepository",
     "SQLAlchemyPersonRepository",
+    "SQLAlchemySubgroupRepository",
     "SQLAlchemyUserRepository",
     "SalesCreditModel",
+    "SubgroupRepositoryInterface",
+    "TransportLogisticsModel",
     "UserModel",
     "UserRepositoryInterface",
     "user_roles_table",

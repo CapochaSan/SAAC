@@ -26,7 +26,7 @@ class RoleResponse(BaseModel):
 class UserCreate(BaseModel):
     """DTO for creating a system user with one or more RBAC roles."""
 
-    username: str = Field(..., min_length=3, max_length=64)
+    username: Optional[str] = Field(default=None, min_length=3, max_length=64)
     email: EmailStr
     nombre_completo: str = Field(..., min_length=2, max_length=200)
     password: str = Field(..., min_length=8, max_length=128)
@@ -35,6 +35,21 @@ class UserCreate(BaseModel):
         min_length=1,
     )
     activo: bool = True
+
+
+class UserUpdate(BaseModel):
+    """DTO for editing user details, assigned RBAC roles, or active status."""
+
+    nombre_completo: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    email: Optional[EmailStr] = None
+    roles: Optional[List[RoleName]] = Field(default=None, min_length=1)
+    activo: Optional[bool] = None
+
+
+class PasswordResetRequest(BaseModel):
+    """DTO for administrator password reset."""
+
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class UserResponse(BaseModel):
@@ -49,6 +64,13 @@ class UserResponse(BaseModel):
     activo: bool
     roles: List[RoleResponse] = Field(default_factory=list)
     created_at: Optional[datetime] = None
+
+
+class UserListResponse(BaseModel):
+    """Filtered list of system users."""
+
+    total: int
+    items: List[UserResponse] = Field(default_factory=list)
 
 
 class TokenResponse(BaseModel):

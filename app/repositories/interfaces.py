@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
+    GroupAssignmentEntity,
     MedicalRecordEntity,
     OfferingAssignmentEntity,
     OfferingFundEntity,
@@ -15,6 +16,7 @@ from app.domain.entities import (
     PersonEntity,
     RoleEntity,
     SalesCreditEntity,
+    TransportLogisticsEntity,
     UserEntity,
 )
 from app.domain.enums import (
@@ -23,6 +25,7 @@ from app.domain.enums import (
     GrupoSanguineo,
     RolEvento,
     RoleName,
+    TipoGrupo,
 )
 
 
@@ -43,6 +46,34 @@ class UserRepositoryInterface(ABC):
 
     @abstractmethod
     async def create(self, user: UserEntity) -> UserEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_users(
+        self,
+        *,
+        role: Optional[RoleName] = None,
+        activo: Optional[bool] = None,
+        search: Optional[str] = None,
+    ) -> List[UserEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_user(
+        self,
+        user_id: int,
+        *,
+        nombre_completo: Optional[str] = None,
+        email: Optional[str] = None,
+        activo: Optional[bool] = None,
+        role_names: Optional[Sequence[RoleName]] = None,
+    ) -> UserEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_password(
+        self, user_id: int, hashed_password: str
+    ) -> UserEntity:
         raise NotImplementedError
 
     @abstractmethod
@@ -279,4 +310,59 @@ class MedicalRecordRepositoryInterface(ABC):
         self, evento_id: int
     ) -> List[Tuple[EnrollmentEntity, Optional[MedicalRecordEntity]]]:
         """Return all event enrollments paired with their Person's MedicalRecord."""
+        raise NotImplementedError
+
+
+class SubgroupRepositoryInterface(ABC):
+    """Port for multidimensional subgroup assignments (AsignacionGrupo)."""
+
+    @abstractmethod
+    async def lock_event_for_update(self, evento_id: int) -> None:
+        """Acquire a PostgreSQL row lock on the event to serialize room/group writes."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_event_enrollments_by_ids(
+        self, evento_id: int, inscripcion_ids: Sequence[int]
+    ) -> List[EnrollmentEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_by_event_and_type(
+        self, evento_id: int, tipo_grupo: TipoGrupo
+    ) -> List[Tuple[GroupAssignmentEntity, EnrollmentEntity]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_by_event_type_and_name(
+        self, evento_id: int, tipo_grupo: TipoGrupo, nombre_grupo: str
+    ) -> List[Tuple[GroupAssignmentEntity, EnrollmentEntity]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def upsert_assignment(
+        self, assignment: GroupAssignmentEntity
+    ) -> GroupAssignmentEntity:
+        raise NotImplementedError
+
+
+class LogisticsRepositoryInterface(ABC):
+    """Port for bus transport logistics (LogisticaTransporte) and roster queries."""
+
+    @abstractmethod
+    async def get_transport_by_inscription(
+        self, inscripcion_id: int
+    ) -> Optional[TransportLogisticsEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def upsert_transport(
+        self, transport: TransportLogisticsEntity
+    ) -> TransportLogisticsEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_event_enrollments_with_transport(
+        self, evento_id: int
+    ) -> List[Tuple[EnrollmentEntity, Optional[TransportLogisticsEntity]]]:
         raise NotImplementedError

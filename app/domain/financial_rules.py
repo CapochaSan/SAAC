@@ -18,6 +18,7 @@ EXEMPT_TARIFF_ROLES: Set[RolEvento] = {
     RolEvento.COCINA,
     RolEvento.RECREACION,
     RolEvento.PREDICADOR,
+    RolEvento.NINO,
 }
 
 # Roles receiving the preferential/subsidized staff tariff.

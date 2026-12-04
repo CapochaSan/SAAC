@@ -22,7 +22,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.logistics import TransportLogisticsModel  # noqa: F401
 from app.models.medical import MedicalRecordModel  # noqa: F401
+from app.models.subgroups import GroupAssignmentModel  # noqa: F401
 
 
 def _utcnow() -> datetime:

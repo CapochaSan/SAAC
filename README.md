@@ -66,7 +66,7 @@ Documentación interactiva disponible en:
 - Swagger UI: `http://127.0.0.1:8000/docs`
 - ReDoc: `http://127.0.0.1:8000/redoc`
 
-## Endpoints Implementados (Fases 1, 2 y 3)
+## Endpoints Implementados (Fases 1, 2, 3 y 4)
 
 | Método | Endpoint | Roles Permitidos | Descripción |
 | :--- | :--- | :--- | :--- |
@@ -93,9 +93,28 @@ Documentación interactiva disponible en:
 | `GET` | `/api/v1/events/{event_id}/medical-records` | `Admin`, `Profe`, `Cocina`, `Medico` | Listado de fichas médicas del evento (sin datos financieros) |
 | `GET` | `/api/v1/events/{event_id}/kitchen-summary` | `Admin`, `Profe`, `Cocina`, `Medico` | Reporte consolidado de Cocina (menús especiales y alergias alimentarias) |
 | `PUT` | `/api/v1/inscriptions/{inscription_id}/medical-record` | `Admin`, `Profe`, `Medico` | Edición manual de ficha médica desde panel administrativo/médico |
+| `POST` | `/api/v1/events/{event_id}/subgroups/assign` | `Admin`, `Profe`, `EncargadoPieza` | Asignación masiva/individual a sub-grupos (regla estricta de sexo y cupo en habitaciones) |
+| `GET` | `/api/v1/events/{event_id}/subgroups/{tipo_grupo}` | Autenticado | Sub-grupos conformados con integrantes, capitanes y balance de géneros |
+| `PUT` | `/api/v1/inscriptions/{inscription_id}/transport` | `Admin`, `Profe`, `EncargadoPieza` | Confirmación y check-in de colectivo (Ida/Vuelta) |
+| `GET` | `/api/v1/events/{event_id}/reports/insurance` | `Admin`, `Profe`, `Tesorero`, `EncargadoPieza` | Planilla para el Seguro ordenada alfabéticamente (N° Orden, Nombre, DNI, Nac., Edad) |
+| `GET` | `/api/v1/events/{event_id}/reports/export` | Según tipo de reporte | Exportación binaria a PDF (`ReportLab`) o Excel `.xlsx` (`openpyxl`) |
 
 ## Ejecutar Pruebas
 
 ```bash
 pytest -v
 ```
+
+## Frontend Web & PWA Offline-First (`frontend/`)
+
+Desarrollado con **React 18 + Vite + TypeScript + Tailwind CSS + Framer Motion + Zustand + React Query + Dexie.js (IndexedDB)**.
+
+```powershell
+cd frontend
+Copy-Item .env.example .env
+npm install
+npm run dev
+```
+
+La interfaz se abre en `http://localhost:5173` y hace proxy automático de `/api` hacia el backend FastAPI en `http://127.0.0.1:8000`.
+

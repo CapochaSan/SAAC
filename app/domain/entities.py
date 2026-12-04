@@ -13,6 +13,7 @@ from app.domain.enums import (
     RolEvento,
     RoleName,
     Sexo,
+    TipoGrupo,
     TipoMovimientoFinanciero,
 )
 from app.domain.financial_rules import DEFAULT_PROFE_TARIFF_FACTOR, quantize_money
@@ -385,3 +386,112 @@ class EventFinancialSummaryEntity:
     saldo_pendiente_global: Decimal
     porcentaje_ejecucion_presupuesto: Decimal
     distribucion_estados: Dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class GroupAssignmentEntity:
+    """Domain entity for a participant assignment to a multidimensional subgroup."""
+
+    evento_id: int
+    inscripcion_id: int
+    tipo_grupo: TipoGrupo
+    nombre_grupo: str
+    es_capitan: bool = False
+    cupo_maximo: Optional[int] = None
+    sexo_permitido: Optional[Sexo] = None
+    profe_responsable_id: Optional[int] = None
+    notas: Optional[str] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+@dataclass
+class GroupMemberEntity:
+    """Projection of a participant belonging to a subgroup."""
+
+    asignacion_id: int
+    inscripcion_id: int
+    persona_id: int
+    dni: str
+    nombre_completo: str
+    sexo: Sexo
+    edad: int
+    rol_evento: RolEvento
+    es_capitan: bool = False
+    notas: Optional[str] = None
+
+
+@dataclass
+class SubgroupSummaryEntity:
+    """Consolidated view of a formed subgroup with gender balance and captains."""
+
+    tipo_grupo: TipoGrupo
+    nombre_grupo: str
+    total_integrantes: int
+    cantidad_masculino: int
+    cantidad_femenino: int
+    cantidad_otro: int
+    cupo_maximo: Optional[int] = None
+    lugares_disponibles: Optional[int] = None
+    sexo_permitido: Optional[Sexo] = None
+    profe_responsable_id: Optional[int] = None
+    capitanes: List[str] = field(default_factory=list)
+    integrantes: List[GroupMemberEntity] = field(default_factory=list)
+
+
+@dataclass
+class TransportLogisticsEntity:
+    """Domain entity for individual bus transport confirmation (Ida / Vuelta)."""
+
+    inscripcion_id: int
+    evento_id: int
+    viaja_ida: bool = True
+    viaja_vuelta: bool = True
+    check_in_ida: bool = False
+    check_in_vuelta: bool = False
+    observaciones: Optional[str] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+@dataclass
+class TransportParticipantEntity:
+    """Projection for bus logistics roster export."""
+
+    inscripcion_id: int
+    persona_id: int
+    nombre_completo: str
+    dni: str
+    rol_evento: RolEvento
+    viaja_ida: bool
+    viaja_vuelta: bool
+    check_in_ida: bool
+    check_in_vuelta: bool
+    tutor_nombre: Optional[str] = None
+    tutor_telefono: Optional[str] = None
+    observaciones: Optional[str] = None
+
+
+@dataclass
+class InsuranceRosterRowEntity:
+    """Single row of the Insurance Roster (Planilla para el Seguro - RF-5.2)."""
+
+    numero_orden: int
+    apellido_nombre: str
+    dni: str
+    fecha_nacimiento: date
+    edad: int
+
+
+@dataclass
+class InsuranceRosterEntity:
+    """Complete alphabetically sorted Insurance Roster for an Event."""
+
+    evento_id: int
+    evento_nombre: str
+    fecha_inicio: date
+    fecha_fin: date
+    total_asegurados: int
+    filas: List[InsuranceRosterRowEntity] = field(default_factory=list)

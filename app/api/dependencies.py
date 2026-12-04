@@ -13,6 +13,8 @@ from app.core.permissions import (
     KITCHEN_REPORT_ROLES,
     MEDICAL_READ_ROLES,
     MEDICAL_WRITE_ROLES,
+    OPERATIONAL_REPORTS_ROLES,
+    SUBGROUP_LOGISTICS_ROLES,
     assert_user_has_any_role,
 )
 from app.core.security import decode_access_token
@@ -25,10 +27,16 @@ from app.repositories.sqlalchemy.event_repository import SQLAlchemyEventReposito
 from app.repositories.sqlalchemy.financial_repository import (
     SQLAlchemyFinancialRepository,
 )
+from app.repositories.sqlalchemy.logistics_repository import (
+    SQLAlchemyLogisticsRepository,
+)
 from app.repositories.sqlalchemy.medical_repository import (
     SQLAlchemyMedicalRecordRepository,
 )
 from app.repositories.sqlalchemy.person_repository import SQLAlchemyPersonRepository
+from app.repositories.sqlalchemy.subgroup_repository import (
+    SQLAlchemySubgroupRepository,
+)
 from app.repositories.sqlalchemy.user_repository import SQLAlchemyUserRepository
 from app.services.auth_service import AuthService
 from app.services.enrollment_service import EnrollmentService
@@ -36,6 +44,7 @@ from app.services.event_service import EventService
 from app.services.financial_service import FinancialService
 from app.services.medical_service import MedicalService
 from app.services.person_service import PersonService
+from app.services.subgroup_service import SubgroupService
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_PREFIX}/auth/token"
@@ -96,6 +105,17 @@ def get_medical_service(
     )
 
 
+def get_subgroup_service(
+    session: AsyncSession = Depends(get_db_session),
+) -> SubgroupService:
+    return SubgroupService(
+        subgroup_repository=SQLAlchemySubgroupRepository(session),
+        logistics_repository=SQLAlchemyLogisticsRepository(session),
+        enrollment_repository=SQLAlchemyEnrollmentRepository(session),
+        event_repository=SQLAlchemyEventRepository(session),
+    )
+
+
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
     auth_service: AuthService = Depends(get_auth_service),
@@ -145,4 +165,12 @@ require_financial_admin = require_roles(
 )
 require_financial_statement = require_roles(
     *FINANCIAL_STATEMENT_ROLES, resource_name="cuentas corrientes"
+)
+require_subgroup_logistics = require_roles(
+    *SUBGROUP_LOGISTICS_ROLES,
+    resource_name="sub-grupos y logística de transporte",
+)
+require_operational_reports = require_roles(
+    *OPERATIONAL_REPORTS_ROLES,
+    resource_name="reportes operacionales y planilla de seguro",
 )
