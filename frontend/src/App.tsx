@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { QuickMedicalSheet } from "@/components/modals/QuickMedicalSheet";
 import { QuickPaymentSheet } from "@/components/modals/QuickPaymentSheet";
+import { InstallPWABanner } from "@/components/ui/InstallPWABanner";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { offlineDb } from "@/lib/db";
@@ -86,7 +87,12 @@ export function App() {
   }, [activeEventId, events, setActiveEventId]);
 
   if (!token || !user) {
-    return <LoginPage />;
+    return (
+      <>
+        <LoginPage />
+        <InstallPWABanner />
+      </>
+    );
   }
 
   const renderSection = () => {
@@ -111,6 +117,7 @@ export function App() {
       {renderSection()}
       <QuickPaymentSheet />
       <QuickMedicalSheet />
+      <InstallPWABanner />
     </AppShell>
   );
 }

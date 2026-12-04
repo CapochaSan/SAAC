@@ -44,7 +44,7 @@ export function SnackbarHost() {
   };
 
   return (
-    <div className="pointer-events-none fixed bottom-24 left-4 right-4 z-50 flex justify-center md:bottom-6">
+    <div className="bottom-snack-safe pointer-events-none fixed left-4 right-4 z-50 flex justify-center">
       <AnimatePresence>
         {current && (
           <motion.div

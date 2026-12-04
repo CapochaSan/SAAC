@@ -192,8 +192,8 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/90 bg-surface-light px-4 py-3 dark:border-stone-800 dark:bg-surface-dark sm:px-6">
+        {/* Top Header (respects iOS Notch / Dynamic Island safe area) */}
+        <header className="pt-safe sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/90 bg-surface-light px-4 pb-3 dark:border-stone-800 dark:bg-surface-dark sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             {/* Mobile Brand */}
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-pine-600 text-white md:hidden">
@@ -312,8 +312,8 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
-        {/* Page Container */}
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-28 sm:px-6 md:pb-10">
+        {/* Page Container (pb-safe-main ensures scrolled items never hide behind fixed BottomTabBar) */}
+        <main className="pb-safe-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
           {children}
         </main>
       </div>

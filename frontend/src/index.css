@@ -3,25 +3,103 @@
 @tailwind utilities;
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   html {
     font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif;
-    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    overscroll-behavior-y: contain;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
     background-color: #faf8f5;
     color: #1c1917;
+    overscroll-behavior-y: contain;
   }
 
   .dark body {
     background-color: #141413;
     color: #f5f5f4;
   }
+
+  /* Eliminate 300ms tap delay on interactive controls */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Prevent accidental text selection on navigation & interactive UI chrome */
+  nav,
+  header,
+  aside,
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* Keep form controls selectable & >= 16px on mobile to prevent Safari/Chrome auto-zoom */
+  input,
+  select,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+      line-height: 1.4;
+    }
+  }
 }
 
-/* Safe area padding for mobile PWA bottom tab bar */
+/* Safe-area utilities for Notch / Dynamic Island and iOS/Android Home Indicator */
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pb-safe-main {
+  padding-bottom: calc(6.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .pb-safe-main {
+    padding-bottom: 2.5rem;
+  }
+}
+
+.bottom-fab-safe {
+  bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+.bottom-snack-safe {
+  bottom: calc(5.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .bottom-fab-safe {
+    bottom: 1.75rem;
+  }
+
+  .bottom-snack-safe {
+    bottom: 1.5rem;
+  }
 }
 
 /* Subtle custom scrollbars */

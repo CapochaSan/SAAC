@@ -32,7 +32,7 @@ export function FAB({ actions }: FABProps) {
   };
 
   return (
-    <div className="fixed bottom-24 right-4 z-40 flex flex-col items-end gap-2.5 md:bottom-7 md:right-7">
+    <div className="bottom-fab-safe fixed right-4 z-40 flex flex-col items-end gap-2.5 md:right-7">
       <AnimatePresence>
         {expanded && (
           <motion.div
