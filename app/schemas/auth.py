@@ -13,6 +13,12 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
 
 
+class GoogleLoginRequest(BaseModel):
+    """Google Identity Services ID Token payload for OAuth 2.0 login."""
+
+    id_token: str = Field(..., min_length=20)
+
+
 class RoleResponse(BaseModel):
     """Serialized representation of an RBAC Role."""
 
@@ -62,6 +68,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     nombre_completo: str
     activo: bool
+    avatar_url: Optional[str] = None
     roles: List[RoleResponse] = Field(default_factory=list)
     created_at: Optional[datetime] = None
 
@@ -79,4 +86,5 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+    is_new_user: bool = False
     user: UserResponse

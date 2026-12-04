@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import re
-from typing import List, Optional, Tuple
+import secrets
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
 
 from app.core.config import settings
 from app.core.exceptions import (
@@ -13,7 +16,10 @@ from app.core.exceptions import (
 from app.core.security import create_access_token, hash_password, verify_password
 from app.domain.entities import UserEntity
 from app.domain.enums import RoleName
-from app.repositories.interfaces import UserRepositoryInterface
+from app.repositories.interfaces import (
+    EventRepositoryInterface,
+    UserRepositoryInterface,
+)
 from app.schemas.auth import UserCreate, UserUpdate
 
 
@@ -23,11 +29,67 @@ def _derive_username_from_email(email: str) -> str:
     return cleaned if len(cleaned) >= 3 else f"usr_{cleaned}"
 
 
-class AuthService:
-    """Use cases for authentication, JWT issuance, and RBAC user management."""
+async def verify_google_id_token(id_token: str) -> Dict[str, Any]:
+    """Validate a Google OAuth 2.0 ID Token using Google's tokeninfo endpoint."""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": id_token},
+            )
+    except httpx.HTTPError as exc:
+        raise AuthenticationError(
+            "No se pudo conectar con Google para validar la sesión."
+        ) from exc
 
-    def __init__(self, user_repository: UserRepositoryInterface) -> None:
+    if response.status_code != 200:
+        raise AuthenticationError("Token de Google inválido o expirado.")
+
+    payload: Dict[str, Any] = response.json()
+    email = str(payload.get("email") or "").strip().lower()
+    email_verified = str(payload.get("email_verified", "")).lower() in {
+        "true",
+        "1",
+    }
+    if not email or not email_verified:
+        raise AuthenticationError(
+            "La cuenta de Google no tiene un correo electrónico verificado."
+        )
+
+    expected_aud = settings.GOOGLE_CLIENT_ID.strip()
+    token_aud = str(payload.get("aud") or "").strip()
+    if expected_aud and token_aud != expected_aud:
+        raise AuthenticationError(
+            "El token de Google no corresponde al Client ID configurado en SAAC."
+        )
+
+    return {
+        "sub": str(payload.get("sub") or "").strip(),
+        "email": email,
+        "name": str(payload.get("name") or email.split("@")[0]).strip(),
+        "picture": payload.get("picture"),
+    }
+
+
+class AuthService:
+    """Use cases for authentication, Google OAuth 2.0, JWT issuance, and RBAC user management."""
+
+    def __init__(
+        self,
+        user_repository: UserRepositoryInterface,
+        event_repository: Optional[EventRepositoryInterface] = None,
+    ) -> None:
         self._user_repo = user_repository
+        self._event_repo = event_repository
+
+    def _issue_jwt_for_user(self, user: UserEntity) -> Tuple[str, int]:
+        access_token = create_access_token(
+            subject=str(user.id),
+            username=user.username,
+            roles=[role.nombre.value for role in user.roles],
+        )
+        expires_in_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        return access_token, expires_in_seconds
 
     async def authenticate_and_issue_token(
         self, username: str, password: str
@@ -44,13 +106,71 @@ class AuthService:
         if not user.activo:
             raise AuthenticationError("La cuenta de usuario se encuentra inactiva.")
 
-        access_token = create_access_token(
-            subject=str(user.id),
-            username=user.username,
-            roles=[role.nombre.value for role in user.roles],
-        )
-        expires_in_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
-        return access_token, expires_in_seconds, user
+        access_token, expires_in = self._issue_jwt_for_user(user)
+        return access_token, expires_in, user
+
+    async def authenticate_with_google(
+        self, id_token: str
+    ) -> Tuple[str, int, UserEntity, bool]:
+        """Validate a Google ID Token, auto-register if needed, claim invitations, and issue JWT."""
+        profile = await verify_google_id_token(id_token)
+        google_sub = profile["sub"]
+        email = profile["email"]
+        full_name = profile["name"]
+        avatar_url = profile.get("picture")
+
+        user: Optional[UserEntity] = None
+        if google_sub:
+            user = await self._user_repo.get_by_google_sub(google_sub)
+        if user is None:
+            user = await self._user_repo.get_by_email(email)
+
+        is_new_user = False
+        if user is not None:
+            if not user.activo:
+                raise AuthenticationError(
+                    "La cuenta de usuario se encuentra inactiva."
+                )
+            assert user.id is not None
+            user = await self._user_repo.update_google_profile(
+                user.id,
+                nombre_completo=full_name,
+                avatar_url=avatar_url,
+                google_sub=google_sub or None,
+            )
+        else:
+            is_new_user = True
+            base = _derive_username_from_email(email)
+            username = base
+            suffix = 1
+            while await self._user_repo.get_by_username(username) is not None:
+                suffix += 1
+                username = f"{base}{suffix}"
+
+            await self._user_repo.ensure_default_roles()
+            default_roles = await self._user_repo.get_roles_by_names(
+                [RoleName.PROFE]
+            )
+            random_secret = secrets.token_urlsafe(32)
+            new_entity = UserEntity(
+                username=username,
+                email=email,
+                nombre_completo=full_name,
+                hashed_password=hash_password(random_secret),
+                activo=True,
+                avatar_url=avatar_url,
+                google_sub=google_sub or None,
+                roles=default_roles,
+            )
+            user = await self._user_repo.create(new_entity)
+
+        if self._event_repo is not None and user.id is not None:
+            await self._event_repo.claim_pending_invitations_for_user(
+                user.id, user.email
+            )
+
+        access_token, expires_in = self._issue_jwt_for_user(user)
+        return access_token, expires_in, user, is_new_user
 
     async def get_active_user_by_id(self, user_id: int) -> UserEntity:
         """Fetch an active user by primary key for JWT request authentication."""
@@ -62,7 +182,7 @@ class AuthService:
         return user
 
     async def register_user(self, data: UserCreate) -> UserEntity:
-        """Create a new user with one or more RBAC roles."""
+        """Create a new user with one or more RBAC roles and claim pending camp invitations."""
         email = str(data.email).lower()
         if await self._user_repo.get_by_email(email) is not None:
             raise EntityAlreadyExistsError(
@@ -99,7 +219,12 @@ class AuthService:
             activo=data.activo,
             roles=roles,
         )
-        return await self._user_repo.create(entity)
+        created = await self._user_repo.create(entity)
+        if self._event_repo is not None and created.id is not None:
+            await self._event_repo.claim_pending_invitations_for_user(
+                created.id, created.email
+            )
+        return created
 
     async def list_users(
         self,

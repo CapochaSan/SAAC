@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Sequence
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -56,11 +56,50 @@ class SQLAlchemyUserRepository(UserRepositoryInterface):
         stmt = (
             select(UserModel)
             .options(selectinload(UserModel.roles))
-            .where(UserModel.email == email)
+            .where(func.lower(UserModel.email) == email.strip().lower())
         )
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
         return user_model_to_entity(model) if model else None
+
+    async def get_by_google_sub(self, google_sub: str) -> Optional[UserEntity]:
+        stmt = (
+            select(UserModel)
+            .options(selectinload(UserModel.roles))
+            .where(UserModel.google_sub == google_sub)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        return user_model_to_entity(model) if model else None
+
+    async def update_google_profile(
+        self,
+        user_id: int,
+        *,
+        nombre_completo: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+        google_sub: Optional[str] = None,
+    ) -> UserEntity:
+        stmt = (
+            select(UserModel)
+            .options(selectinload(UserModel.roles))
+            .where(UserModel.id == user_id)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró el usuario con id={user_id}."
+            )
+        if nombre_completo and not model.nombre_completo:
+            model.nombre_completo = nombre_completo
+        if avatar_url is not None:
+            model.avatar_url = avatar_url
+        if google_sub is not None and not model.google_sub:
+            model.google_sub = google_sub
+        await self._session.flush()
+        await self._session.refresh(model, attribute_names=["roles"])
+        return user_model_to_entity(model)
 
     async def create(self, user: UserEntity) -> UserEntity:
         role_names = [role.nombre.value for role in user.roles]
@@ -72,10 +111,12 @@ class SQLAlchemyUserRepository(UserRepositoryInterface):
 
         model = UserModel(
             username=user.username,
-            email=user.email,
+            email=user.email.strip().lower(),
             nombre_completo=user.nombre_completo,
             hashed_password=user.hashed_password,
             activo=user.activo,
+            avatar_url=user.avatar_url,
+            google_sub=user.google_sub,
             roles=role_models,
         )
         self._session.add(model)

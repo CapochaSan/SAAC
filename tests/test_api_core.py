@@ -21,16 +21,16 @@ async def test_full_phase1_workflow(client: AsyncClient) -> None:
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
     cocina_headers = {"Authorization": f"Bearer {cocina_token}"}
 
-    # 1. RBAC: Cocina cannot create an Event
+    # 1. RBAC: Cocina cannot create global system users
     forbidden = await client.post(
-        "/api/v1/events/",
+        "/api/v1/auth/users",
         headers=cocina_headers,
         json={
-            "nombre": "Campamento Prohibido",
-            "año": 2026,
-            "costo_base": "50000.00",
-            "fecha_inicio": "2026-07-10",
-            "fecha_fin": "2026-07-15",
+            "username": "forbidden_usr",
+            "email": "forbidden@saac.org",
+            "nombre_completo": "Usuario Prohibido",
+            "password": "Password123!",
+            "roles": ["Profe"],
         },
     )
     assert forbidden.status_code == 403
@@ -53,7 +53,18 @@ async def test_full_phase1_workflow(client: AsyncClient) -> None:
     event_id = event_data["id"]
     assert event_data["año"] == 2026
 
-    # 3. Authenticated users can list events
+    # 3. Multitenancy: Cocina cannot see the event until invited
+    events_before = await client.get("/api/v1/events/", headers=cocina_headers)
+    assert events_before.status_code == 200
+    assert len(events_before.json()) == 0
+
+    inv_resp = await client.post(
+        f"/api/v1/events/{event_id}/invitations",
+        headers=admin_headers,
+        json={"email": "cocina@saac.org", "rol": "Cocina"},
+    )
+    assert inv_resp.status_code == 201
+
     events_list = await client.get("/api/v1/events/", headers=cocina_headers)
     assert events_list.status_code == 200
     assert len(events_list.json()) == 1

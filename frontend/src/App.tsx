@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
+import { CreateEventSheet } from "@/components/modals/CreateEventSheet";
+import { EventCollaboratorsSheet } from "@/components/modals/EventCollaboratorsSheet";
 import { QuickMedicalSheet } from "@/components/modals/QuickMedicalSheet";
 import { QuickPaymentSheet } from "@/components/modals/QuickPaymentSheet";
 import { InstallPWABanner } from "@/components/ui/InstallPWABanner";
+import { OnboardingWalkthrough } from "@/components/ui/OnboardingWalkthrough";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { offlineDb } from "@/lib/db";
@@ -26,6 +29,7 @@ export function App() {
     setActiveEventId,
     setIsOnline,
     setPendingMutationsCount,
+    onboardingDismissed,
   } = useAppStore();
 
   // Support direct navigation to /admin/users
@@ -44,7 +48,9 @@ export function App() {
   }, [activeSection]);
 
   const { flushPendingMutations } = useOfflineSync();
-  const { data: events = [] } = useEventsQuery(Boolean(token && user));
+  const { data: events = [], isFetched: eventsFetched } = useEventsQuery(
+    Boolean(token && user)
+  );
 
   // Sync light/dark class on <html>
   useEffect(() => {
@@ -78,13 +84,21 @@ export function App() {
     };
   }, [flushPendingMutations, setIsOnline, setPendingMutationsCount]);
 
-  // Auto-select the first active event on login
+  // Auto-select an accessible active event (and clear stale activeEventId on user switch)
   useEffect(() => {
-    if (!activeEventId && events.length > 0) {
+    if (!eventsFetched) return;
+    if (events.length === 0) {
+      if (activeEventId !== null) {
+        setActiveEventId(null);
+      }
+      return;
+    }
+    const stillValid = events.some((e) => e.id === activeEventId);
+    if (!activeEventId || !stillValid) {
       const preferred = events.find((e) => e.activo) ?? events[0];
       setActiveEventId(preferred.id);
     }
-  }, [activeEventId, events, setActiveEventId]);
+  }, [activeEventId, events, eventsFetched, setActiveEventId]);
 
   if (!token || !user) {
     return (
@@ -112,11 +126,17 @@ export function App() {
     }
   };
 
+  const showOnboarding =
+    eventsFetched && events.length === 0 && !onboardingDismissed;
+
   return (
     <AppShell>
       {renderSection()}
+      <CreateEventSheet />
+      <EventCollaboratorsSheet />
       <QuickPaymentSheet />
       <QuickMedicalSheet />
+      <OnboardingWalkthrough open={showOnboarding} />
       <InstallPWABanner />
     </AppShell>
   );

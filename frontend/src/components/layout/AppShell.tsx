@@ -4,11 +4,14 @@ import {
   CloudDownload,
   HeartPulse,
   LogOut,
+  Menu,
   Moon,
+  Plus,
   RefreshCw,
   Search,
   Sun,
   Tent,
+  Users,
   Wallet,
   Wifi,
   WifiOff,
@@ -18,6 +21,7 @@ import {
   getNavItemsForRoles,
 } from "@/components/layout/BottomTabBar";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
+import { MobileDrawer } from "@/components/layout/MobileDrawer";
 import { FAB, type FABAction } from "@/components/ui/FAB";
 import { SnackbarHost } from "@/components/ui/SnackbarHost";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
@@ -26,6 +30,7 @@ import {
   canAccessFinance,
   canAccessLogistics,
   canEditHealth,
+  canManageUsers,
   cn,
 } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
@@ -50,12 +55,22 @@ export function AppShell({ children }: AppShellProps) {
     isOnline,
     pendingMutationsCount,
     setGlobalSearchOpen,
+    setMobileDrawerOpen,
+    setCreateEventOpen,
+    setCollaboratorsOpen,
     openQuickPayment,
   } = useAppStore();
 
   const { data: events = [] } = useEventsQuery(Boolean(user));
   const { isSyncing, toggleCampOfflineMode, flushPendingMutations } =
     useOfflineSync();
+
+  const activeEvent = events.find((e) => e.id === activeEventId) ?? null;
+  const canManageTeam =
+    Boolean(activeEvent) &&
+    (canManageUsers(roles) ||
+      activeEvent?.mi_rol === "Admin" ||
+      activeEvent?.creado_por_id === user?.id);
 
   const fabActions: FABAction[] = [];
   if (canAccessFinance(roles)) {
@@ -66,7 +81,7 @@ export function AppShell({ children }: AppShellProps) {
       tone: "pine",
       onClick: () => {
         setActiveSection("finance");
-        openQuickPayment(-1); // Opens sheet with participant selector
+        openQuickPayment(-1);
       },
     });
   }
@@ -171,13 +186,22 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* User footer */}
         <div className="mt-4 flex items-center justify-between gap-2 border-t border-stone-200 pt-4 dark:border-stone-800">
-          <div className="min-w-0">
-            <p className="truncate text-xs font-bold text-stone-900 dark:text-stone-100">
-              {user?.nombre_completo}
-            </p>
-            <p className="truncate text-[11px] text-stone-500 dark:text-stone-400">
-              {roles.join(" · ")}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {user?.avatar_url ? (
+              <img
+                src={user.avatar_url}
+                alt={user.nombre_completo}
+                className="h-8 w-8 shrink-0 rounded-full object-cover"
+              />
+            ) : null}
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-stone-900 dark:text-stone-100">
+                {user?.nombre_completo}
+              </p>
+              <p className="truncate text-[11px] text-stone-500 dark:text-stone-400">
+                {roles.join(" · ")}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -193,24 +217,24 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Header (respects iOS Notch / Dynamic Island safe area) */}
-        <header className="pt-safe sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/90 bg-surface-light px-4 pb-3 dark:border-stone-800 dark:bg-surface-dark sm:px-6">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/90 bg-surface-light px-3.5 pb-3 dark:border-stone-800 dark:bg-surface-dark sm:px-6">
+          <div className="flex items-center gap-2 min-w-0">
             {/* Mobile Brand */}
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-pine-600 text-white md:hidden">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pine-600 text-white md:hidden">
               <Tent className="h-4 w-4" />
             </div>
 
             {/* Active Event Selector */}
             <select
-              aria-label="Seleccionar evento activo"
+              aria-label="Seleccionar campamento activo"
               value={activeEventId ?? ""}
               onChange={(e) =>
                 setActiveEventId(e.target.value ? Number(e.target.value) : null)
               }
-              className="h-9 max-w-[200px] truncate rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-bold text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100 sm:max-w-xs sm:text-sm"
+              className="h-9 max-w-[165px] truncate rounded-xl border border-stone-200 bg-surface-subtle px-2.5 text-xs font-bold text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100 sm:max-w-xs sm:px-3 sm:text-sm"
             >
               {events.length === 0 ? (
-                <option value="">Sin eventos activos</option>
+                <option value="">Sin campamentos</option>
               ) : (
                 events.map((ev) => (
                   <option key={ev.id} value={ev.id}>
@@ -220,10 +244,34 @@ export function AppShell({ children }: AppShellProps) {
               )}
             </select>
 
+            {/* 1-Click Create Camp button (Desktop + Tablet) */}
+            <button
+              type="button"
+              onClick={() => setCreateEventOpen(true)}
+              title="Crear nuevo campamento"
+              className="hidden h-9 items-center gap-1.5 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white transition hover:bg-pine-700 sm:inline-flex"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Nuevo Campa</span>
+            </button>
+
+            {/* Manage Collaborators button (Desktop, visible to Creator / Admin) */}
+            {canManageTeam && (
+              <button
+                type="button"
+                onClick={() => setCollaboratorsOpen(true)}
+                title="Gestionar equipo y colaboradores del campamento"
+                className="hidden h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200 md:inline-flex"
+              >
+                <Users className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                <span className="hidden lg:inline">Equipo</span>
+              </button>
+            )}
+
             {/* Discreet Online / Offline Indicator */}
             <span
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold",
+                "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex",
                 isOnline
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
                   : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200"
@@ -234,9 +282,7 @@ export function AppShell({ children }: AppShellProps) {
               ) : (
                 <WifiOff className="h-3.5 w-3.5" />
               )}
-              <span className="hidden sm:inline">
-                {isOnline ? "Online" : "Offline"}
-              </span>
+              <span>{isOnline ? "Online" : "Offline"}</span>
             </span>
 
             {pendingMutationsCount > 0 && isOnline && (
@@ -246,52 +292,33 @@ export function AppShell({ children }: AppShellProps) {
                 className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-200"
               >
                 <RefreshCw className="h-3 w-3" />
-                Sincronizar ({pendingMutationsCount})
+                <span className="hidden sm:inline">Sincronizar</span> (
+                {pendingMutationsCount})
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Global Search Cmd+K trigger */}
             <button
               type="button"
               onClick={() => setGlobalSearchOpen(true)}
-              className="flex h-9 items-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-medium text-stone-500 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-400 dark:hover:text-stone-100"
+              aria-label="Buscar participantes"
+              className="flex h-9 items-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-2.5 text-xs font-medium text-stone-500 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-400 dark:hover:text-stone-100 sm:px-3"
             >
-              <Search className="h-3.5 w-3.5" />
+              <Search className="h-4 w-4" />
               <span className="hidden sm:inline">Buscar...</span>
               <kbd className="hidden rounded border border-stone-300 bg-surface-light px-1.5 py-0.5 text-[10px] font-bold text-stone-500 dark:border-stone-700 dark:bg-surface-dark lg:inline-block">
                 Ctrl K
               </kbd>
             </button>
 
-            {/* Mobile Offline Camp Mode toggle */}
-            <button
-              type="button"
-              disabled={isSyncing}
-              onClick={toggleCampOfflineMode}
-              title="Activar / Desactivar Modo Campamento Offline"
-              className={cn(
-                "flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition md:hidden",
-                campOfflineMode
-                  ? "border-pine-600 bg-pine-600 text-white"
-                  : "border-stone-200 bg-surface-subtle text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
-              )}
-            >
-              {isSyncing ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <CloudDownload className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden xs:inline">Offline</span>
-            </button>
-
-            {/* Light / Dark Theme Toggle */}
+            {/* Desktop Light / Dark Theme Toggle */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label="Cambiar modo claro/oscuro"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-subtle text-stone-600 transition hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300 dark:hover:text-white"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-subtle text-stone-600 transition hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300 dark:hover:text-white md:flex"
             >
               {theme === "light" ? (
                 <Moon className="h-4 w-4" />
@@ -300,14 +327,20 @@ export function AppShell({ children }: AppShellProps) {
               )}
             </button>
 
-            {/* Mobile Logout */}
+            {/* Mobile Hamburger Menu Button (replaces ambiguous mobile top-bar buttons) */}
             <button
               type="button"
-              onClick={logout}
-              aria-label="Cerrar sesión"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-subtle text-stone-600 md:hidden dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Abrir menú lateral"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-subtle text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200 md:hidden"
             >
-              <LogOut className="h-4 w-4" />
+              <Menu className="h-5 w-5" />
+              {campOfflineMode && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-pine-600"
+                />
+              )}
             </button>
           </div>
         </header>
@@ -324,6 +357,7 @@ export function AppShell({ children }: AppShellProps) {
         activeSection={activeSection}
         onSelect={setActiveSection}
       />
+      <MobileDrawer />
       <FAB actions={fabActions} />
       <GlobalSearchModal />
       <SnackbarHost />

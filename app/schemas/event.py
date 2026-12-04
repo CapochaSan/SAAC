@@ -1,8 +1,17 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import List, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    model_validator,
+)
+
+from app.domain.enums import RoleName
 
 
 class EventCreate(BaseModel):
@@ -11,13 +20,13 @@ class EventCreate(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     nombre: str = Field(..., min_length=3, max_length=150)
-    anio: int = Field(
-        ...,
+    anio: Optional[int] = Field(
+        default=None,
         validation_alias=AliasChoices("año", "anio"),
         serialization_alias="año",
         ge=2000,
         le=2100,
-        description="Año del campamento o evento.",
+        description="Año del campamento o evento (se deduce de fecha_inicio si se omite).",
     )
     costo_base: Decimal = Field(..., ge=Decimal("0.00"), decimal_places=2)
     costo_profe: Optional[Decimal] = Field(
@@ -26,16 +35,23 @@ class EventCreate(BaseModel):
         decimal_places=2,
         description="Tarifa preferencial/bonificada para Profes. Si se omite, equivale al 50% de costo_base.",
     )
+    ubicacion: Optional[str] = Field(
+        default=None,
+        max_length=255,
+        description="Predio o localidad donde se realiza el campamento.",
+    )
     fecha_inicio: date
     fecha_fin: date
     activo: bool = True
 
     @model_validator(mode="after")
-    def validate_dates(self) -> "EventCreate":
+    def validate_dates_and_year(self) -> "EventCreate":
         if self.fecha_fin < self.fecha_inicio:
             raise ValueError(
                 "La fecha_fin no puede ser anterior a la fecha_inicio."
             )
+        if self.anio is None:
+            self.anio = self.fecha_inicio.year
         return self
 
 
@@ -53,8 +69,55 @@ class EventResponse(BaseModel):
     )
     costo_base: Decimal
     costo_profe: Optional[Decimal] = None
+    ubicacion: Optional[str] = None
+    creado_por_id: Optional[int] = None
+    mi_rol: Optional[RoleName] = None
     fecha_inicio: date
     fecha_fin: date
     activo: bool
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+
+class EventInvitationCreate(BaseModel):
+    """DTO to invite an existing user or email address to collaborate on an Event."""
+
+    email: EmailStr
+    rol: RoleName = Field(
+        default=RoleName.PROFE,
+        description="Rol dentro del campamento (Admin, Tesorero, Profe, Cocina, Medico, EncargadoPieza).",
+    )
+
+
+class EventCollaboratorResponse(BaseModel):
+    """Active user with access to an Event."""
+
+    user_id: int
+    nombre_completo: str
+    email: str
+    avatar_url: Optional[str] = None
+    rol: RoleName
+    es_creador: bool = False
+    created_at: Optional[datetime] = None
+
+
+class EventInvitationResponse(BaseModel):
+    """Invitation record (ACCEPTED if user already existed, or PENDING)."""
+
+    id: int
+    evento_id: int
+    email: str
+    rol: RoleName
+    estado: str
+    created_at: Optional[datetime] = None
+    accepted_at: Optional[datetime] = None
+
+
+class EventCollaboratorsListResponse(BaseModel):
+    """Full collaborator roster + pending invitations for an Event."""
+
+    evento_id: int
+    colaboradores: List[EventCollaboratorResponse] = Field(default_factory=list)
+    invitaciones_pendientes: List[EventInvitationResponse] = Field(
+        default_factory=list
+    )

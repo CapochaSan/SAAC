@@ -5,6 +5,7 @@ from app.api.dependencies import get_auth_service, get_current_user, require_rol
 from app.domain.entities import UserEntity
 from app.domain.enums import RoleName
 from app.schemas.auth import (
+    GoogleLoginRequest,
     LoginRequest,
     TokenResponse,
     UserCreate,
@@ -32,6 +33,30 @@ async def login(
     return TokenResponse(
         access_token=access_token,
         expires_in=expires_in,
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.post(
+    "/google",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Iniciar sesión o registrarse con Google (OAuth 2.0 ID Token)",
+)
+async def login_with_google(
+    payload: GoogleLoginRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> TokenResponse:
+    (
+        access_token,
+        expires_in,
+        user,
+        is_new_user,
+    ) = await auth_service.authenticate_with_google(payload.id_token)
+    return TokenResponse(
+        access_token=access_token,
+        expires_in=expires_in,
+        is_new_user=is_new_user,
         user=UserResponse.model_validate(user),
     )
 

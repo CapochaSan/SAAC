@@ -59,13 +59,17 @@ def user_model_to_entity(model: UserModel) -> UserEntity:
         nombre_completo=model.nombre_completo,
         hashed_password=model.hashed_password,
         activo=model.activo,
+        avatar_url=model.avatar_url,
+        google_sub=model.google_sub,
         roles=[role_model_to_entity(role) for role in model.roles],
         created_at=model.created_at,
         updated_at=model.updated_at,
     )
 
 
-def event_model_to_entity(model: EventModel) -> EventEntity:
+def event_model_to_entity(
+    model: EventModel, *, mi_rol: Optional[RoleName] = None
+) -> EventEntity:
     return EventEntity(
         id=model.id,
         nombre=model.nombre,
@@ -76,6 +80,9 @@ def event_model_to_entity(model: EventModel) -> EventEntity:
             if model.costo_profe is not None
             else None
         ),
+        ubicacion=model.ubicacion,
+        creado_por_id=model.creado_por_id,
+        mi_rol=mi_rol,
         fecha_inicio=model.fecha_inicio,
         fecha_fin=model.fecha_fin,
         activo=model.activo,

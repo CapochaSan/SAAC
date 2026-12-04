@@ -45,6 +45,21 @@ class UserRepositoryInterface(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def get_by_google_sub(self, google_sub: str) -> Optional[UserEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_google_profile(
+        self,
+        user_id: int,
+        *,
+        nombre_completo: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+        google_sub: Optional[str] = None,
+    ) -> UserEntity:
+        raise NotImplementedError
+
+    @abstractmethod
     async def create(self, user: UserEntity) -> UserEntity:
         raise NotImplementedError
 
@@ -117,6 +132,74 @@ class EventRepositoryInterface(ABC):
         skip: int = 0,
         limit: int = 50,
     ) -> List[EventEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_events_for_user(
+        self,
+        user_id: int,
+        is_super_admin: bool,
+        *,
+        anio: Optional[int] = None,
+        activo: Optional[bool] = None,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> List[EventEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def assign_user_event_role(
+        self,
+        *,
+        user_id: int,
+        evento_id: int,
+        rol: RoleName,
+        es_creador: bool = False,
+        invitado_por_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_user_event_role(
+        self, evento_id: int, user_id: int
+    ) -> Optional[Dict[str, Any]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def remove_user_event_role(
+        self, evento_id: int, user_id: int
+    ) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def upsert_invitation(
+        self,
+        *,
+        evento_id: int,
+        email: str,
+        rol: RoleName,
+        estado: str,
+        invitado_por_id: Optional[int] = None,
+        accepted_at: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_collaborators_and_invitations(
+        self, evento_id: int
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def revoke_invitation(
+        self, evento_id: int, invitation_id: int
+    ) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def claim_pending_invitations_for_user(
+        self, user_id: int, email: str
+    ) -> int:
         raise NotImplementedError
 
 
@@ -343,6 +426,13 @@ class SubgroupRepositoryInterface(ABC):
     async def upsert_assignment(
         self, assignment: GroupAssignmentEntity
     ) -> GroupAssignmentEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def rename_team(
+        self, evento_id: int, team_identifier: str, nuevo_nombre: str
+    ) -> Tuple[str, int]:
+        """Rename a competition team and return ``(old_name, updated_rows_count)``."""
         raise NotImplementedError
 
 

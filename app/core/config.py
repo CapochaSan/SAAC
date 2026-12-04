@@ -49,6 +49,12 @@ class Settings(BaseSettings):
         description="Optional shared secret validated against X-Webhook-Secret header.",
     )
 
+    # Google OAuth 2.0 Sign-In
+    GOOGLE_CLIENT_ID: str = Field(
+        default="",
+        description="Google OAuth 2.0 Web Client ID used to validate Google ID Tokens.",
+    )
+
     # CORS
     CORS_ORIGINS: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: [

@@ -22,6 +22,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.event_access import (  # noqa: F401
+    EventInvitationModel,
+    UserEventRoleModel,
+)
 from app.models.logistics import TransportLogisticsModel  # noqa: F401
 from app.models.medical import MedicalRecordModel  # noqa: F401
 from app.models.subgroups import GroupAssignmentModel  # noqa: F401
@@ -82,6 +86,12 @@ class UserModel(Base):
     )
     nombre_completo: Mapped[str] = mapped_column(String(200), nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    avatar_url: Mapped[Optional[str]] = mapped_column(
+        String(500), nullable=True
+    )
+    google_sub: Mapped[Optional[str]] = mapped_column(
+        String(128), unique=True, nullable=True, index=True
+    )
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
@@ -119,6 +129,15 @@ class EventModel(Base):
     costo_base: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     costo_profe: Mapped[Optional[Decimal]] = mapped_column(
         Numeric(12, 2), nullable=True
+    )
+    ubicacion: Mapped[Optional[str]] = mapped_column(
+        String(255), nullable=True
+    )
+    creado_por_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     fecha_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     fecha_fin: Mapped[date] = mapped_column(Date, nullable=False)

@@ -78,6 +78,7 @@ export interface UserDTO {
   email: string;
   nombre_completo: string;
   activo: boolean;
+  avatar_url?: string | null;
   roles: RoleDTO[];
   created_at?: string | null;
 }
@@ -86,6 +87,7 @@ export interface TokenResponseDTO {
   access_token: string;
   token_type: string;
   expires_in: number;
+  is_new_user?: boolean;
   user: UserDTO;
 }
 
@@ -95,9 +97,45 @@ export interface EventDTO {
   año: number;
   costo_base: string | number;
   costo_profe?: string | number | null;
+  ubicacion?: string | null;
+  creado_por_id?: number | null;
+  mi_rol?: RoleName | null;
   fecha_inicio: string;
   fecha_fin: string;
   activo: boolean;
+}
+
+export interface EventCollaboratorDTO {
+  user_id: number;
+  nombre_completo: string;
+  email: string;
+  avatar_url?: string | null;
+  rol: RoleName;
+  es_creador: boolean;
+  created_at?: string | null;
+}
+
+export interface EventInvitationDTO {
+  id: number;
+  evento_id: number;
+  email: string;
+  rol: RoleName;
+  estado: "PENDING" | "ACCEPTED" | "REVOKED" | string;
+  created_at?: string | null;
+  accepted_at?: string | null;
+}
+
+export interface EventCollaboratorsListDTO {
+  evento_id: number;
+  colaboradores: EventCollaboratorDTO[];
+  invitaciones_pendientes: EventInvitationDTO[];
+}
+
+export interface TeamRenameResponseDTO {
+  evento_id: number;
+  nombre_anterior: string;
+  nombre_nuevo: string;
+  integrantes_actualizados: number;
 }
 
 export interface PersonDTO {

@@ -456,9 +456,15 @@ class ExcelImporterService:
         event_year_default: int = 2026,
         costo_base_default: Decimal = Decimal("140000.00"),
         actor_user_id: Optional[int] = None,
+        progress_callback: Optional[Any] = None,
     ) -> ImportReport:
+        def _log(msg: str) -> None:
+            if progress_callback is not None:
+                progress_callback(msg)
+
         all_rows = _read_uploaded_file_rows(file_bytes, filename)
         tables = _extract_tables_from_rows(all_rows)
+        _log("Conectado a BD y planilla leída. Resolviendo evento...")
 
         # 1. Resolve or create target event
         event: Optional[EventEntity] = None
@@ -526,9 +532,7 @@ class ExcelImporterService:
             tutor_nombre: Optional[str] = None,
             tutor_telefono: Optional[str] = None,
         ) -> PersonEntity:
-            existing = person_by_dni.get(dni) or await self._person_repo.get_by_dni(
-                dni
-            )
+            existing = person_by_dni.get(dni)
             if existing is not None:
                 updated = await self._person_repo.update(
                     PersonEntity(
@@ -570,12 +574,6 @@ class ExcelImporterService:
         ) -> EnrollmentEntity:
             assert person.id is not None
             existing_enr = enrollment_by_person_id.get(person.id)
-            if existing_enr is None:
-                existing_enr = (
-                    await self._enrollment_repo.get_by_event_and_person(
-                        event.id, person.id
-                    )
-                )
 
             tarifa = (
                 tarifa_override
@@ -651,6 +649,7 @@ class ExcelImporterService:
         # ------------------------------------------------------------------
         # PASS 1: Planilla para el Seguro (Master DNI directory & Roles)
         # ------------------------------------------------------------------
+        _log(f"[1/5] Importando Planilla del Seguro ({max(0, len(tables['seguro']) - 1)} filas)...")
         if len(tables["seguro"]) > 1:
             headers = tables["seguro"][0]
             col_nombre = _find_col(headers, "apellido", "nombre")
@@ -700,6 +699,7 @@ class ExcelImporterService:
         # ------------------------------------------------------------------
         # PASS 3: LISTA DE ADOLESCENTES (Tariffs, Payments, Sales, Offerings)
         # ------------------------------------------------------------------
+        _log(f"[2/5] Importando Finanzas ({max(0, len(tables['adolescentes']) - 1)} filas)...")
         pending_financial_rows: List[
             Tuple[EnrollmentEntity, Decimal, Decimal, Decimal]
         ] = []
@@ -869,6 +869,7 @@ class ExcelImporterService:
         # ------------------------------------------------------------------
         # PASS 4: Logística de Colectivo (Ida / Vuelta)
         # ------------------------------------------------------------------
+        _log(f"[3/5] Importando Colectivo ({max(0, len(tables['colectivo']) - 1)} filas)...")
         if len(tables["colectivo"]) > 1:
             headers = tables["colectivo"][0]
             col_nombre = _find_col(headers, "apellido", "nombre")
@@ -905,6 +906,7 @@ class ExcelImporterService:
         # ------------------------------------------------------------------
         # PASS 5: Equipos (Side-by-side Equipo 1 / Equipo 2 + Capitanes (C))
         # ------------------------------------------------------------------
+        _log(f"[4/5] Importando Equipos y Capitanes...")
         if len(tables["equipos"]) > 1:
             headers = tables["equipos"][0]
             # Locate each "Equipo X" block horizontally
@@ -949,6 +951,7 @@ class ExcelImporterService:
         # ------------------------------------------------------------------
         # PASS 6: Respuestas Google Forms / Fichas Médicas
         # ------------------------------------------------------------------
+        _log(f"[5/5] Importando Fichas Médicas ({max(0, len(tables['forms']) - 1)} filas)...")
         if len(tables["forms"]) > 1:
             headers = tables["forms"][0]
             col_nombre = _find_col(headers, "nombre completo")

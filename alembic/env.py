@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
 from app.core.database import Base, normalize_async_database_url
+import app.models.event_access  # noqa: F401 - register event access & invitation models
 import app.models.logistics  # noqa: F401 - register logistics ORM models
 import app.models.medical  # noqa: F401 - register medical ORM models in Base.metadata
 import app.models.subgroups  # noqa: F401 - register subgroup ORM models

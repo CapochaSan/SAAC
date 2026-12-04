@@ -43,6 +43,8 @@ class UserEntity:
     nombre_completo: str
     hashed_password: str
     activo: bool = True
+    avatar_url: Optional[str] = None
+    google_sub: Optional[str] = None
     roles: List[RoleEntity] = field(default_factory=list)
     id: Optional[int] = None
     created_at: Optional[datetime] = None
@@ -71,6 +73,9 @@ class EventEntity:
     fecha_fin: date
     activo: bool = True
     costo_profe: Optional[Decimal] = None
+    ubicacion: Optional[str] = None
+    creado_por_id: Optional[int] = None
+    mi_rol: Optional[RoleName] = None
     id: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

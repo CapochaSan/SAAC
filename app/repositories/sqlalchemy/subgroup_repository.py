@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import List, Sequence, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.exceptions import EntityAlreadyExistsError, EntityNotFoundError
 from app.domain.entities import EnrollmentEntity, GroupAssignmentEntity
 from app.domain.enums import TipoGrupo
 from app.models.subgroups import GroupAssignmentModel
@@ -159,3 +160,60 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
         await self._session.flush()
         await self._session.refresh(model)
         return group_assignment_model_to_entity(model)
+
+    async def rename_team(
+        self, evento_id: int, team_identifier: str, nuevo_nombre: str
+    ) -> Tuple[str, int]:
+        identifier = team_identifier.strip()
+        cleaned_new_name = nuevo_nombre.strip()
+        old_name: str = identifier
+
+        # Allow passing either a GroupAssignment ID or the team's current name
+        if identifier.isdigit():
+            id_stmt = select(GroupAssignmentModel).where(
+                GroupAssignmentModel.id == int(identifier),
+                GroupAssignmentModel.evento_id == evento_id,
+                GroupAssignmentModel.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION.value,
+            )
+            row = (await self._session.execute(id_stmt)).scalar_one_or_none()
+            if row is not None:
+                old_name = row.nombre_grupo
+
+        # Find all members belonging to old_name (case-insensitive fallback)
+        members_stmt = select(GroupAssignmentModel).where(
+            GroupAssignmentModel.evento_id == evento_id,
+            GroupAssignmentModel.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION.value,
+            func.lower(GroupAssignmentModel.nombre_grupo) == old_name.lower(),
+        )
+        members = list((await self._session.execute(members_stmt)).scalars().all())
+        if not members:
+            raise EntityNotFoundError(
+                f"No se encontró el equipo '{team_identifier}' en el evento {evento_id}."
+            )
+
+        canonical_old_name = members[0].nombre_grupo
+
+        # Prevent merging into an already existing team with a different name
+        if canonical_old_name.lower() != cleaned_new_name.lower():
+            conflict_stmt = (
+                select(GroupAssignmentModel.id)
+                .where(
+                    GroupAssignmentModel.evento_id == evento_id,
+                    GroupAssignmentModel.tipo_grupo
+                    == TipoGrupo.EQUIPO_COMPETICION.value,
+                    func.lower(GroupAssignmentModel.nombre_grupo)
+                    == cleaned_new_name.lower(),
+                )
+                .limit(1)
+            )
+            conflict = (await self._session.execute(conflict_stmt)).scalar_one_or_none()
+            if conflict is not None:
+                raise EntityAlreadyExistsError(
+                    f"Ya existe un equipo llamado '{cleaned_new_name}' en este campamento."
+                )
+
+        for member in members:
+            member.nombre_grupo = cleaned_new_name
+
+        await self._session.flush()
+        return canonical_old_name, len(members)

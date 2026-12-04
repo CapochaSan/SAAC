@@ -14,6 +14,8 @@ from app.schemas.subgroups import (
     SubgroupAssignRequest,
     SubgroupAssignResponse,
     SubgroupSummaryResponse,
+    TeamRenameRequest,
+    TeamRenameResponse,
     normalize_tipo_grupo,
 )
 from app.services.subgroup_service import SubgroupService
@@ -78,4 +80,33 @@ async def list_event_subgroups(
         total_grupos=len(groups),
         total_integrantes=total_integrantes,
         grupos=[SubgroupSummaryResponse.model_validate(g) for g in groups],
+    )
+
+
+@router.put(
+    "/events/{event_id}/subgroups/teams/{team_id}",
+    response_model=TeamRenameResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Renombrar un equipo de competición (ej. 'Equipo 1' -> 'Los Leones')",
+)
+async def rename_competition_team(
+    event_id: int,
+    team_id: str = Path(
+        ...,
+        description="Nombre actual del equipo (URL-encoded) o ID de una asignación perteneciente al equipo.",
+    ),
+    payload: TeamRenameRequest = ...,
+    subgroup_service: SubgroupService = Depends(get_subgroup_service),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> TeamRenameResponse:
+    old_name, new_name, updated_count = await subgroup_service.rename_team(
+        event_id=event_id,
+        team_id=team_id,
+        nuevo_nombre=payload.nuevo_nombre,
+    )
+    return TeamRenameResponse(
+        evento_id=event_id,
+        nombre_anterior=old_name,
+        nombre_nuevo=new_name,
+        integrantes_actualizados=updated_count,
     )

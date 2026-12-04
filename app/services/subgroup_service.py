@@ -354,6 +354,28 @@ class SubgroupService:
 
         return summaries
 
+    async def rename_team(
+        self, event_id: int, team_id: str, nuevo_nombre: str
+    ) -> Tuple[str, str, int]:
+        """Rename a competition team across all its members in an Event."""
+        event = await self._event_repo.get_by_id(event_id)
+        if event is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+        cleaned_new = nuevo_nombre.strip()
+        if len(cleaned_new) < 2:
+            raise BusinessRuleViolationError(
+                "El nuevo nombre del equipo debe tener al menos 2 caracteres."
+            )
+        await self._subgroup_repo.lock_event_for_update(event_id)
+        old_name, updated_count = await self._subgroup_repo.rename_team(
+            evento_id=event_id,
+            team_identifier=team_id,
+            nuevo_nombre=cleaned_new,
+        )
+        return old_name, cleaned_new, updated_count
+
     async def update_transport(
         self,
         inscription_id: int,

@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Crown, GripVertical, ShieldAlert, UserPlus, Users } from "lucide-react";
+import {
+  Crown,
+  GripVertical,
+  Pencil,
+  ShieldAlert,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { Sexo, TipoGrupo } from "@/types/saac";
@@ -34,6 +41,7 @@ export interface DragDropBoardProps {
     participant: BoardParticipant,
     groupName: string
   ) => void;
+  onRenameTeam?: (currentName: string) => void;
 }
 
 /**
@@ -47,6 +55,7 @@ export function DragDropBoard({
   canEdit,
   onAssignMember,
   onToggleCaptain,
+  onRenameTeam,
 }: DragDropBoardProps) {
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [dragOverGroup, setDragOverGroup] = useState<string | null>(null);
@@ -218,9 +227,22 @@ export function DragDropBoard({
               >
                 <div className="mb-3 flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h4 className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                      {col.nombre_grupo}
-                    </h4>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                        {col.nombre_grupo}
+                      </h4>
+                      {isTeam && canEdit && onRenameTeam && (
+                        <button
+                          type="button"
+                          onClick={() => onRenameTeam(col.nombre_grupo)}
+                          title={`Renombrar "${col.nombre_grupo}"`}
+                          aria-label={`Renombrar ${col.nombre_grupo}`}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-100 hover:text-pine-700 dark:hover:bg-stone-800 dark:hover:text-pine-400"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 dark:text-stone-400">
                         <Users className="h-3.5 w-3.5" />

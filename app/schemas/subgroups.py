@@ -205,3 +205,28 @@ class EventSubgroupsResponse(BaseModel):
     total_grupos: int
     total_integrantes: int
     grupos: List[SubgroupSummaryResponse] = Field(default_factory=list)
+
+
+class TeamRenameRequest(BaseModel):
+    """DTO for renaming a competition team (e.g. 'Equipo 1' -> 'Los Leones')."""
+
+    nuevo_nombre: str = Field(..., min_length=2, max_length=150)
+
+    @field_validator("nuevo_nombre")
+    @classmethod
+    def clean_new_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError(
+                "El nuevo nombre del equipo debe tener al menos 2 caracteres."
+            )
+        return cleaned
+
+
+class TeamRenameResponse(BaseModel):
+    """Result of renaming a competition team."""
+
+    evento_id: int
+    nombre_anterior: str
+    nombre_nuevo: str
+    integrantes_actualizados: int

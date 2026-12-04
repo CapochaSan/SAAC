@@ -59,13 +59,19 @@ def get_session_factory() -> async_sessionmaker:
 def get_auth_service(
     session: AsyncSession = Depends(get_db_session),
 ) -> AuthService:
-    return AuthService(SQLAlchemyUserRepository(session))
+    return AuthService(
+        user_repository=SQLAlchemyUserRepository(session),
+        event_repository=SQLAlchemyEventRepository(session),
+    )
 
 
 def get_event_service(
     session: AsyncSession = Depends(get_db_session),
 ) -> EventService:
-    return EventService(SQLAlchemyEventRepository(session))
+    return EventService(
+        event_repository=SQLAlchemyEventRepository(session),
+        user_repository=SQLAlchemyUserRepository(session),
+    )
 
 
 def get_person_service(

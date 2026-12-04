@@ -100,6 +100,10 @@ export function SubgroupsPage() {
   const [newGroupCupo, setNewGroupCupo] = useState("8");
   const [newGroupSex, setNewGroupSex] = useState<"" | Sexo>("");
 
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renaming, setRenaming] = useState(false);
+
   const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
   const { data: subgroupsData } = useSubgroupsQuery(activeEventId, tipoGrupo);
 
@@ -293,6 +297,59 @@ export function SubgroupsPage() {
     });
   };
 
+  const handleOpenRenameTeam = (currentName: string) => {
+    setRenameTarget(currentName);
+    setRenameValue(currentName);
+  };
+
+  const handleRenameTeamSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!renameTarget) return;
+    const trimmed = renameValue.trim();
+    if (trimmed.length < 2) return;
+    if (trimmed === renameTarget) {
+      setRenameTarget(null);
+      return;
+    }
+
+    const existsOnServer = (subgroupsData?.grupos ?? []).some(
+      (g) => g.nombre_grupo === renameTarget
+    );
+
+    setRenaming(true);
+    try {
+      if (existsOnServer && activeEventId) {
+        await saacApi.renameTeam(activeEventId, renameTarget, trimmed);
+        await queryClient.invalidateQueries({
+          queryKey: ["subgroups", activeEventId, "EQUIPO_COMPETICION"],
+        });
+      }
+
+      setDraftGroups((prev) => ({
+        ...prev,
+        EQUIPO_COMPETICION: prev.EQUIPO_COMPETICION.map((g) =>
+          g.nombre_grupo === renameTarget ? { ...g, nombre_grupo: trimmed } : g
+        ),
+      }));
+
+      showSnackbar({
+        message: `Equipo "${renameTarget}" renombrado a "${trimmed}".`,
+        tone: "success",
+      });
+      setRenameTarget(null);
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo renombrar el equipo.",
+        tone: "error",
+      });
+    } finally {
+      setRenaming(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -381,7 +438,56 @@ export function SubgroupsPage() {
         canEdit={canEdit}
         onAssignMember={handleAssignMember}
         onToggleCaptain={handleToggleCaptain}
+        onRenameTeam={
+          tipoGrupo === "EQUIPO_COMPETICION" ? handleOpenRenameTeam : undefined
+        }
       />
+
+      {/* Rename Competition Team BottomSheet */}
+      <BottomSheet
+        open={Boolean(renameTarget)}
+        onClose={() => !renaming && setRenameTarget(null)}
+        title="Renombrar Equipo de Competición"
+        subtitle={
+          renameTarget
+            ? `Nombre actual: "${renameTarget}"`
+            : "Personalizá la denominación del equipo"
+        }
+      >
+        <form onSubmit={handleRenameTeamSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
+              Nuevo nombre del equipo
+            </label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={150}
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              placeholder="Ej. Los Leones / Equipo Rojo"
+              className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setRenameTarget(null)}
+              className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:text-stone-300"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={renaming}
+              className="h-10 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-60"
+            >
+              {renaming ? "Guardando..." : "Guardar Nombre"}
+            </button>
+          </div>
+        </form>
+      </BottomSheet>
 
       {/* Create New Group / Room BottomSheet */}
       <BottomSheet

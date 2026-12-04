@@ -1,7 +1,7 @@
 """Standalone CLI seeder to import official SAAC Excel (.xlsx) or CSV spreadsheets.
 
 Usage:
-    python scripts/import_excel.py --file data/campa_ados_2026.csv
+    python scripts/import_excel.py --file data/campa_ados_2026.xlsx
     python scripts/import_excel.py --file ruta_al_archivo.xlsx --evento-id 1
 """
 from __future__ import annotations
@@ -35,7 +35,11 @@ async def run_import(file_path: Path, evento_id: int | None = None) -> None:
                     file_bytes=content,
                     filename=file_path.name,
                     evento_id=evento_id,
+                    progress_callback=lambda msg: print(
+                        f"[SAAC Import] {msg}", flush=True
+                    ),
                 )
+                print("[SAAC Import] Confirmando transacción (COMMIT)...", flush=True)
                 await session.commit()
                 print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
             except Exception as exc:
@@ -62,6 +66,8 @@ def main() -> None:
         help="ID del evento destino (opcional; si se omite usa o crea 'Campa Ados 2026').",
     )
     args = parser.parse_args()
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(run_import(Path(args.file), evento_id=args.evento_id))
 
 

@@ -2,8 +2,10 @@ import { useAuthStore } from "@/store/useAuthStore";
 import type {
   AccountStatementDTO,
   EnrollmentListDTO,
+  EventCollaboratorsListDTO,
   EventDTO,
   EventFinancialSummaryDTO,
+  EventInvitationDTO,
   EventMedicalRecordsDTO,
   EventSubgroupsDTO,
   ExcelImportReportDTO,
@@ -13,6 +15,7 @@ import type {
   MetodoPago,
   RoleName,
   Sexo,
+  TeamRenameResponseDTO,
   TipoGrupo,
   TokenResponseDTO,
   TransportRosterDTO,
@@ -83,6 +86,12 @@ export const saacApi = {
       body: JSON.stringify({ username, password }),
     }),
 
+  googleLogin: (id_token: string) =>
+    request<TokenResponseDTO>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ id_token }),
+    }),
+
   me: () => request<UserDTO>("/auth/me"),
 
   // --- Users & RBAC Admin ---
@@ -146,8 +155,41 @@ export const saacApi = {
     });
   },
 
-  // --- Events ---
+  // --- Events & Collaborators (Phase 7 Multi-Camp) ---
   listEvents: () => request<EventDTO[]>("/events/"),
+
+  createEvent: (payload: {
+    nombre: string;
+    ubicacion?: string;
+    costo_base: string;
+    costo_profe?: string;
+    fecha_inicio: string;
+    fecha_fin: string;
+    activo?: boolean;
+  }) =>
+    request<EventDTO>("/events", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listEventCollaborators: (eventId: number) =>
+    request<EventCollaboratorsListDTO>(`/events/${eventId}/collaborators`),
+
+  inviteCollaborator: (eventId: number, email: string, rol: RoleName) =>
+    request<EventInvitationDTO>(`/events/${eventId}/invitations`, {
+      method: "POST",
+      body: JSON.stringify({ email, rol }),
+    }),
+
+  revokeCollaborator: (eventId: number, userId: number) =>
+    request<void>(`/events/${eventId}/collaborators/${userId}`, {
+      method: "DELETE",
+    }),
+
+  revokeInvitation: (eventId: number, invitationId: number) =>
+    request<void>(`/events/${eventId}/invitations/${invitationId}`, {
+      method: "DELETE",
+    }),
 
   // --- Enrollments ---
   listEventEnrollments: (eventId: number, params?: Record<string, string>) => {
@@ -258,6 +300,15 @@ export const saacApi = {
       method: "POST",
       body: JSON.stringify({ asignaciones }),
     }),
+
+  renameTeam: (eventId: number, teamId: string, nuevo_nombre: string) =>
+    request<TeamRenameResponseDTO>(
+      `/events/${eventId}/subgroups/teams/${encodeURIComponent(teamId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ nuevo_nombre }),
+      }
+    ),
 
   getTransportRoster: (eventId: number) =>
     request<TransportRosterDTO>(`/events/${eventId}/transport`),

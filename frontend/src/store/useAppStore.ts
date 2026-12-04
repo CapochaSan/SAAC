@@ -13,6 +13,10 @@ interface AppState {
   lastSyncedAt: string | null;
   pendingMutationsCount: number;
   globalSearchOpen: boolean;
+  mobileDrawerOpen: boolean;
+  createEventOpen: boolean;
+  collaboratorsOpen: boolean;
+  onboardingDismissed: boolean;
   quickPaymentInscriptionId: number | null;
   quickMedicalInscriptionId: number | null;
 
@@ -25,6 +29,10 @@ interface AppState {
   setLastSyncedAt: (iso: string | null) => void;
   setPendingMutationsCount: (count: number) => void;
   setGlobalSearchOpen: (open: boolean) => void;
+  setMobileDrawerOpen: (open: boolean) => void;
+  setCreateEventOpen: (open: boolean) => void;
+  setCollaboratorsOpen: (open: boolean) => void;
+  setOnboardingDismissed: (dismissed: boolean) => void;
   openQuickPayment: (inscriptionId: number | null) => void;
   openQuickMedical: (inscriptionId: number | null) => void;
 }
@@ -40,6 +48,10 @@ export const useAppStore = create<AppState>()(
       lastSyncedAt: null,
       pendingMutationsCount: 0,
       globalSearchOpen: false,
+      mobileDrawerOpen: false,
+      createEventOpen: false,
+      collaboratorsOpen: false,
+      onboardingDismissed: false,
       quickPaymentInscriptionId: null,
       quickMedicalInscriptionId: null,
 
@@ -56,6 +68,11 @@ export const useAppStore = create<AppState>()(
       setPendingMutationsCount: (pendingMutationsCount) =>
         set({ pendingMutationsCount }),
       setGlobalSearchOpen: (globalSearchOpen) => set({ globalSearchOpen }),
+      setMobileDrawerOpen: (mobileDrawerOpen) => set({ mobileDrawerOpen }),
+      setCreateEventOpen: (createEventOpen) => set({ createEventOpen }),
+      setCollaboratorsOpen: (collaboratorsOpen) => set({ collaboratorsOpen }),
+      setOnboardingDismissed: (onboardingDismissed) =>
+        set({ onboardingDismissed }),
       openQuickPayment: (quickPaymentInscriptionId) =>
         set({ quickPaymentInscriptionId }),
       openQuickMedical: (quickMedicalInscriptionId) =>
