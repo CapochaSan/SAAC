@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
+    ExpenseTransactionEntity,
     GroupAssignmentEntity,
     MedicalRecordEntity,
     OfferingAssignmentEntity,
@@ -22,6 +23,8 @@ from app.domain.entities import (
 from app.domain.enums import (
     EstadoInscripcion,
     EstadoPago,
+    EventStatus,
+    ExpenseCategory,
     GrupoSanguineo,
     RolEvento,
     RoleName,
@@ -142,9 +145,35 @@ class EventRepositoryInterface(ABC):
         *,
         anio: Optional[int] = None,
         activo: Optional[bool] = None,
+        status: Optional[EventStatus] = None,
         skip: int = 0,
         limit: int = 50,
     ) -> List[EventEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_event(
+        self,
+        event_id: int,
+        *,
+        nombre: Optional[str] = None,
+        anio: Optional[int] = None,
+        ubicacion: Optional[str] = None,
+        costo_base: Optional[Decimal] = None,
+        costo_profe: Optional[Decimal] = None,
+        fecha_inicio: Optional[Any] = None,
+        fecha_fin: Optional[Any] = None,
+    ) -> EventEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def update_status(
+        self, event_id: int, status: EventStatus
+    ) -> EventEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete_event(self, event_id: int) -> bool:
         raise NotImplementedError
 
     @abstractmethod
@@ -370,6 +399,25 @@ class FinancialRepositoryInterface(ABC):
         self, evento_id: int
     ) -> Dict[str, Any]:
         """Return consolidated SQL aggregates for an event's financial dashboard."""
+        raise NotImplementedError
+
+    @abstractmethod
+    async def create_expense(
+        self, expense: ExpenseTransactionEntity
+    ) -> ExpenseTransactionEntity:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_expenses_by_event(
+        self,
+        evento_id: int,
+        *,
+        category: Optional[ExpenseCategory] = None,
+    ) -> List[ExpenseTransactionEntity]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def delete_expense(self, evento_id: int, expense_id: int) -> bool:
         raise NotImplementedError
 
 

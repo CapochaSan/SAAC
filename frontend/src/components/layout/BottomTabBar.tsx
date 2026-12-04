@@ -1,7 +1,9 @@
+import { useRef } from "react";
 import {
   Bus,
   HeartPulse,
   LayoutGrid,
+  Menu,
   ShieldCheck,
   Users,
   Wallet,
@@ -51,7 +53,6 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
     });
   }
 
-  // Subgroups visible to Admin, Profe, EncargadoPieza (and all camp staff)
   if (!roles.every((r) => r === "Cocina" || r === "Medico")) {
     items.push({
       id: "subgroups",
@@ -86,31 +87,65 @@ interface BottomTabBarProps {
   roles: RoleName[];
   activeSection: AppSection;
   onSelect: (section: AppSection) => void;
+  onOpenDrawer: () => void;
+  campOfflineMode?: boolean;
 }
 
 /**
  * Adaptive Mobile-First Bottom Tab Bar.
  * Uses glassmorphism (backdrop-blur) EXCLUSIVELY on this floating navigation layer.
+ * Includes a one-handed "Menú" thumb trigger and swipe-up / swipe-left gesture to open the Drawer.
  */
 export function BottomTabBar({
   roles,
   activeSection,
   onSelect,
+  onOpenDrawer,
+  campOfflineMode = false,
 }: BottomTabBarProps) {
-  const navItems = getNavItemsForRoles(roles);
+  // Keep bottom bar compact (max 4 primary tabs + 1-hand Menu trigger = 5 comfortable thumb targets)
+  const navItems = getNavItemsForRoles(roles).filter(
+    (item) => item.id !== "admin_users"
+  );
+  const visibleMobileTabs = navItems.slice(0, 4);
+
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (touch) {
+      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    const end = e.changedTouches[0];
+    touchStartRef.current = null;
+    if (!start || !end) return;
+
+    const deltaX = start.x - end.clientX;
+    const deltaY = start.y - end.clientY;
+    // Swipe left or swipe up on the bottom bar opens the Drawer easily with one hand
+    if (deltaX > 48 || deltaY > 36) {
+      onOpenDrawer();
+    }
+  };
 
   return (
     <nav
       aria-label="Navegación principal móvil"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       className="fixed bottom-0 left-0 right-0 z-30 border-t border-stone-200/80 bg-surface-light/85 px-2 pt-2 pb-safe backdrop-blur-md dark:border-stone-800/90 dark:bg-surface-dark/85 md:hidden"
     >
       <div
         className="mx-auto grid max-w-lg gap-1"
         style={{
-          gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${visibleMobileTabs.length + 1}, minmax(0, 1fr))`,
         }}
       >
-        {navItems.map((item) => {
+        {visibleMobileTabs.map((item) => {
           const Icon = item.icon;
           const isActive = activeSection === item.id;
           return (
@@ -130,6 +165,28 @@ export function BottomTabBar({
             </button>
           );
         })}
+
+        {/* One-handed Drawer trigger right on the Bottom Bar */}
+        <button
+          type="button"
+          onClick={onOpenDrawer}
+          aria-label="Abrir menú lateral"
+          className={cn(
+            "relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition",
+            activeSection === "event_settings" || activeSection === "admin_users"
+              ? "bg-pine-50 text-pine-700 dark:bg-pine-900/50 dark:text-pine-200"
+              : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"
+          )}
+        >
+          <Menu className="h-5 w-5" />
+          <span className="truncate">Menú</span>
+          {campOfflineMode && (
+            <span
+              aria-hidden="true"
+              className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-pine-600"
+            />
+          )}
+        </button>
       </div>
     </nav>
   );

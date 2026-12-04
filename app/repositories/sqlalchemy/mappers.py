@@ -6,6 +6,7 @@ from typing import Optional
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
+    ExpenseTransactionEntity,
     GroupAssignmentEntity,
     MedicalRecordEntity,
     OfferingAssignmentEntity,
@@ -20,6 +21,8 @@ from app.domain.entities import (
 from app.domain.enums import (
     EstadoInscripcion,
     EstadoPago,
+    EventStatus,
+    ExpenseCategory,
     GrupoSanguineo,
     MetodoPago,
     RolEvento,
@@ -27,6 +30,7 @@ from app.domain.enums import (
     Sexo,
     TipoGrupo,
 )
+from app.models.financial import ExpenseTransactionModel
 from app.models.logistics import TransportLogisticsModel
 from app.models.medical import MedicalRecordModel
 from app.models.subgroups import GroupAssignmentModel
@@ -70,6 +74,16 @@ def user_model_to_entity(model: UserModel) -> UserEntity:
 def event_model_to_entity(
     model: EventModel, *, mi_rol: Optional[RoleName] = None
 ) -> EventEntity:
+    raw_status = getattr(model, "status", None)
+    resolved_status = EventStatus(
+        raw_status
+        if raw_status in {EventStatus.ACTIVE.value, EventStatus.ARCHIVED.value}
+        else (
+            EventStatus.ACTIVE.value
+            if model.activo
+            else EventStatus.ARCHIVED.value
+        )
+    )
     return EventEntity(
         id=model.id,
         nombre=model.nombre,
@@ -86,6 +100,7 @@ def event_model_to_entity(
         fecha_inicio=model.fecha_inicio,
         fecha_fin=model.fecha_fin,
         activo=model.activo,
+        status=resolved_status,
         created_at=model.created_at,
         updated_at=model.updated_at,
     )
@@ -197,6 +212,23 @@ def offering_assignment_model_to_entity(
         motivo=model.motivo,
         fecha_asignacion=model.fecha_asignacion,
         asignado_por_id=model.asignado_por_id,
+        created_at=model.created_at,
+    )
+
+
+def expense_model_to_entity(
+    model: ExpenseTransactionModel,
+) -> ExpenseTransactionEntity:
+    return ExpenseTransactionEntity(
+        id=model.id,
+        event_id=model.event_id,
+        amount=Decimal(model.amount),
+        concept=model.concept,
+        category=ExpenseCategory(model.category),
+        payment_method=MetodoPago(model.payment_method),
+        date=model.date,
+        receipt_url=model.receipt_url,
+        created_by_id=model.created_by_id,
         created_at=model.created_at,
     )
 

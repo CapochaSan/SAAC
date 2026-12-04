@@ -58,13 +58,23 @@ export type GrupoSanguineo =
   | "O-"
   | "Desconocido";
 
+export type EventStatus = "ACTIVE" | "ARCHIVED";
+
+export type ExpenseCategory =
+  | "TRANSPORTE"
+  | "ALIMENTACION"
+  | "PREDIO"
+  | "MATERIALES"
+  | "OTROS";
+
 export type AppSection =
   | "dashboard"
   | "finance"
   | "subgroups"
   | "health"
   | "logistics"
-  | "admin_users";
+  | "admin_users"
+  | "event_settings";
 
 export interface RoleDTO {
   id: number;
@@ -103,6 +113,7 @@ export interface EventDTO {
   fecha_inicio: string;
   fecha_fin: string;
   activo: boolean;
+  status?: EventStatus;
 }
 
 export interface EventCollaboratorDTO {
@@ -221,6 +232,33 @@ export interface EventFinancialSummaryDTO {
   saldo_pendiente_global: string | number;
   porcentaje_ejecucion_presupuesto: string | number;
   distribucion_estados: Record<string, number>;
+  total_ingresos?: string | number;
+  total_egresos?: string | number;
+  balance_neto_caja?: string | number;
+  egresos_efectivo?: string | number;
+  egresos_transferencia?: string | number;
+  egresos_por_categoria?: Record<string, string | number>;
+}
+
+export interface ExpenseDTO {
+  id: number;
+  event_id: number;
+  amount: string | number;
+  concept: string;
+  category: ExpenseCategory;
+  payment_method: MetodoPago;
+  date: string;
+  receipt_url?: string | null;
+  created_by_id?: number | null;
+  created_at?: string | null;
+}
+
+export interface ExpenseListDTO {
+  evento_id: number;
+  total_count: number;
+  total_egresos: string | number;
+  desglose_por_categoria: Record<string, string | number>;
+  items: ExpenseDTO[];
 }
 
 export interface MedicalRecordDTO {

@@ -10,12 +10,12 @@ from app.core.exceptions import (
     EntityNotFoundError,
 )
 from app.domain.entities import EventEntity, UserEntity
-from app.domain.enums import RoleName
+from app.domain.enums import EventStatus, RoleName
 from app.repositories.interfaces import (
     EventRepositoryInterface,
     UserRepositoryInterface,
 )
-from app.schemas.event import EventCreate, EventInvitationCreate
+from app.schemas.event import EventCreate, EventInvitationCreate, EventUpdate
 
 
 class EventService:
@@ -87,6 +87,7 @@ class EventService:
         *,
         anio: Optional[int] = None,
         activo: Optional[bool] = None,
+        status: Optional[EventStatus] = None,
         skip: int = 0,
         limit: int = 50,
     ) -> List[EventEntity]:
@@ -97,6 +98,7 @@ class EventService:
             is_super_admin=is_super_admin,
             anio=anio,
             activo=activo,
+            status=status,
             skip=skip,
             limit=limit,
         )
@@ -222,4 +224,87 @@ class EventService:
         if not revoked:
             raise EntityNotFoundError(
                 f"No se encontró la invitación id={invitation_id} en este campamento."
+            )
+
+    async def update_event(
+        self,
+        event_id: int,
+        data: EventUpdate,
+        actor: UserEntity,
+    ) -> EventEntity:
+        existing = await self._assert_can_manage_collaborators(event_id, actor)
+
+        new_nombre = (
+            data.nombre.strip() if data.nombre is not None else existing.nombre
+        )
+        new_inicio = (
+            data.fecha_inicio
+            if data.fecha_inicio is not None
+            else existing.fecha_inicio
+        )
+        new_fin = (
+            data.fecha_fin if data.fecha_fin is not None else existing.fecha_fin
+        )
+        if new_fin < new_inicio:
+            raise BusinessRuleViolationError(
+                "La fecha_fin no puede ser anterior a la fecha_inicio."
+            )
+
+        new_anio = (
+            data.anio
+            if data.anio is not None
+            else (
+                data.fecha_inicio.year
+                if data.fecha_inicio is not None
+                else existing.anio
+            )
+        )
+
+        if (new_nombre != existing.nombre) or (new_anio != existing.anio):
+            conflict = await self._event_repo.get_by_name_and_year(
+                new_nombre, new_anio
+            )
+            if conflict is not None and conflict.id != event_id:
+                raise EntityAlreadyExistsError(
+                    f"Ya existe un evento llamado '{new_nombre}' para el año {new_anio}."
+                )
+
+        updated = await self._event_repo.update_event(
+            event_id,
+            nombre=new_nombre,
+            anio=new_anio,
+            ubicacion=(
+                data.ubicacion.strip()
+                if data.ubicacion is not None
+                else None
+            ),
+            costo_base=data.costo_base,
+            costo_profe=data.costo_profe,
+            fecha_inicio=new_inicio,
+            fecha_fin=new_fin,
+        )
+        updated.mi_rol = RoleName.ADMIN
+        return updated
+
+    async def update_event_status(
+        self,
+        event_id: int,
+        status: EventStatus,
+        actor: UserEntity,
+    ) -> EventEntity:
+        await self._assert_can_manage_collaborators(event_id, actor)
+        updated = await self._event_repo.update_status(event_id, status)
+        updated.mi_rol = RoleName.ADMIN
+        return updated
+
+    async def delete_event(
+        self,
+        event_id: int,
+        actor: UserEntity,
+    ) -> None:
+        await self._assert_can_manage_collaborators(event_id, actor)
+        deleted = await self._event_repo.delete_event(event_id)
+        if not deleted:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
             )

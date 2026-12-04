@@ -7,15 +7,18 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.entities import (
+    ExpenseTransactionEntity,
     OfferingAssignmentEntity,
     OfferingFundEntity,
     PaymentEntity,
     SalesCreditEntity,
 )
-from app.domain.enums import EstadoPago, MetodoPago
+from app.domain.enums import EstadoPago, ExpenseCategory, MetodoPago
 from app.domain.financial_rules import ZERO, quantize_money
+from app.models.financial import ExpenseTransactionModel
 from app.repositories.interfaces import FinancialRepositoryInterface
 from app.repositories.sqlalchemy.mappers import (
+    expense_model_to_entity,
     offering_assignment_model_to_entity,
     offering_fund_model_to_entity,
     payment_model_to_entity,
@@ -314,6 +317,59 @@ class SQLAlchemyFinancialRepository(FinancialRepositoryInterface):
             evento_id, lock_for_update=False
         )
 
+        # 6. Operational Expenses (Egresos) split by method and category
+        expense_method_row = (
+            await self._session.execute(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (
+                                    ExpenseTransactionModel.payment_method
+                                    == MetodoPago.EFECTIVO.value,
+                                    ExpenseTransactionModel.amount,
+                                ),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (
+                                    ExpenseTransactionModel.payment_method
+                                    == MetodoPago.TRANSFERENCIA.value,
+                                    ExpenseTransactionModel.amount,
+                                ),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                ).where(ExpenseTransactionModel.event_id == evento_id)
+            )
+        ).one()
+        egresos_efectivo = _to_decimal(expense_method_row[0])
+        egresos_transferencia = _to_decimal(expense_method_row[1])
+        total_egresos = quantize_money(egresos_efectivo + egresos_transferencia)
+
+        expense_cat_rows = (
+            await self._session.execute(
+                select(
+                    ExpenseTransactionModel.category,
+                    func.coalesce(func.sum(ExpenseTransactionModel.amount), 0),
+                )
+                .where(ExpenseTransactionModel.event_id == evento_id)
+                .group_by(ExpenseTransactionModel.category)
+            )
+        ).all()
+        egresos_por_categoria: Dict[str, Decimal] = {
+            cat.value: ZERO for cat in ExpenseCategory
+        }
+        for cat_name, cat_sum in expense_cat_rows:
+            egresos_por_categoria[str(cat_name)] = _to_decimal(cat_sum)
+
         return {
             "total_inscriptos": total_inscriptos,
             "presupuesto_total_evento": presupuesto_total,
@@ -323,4 +379,58 @@ class SQLAlchemyFinancialRepository(FinancialRepositoryInterface):
             "total_ofrendas_pozo": total_pozo,
             "total_ofrendas_asignadas": total_asignadas,
             "distribucion_estados": distribucion_estados,
+            "total_egresos": total_egresos,
+            "egresos_efectivo": egresos_efectivo,
+            "egresos_transferencia": egresos_transferencia,
+            "egresos_por_categoria": egresos_por_categoria,
         }
+
+    async def create_expense(
+        self, expense: ExpenseTransactionEntity
+    ) -> ExpenseTransactionEntity:
+        model = ExpenseTransactionModel(
+            event_id=expense.event_id,
+            amount=expense.amount,
+            concept=expense.concept,
+            category=expense.category.value,
+            payment_method=expense.payment_method.value,
+            date=expense.date,
+            receipt_url=expense.receipt_url,
+            created_by_id=expense.created_by_id,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return expense_model_to_entity(model)
+
+    async def list_expenses_by_event(
+        self,
+        evento_id: int,
+        *,
+        category: Optional[ExpenseCategory] = None,
+    ) -> List[ExpenseTransactionEntity]:
+        stmt = select(ExpenseTransactionModel).where(
+            ExpenseTransactionModel.event_id == evento_id
+        )
+        if category is not None:
+            stmt = stmt.where(
+                ExpenseTransactionModel.category == category.value
+            )
+        stmt = stmt.order_by(
+            ExpenseTransactionModel.date.desc(),
+            ExpenseTransactionModel.id.desc(),
+        )
+        result = await self._session.execute(stmt)
+        return [expense_model_to_entity(row) for row in result.scalars().all()]
+
+    async def delete_expense(self, evento_id: int, expense_id: int) -> bool:
+        stmt = select(ExpenseTransactionModel).where(
+            ExpenseTransactionModel.event_id == evento_id,
+            ExpenseTransactionModel.id == expense_id,
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            return False
+        await self._session.delete(model)
+        await self._session.flush()
+        return True

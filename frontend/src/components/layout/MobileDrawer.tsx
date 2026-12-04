@@ -1,18 +1,20 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Bus,
   CloudDownload,
   LogOut,
   Moon,
   Plus,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sun,
   Users,
   X,
 } from "lucide-react";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
-import { canManageUsers, cn } from "@/lib/utils";
+import { canAccessLogistics, canManageUsers, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 
@@ -137,17 +139,31 @@ export function MobileDrawer() {
                 </button>
 
                 {activeEventId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDrawerOpen(false);
-                      setCollaboratorsOpen(true);
-                    }}
-                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-800 transition hover:border-pine-500/60 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-100"
-                  >
-                    <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                    Gestionar Equipo del Campamento
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawerOpen(false);
+                        setCollaboratorsOpen(true);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-800 transition hover:border-pine-500/60 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-100"
+                    >
+                      <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                      Gestionar Equipo del Campamento
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawerOpen(false);
+                        setActiveSection("event_settings");
+                      }}
+                      className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-800 transition hover:border-pine-500/60 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-100"
+                    >
+                      <Settings className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                      Configuración del Campamento
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -243,24 +259,34 @@ export function MobileDrawer() {
                 </button>
               </div>
 
-              {/* Settings / Admin Quick Link */}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileDrawerOpen(false);
-                  if (isGlobalAdmin) {
+              {/* Settings / Admin Quick Links */}
+              {canAccessLogistics(roles) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setActiveSection("logistics");
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  <Bus className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Colectivo y Reportes
+                </button>
+              )}
+
+              {isGlobalAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
                     setActiveSection("admin_users");
-                  } else if (activeEventId) {
-                    setCollaboratorsOpen(true);
-                  } else {
-                    setCreateEventOpen(true);
-                  }
-                }}
-                className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
-              >
-                <Settings className="h-4 w-4 text-stone-500" />
-                Configuración / Ajustes
-              </button>
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  <ShieldCheck className="h-4 w-4 text-stone-500" />
+                  Usuarios e Importador Excel
+                </button>
+              )}
             </div>
 
             {/* Prominent Logout Button */}

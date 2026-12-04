@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.dependencies import get_current_user, get_event_service
 from app.domain.entities import UserEntity
+from app.domain.enums import EventStatus
 from app.schemas.event import (
     EventCollaboratorResponse,
     EventCollaboratorsListResponse,
@@ -11,6 +12,8 @@ from app.schemas.event import (
     EventInvitationCreate,
     EventInvitationResponse,
     EventResponse,
+    EventStatusUpdate,
+    EventUpdate,
 )
 from app.services.event_service import EventService
 
@@ -60,6 +63,11 @@ async def list_events(
         default=None,
         description="Filtrar por estado activo/inactivo.",
     ),
+    event_status: Optional[EventStatus] = Query(
+        default=None,
+        alias="status",
+        description="Filtrar por ciclo de vida del evento: ACTIVE o ARCHIVED.",
+    ),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     event_service: EventService = Depends(get_event_service),
@@ -69,10 +77,66 @@ async def list_events(
         current_user,
         anio=anio,
         activo=activo,
+        status=event_status,
         skip=skip,
         limit=limit,
     )
     return [EventResponse.model_validate(event) for event in events]
+
+
+@router.put(
+    "/{event_id}",
+    response_model=EventResponse,
+    summary="Editar datos generales de un campamento (nombre, fechas, ubicación, arancel base)",
+)
+async def update_event(
+    event_id: int,
+    payload: EventUpdate,
+    event_service: EventService = Depends(get_event_service),
+    current_user: UserEntity = Depends(get_current_user),
+) -> EventResponse:
+    updated = await event_service.update_event(
+        event_id=event_id,
+        data=payload,
+        actor=current_user,
+    )
+    return EventResponse.model_validate(updated)
+
+
+@router.patch(
+    "/{event_id}/status",
+    response_model=EventResponse,
+    summary="Archivar o reactivar un campamento (ACTIVE / ARCHIVED)",
+)
+async def update_event_status(
+    event_id: int,
+    payload: EventStatusUpdate,
+    event_service: EventService = Depends(get_event_service),
+    current_user: UserEntity = Depends(get_current_user),
+) -> EventResponse:
+    updated = await event_service.update_event_status(
+        event_id=event_id,
+        status=payload.status,
+        actor=current_user,
+    )
+    return EventResponse.model_validate(updated)
+
+
+@router.delete(
+    "/{event_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar definitivamente un campamento (borrado en cascada seguro)",
+)
+async def delete_event(
+    event_id: int,
+    event_service: EventService = Depends(get_event_service),
+    current_user: UserEntity = Depends(get_current_user),
+) -> Response:
+    await event_service.delete_event(
+        event_id=event_id,
+        actor=current_user,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

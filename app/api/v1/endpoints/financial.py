@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, status
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.dependencies import (
     get_financial_service,
@@ -6,9 +8,13 @@ from app.api.dependencies import (
     require_financial_statement,
 )
 from app.domain.entities import UserEntity
+from app.domain.enums import ExpenseCategory
 from app.schemas.financial import (
     AccountStatementResponse,
     EventFinancialSummaryResponse,
+    ExpenseCreate,
+    ExpenseListResponse,
+    ExpenseResponse,
     OfferingAssignCreate,
     OfferingAssignmentResponse,
     OfferingFundCreate,
@@ -145,3 +151,62 @@ async def get_inscription_statement(
 ) -> AccountStatementResponse:
     statement = await financial_service.get_inscription_statement(inscription_id)
     return AccountStatementResponse.model_validate(statement)
+
+
+@router.post(
+    "/events/{event_id}/expenses",
+    response_model=ExpenseResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Registrar un egreso / gasto operativo del campamento",
+)
+async def create_event_expense(
+    event_id: int,
+    payload: ExpenseCreate,
+    financial_service: FinancialService = Depends(get_financial_service),
+    current_user: UserEntity = Depends(require_financial_admin),
+) -> ExpenseResponse:
+    created = await financial_service.register_expense(
+        event_id, payload, actor_user_id=current_user.id
+    )
+    return ExpenseResponse.model_validate(created)
+
+
+@router.get(
+    "/events/{event_id}/expenses",
+    response_model=ExpenseListResponse,
+    summary="Listar egresos del campamento con filtro opcional por categoría",
+)
+async def list_event_expenses(
+    event_id: int,
+    category: Optional[ExpenseCategory] = Query(
+        default=None,
+        description="Filtrar por categoría: TRANSPORTE, ALIMENTACION, PREDIO, MATERIALES u OTROS.",
+    ),
+    financial_service: FinancialService = Depends(get_financial_service),
+    _: UserEntity = Depends(require_financial_admin),
+) -> ExpenseListResponse:
+    items, total, desglose = await financial_service.list_expenses(
+        event_id, category=category
+    )
+    return ExpenseListResponse(
+        evento_id=event_id,
+        total_count=len(items),
+        total_egresos=total,
+        desglose_por_categoria=desglose,
+        items=[ExpenseResponse.model_validate(item) for item in items],
+    )
+
+
+@router.delete(
+    "/events/{event_id}/expenses/{expense_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar un egreso operativo del campamento",
+)
+async def delete_event_expense(
+    event_id: int,
+    expense_id: int,
+    financial_service: FinancialService = Depends(get_financial_service),
+    _: UserEntity = Depends(require_financial_admin),
+) -> Response:
+    await financial_service.delete_expense(event_id, expense_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.domain.enums import RoleName
+from app.domain.enums import EventStatus, RoleName
 
 
 class EventCreate(BaseModel):
@@ -75,8 +75,51 @@ class EventResponse(BaseModel):
     fecha_inicio: date
     fecha_fin: date
     activo: bool
+    status: EventStatus = EventStatus.ACTIVE
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+
+class EventUpdate(BaseModel):
+    """DTO for updating general details of an existing Camp / Event."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    nombre: Optional[str] = Field(default=None, min_length=3, max_length=150)
+    anio: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices("año", "anio"),
+        serialization_alias="año",
+        ge=2000,
+        le=2100,
+    )
+    ubicacion: Optional[str] = Field(default=None, max_length=255)
+    costo_base: Optional[Decimal] = Field(
+        default=None, ge=Decimal("0.00"), decimal_places=2
+    )
+    costo_profe: Optional[Decimal] = Field(
+        default=None, ge=Decimal("0.00"), decimal_places=2
+    )
+    fecha_inicio: Optional[date] = None
+    fecha_fin: Optional[date] = None
+
+    @model_validator(mode="after")
+    def validate_dates_if_both_provided(self) -> "EventUpdate":
+        if (
+            self.fecha_inicio is not None
+            and self.fecha_fin is not None
+            and self.fecha_fin < self.fecha_inicio
+        ):
+            raise ValueError(
+                "La fecha_fin no puede ser anterior a la fecha_inicio."
+            )
+        return self
+
+
+class EventStatusUpdate(BaseModel):
+    """DTO for toggling an Event between ACTIVE and ARCHIVED."""
+
+    status: EventStatus
 
 
 class EventInvitationCreate(BaseModel):

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BedDouble,
@@ -67,6 +67,7 @@ export function SubgroupsPage() {
   const roles = useAuthStore((s) => s.roles);
   const canEdit = canManageSubgroups(roles);
   const activeEventId = useAppStore((s) => s.activeEventId);
+  const quickNewSubgroupTick = useAppStore((s) => s.quickNewSubgroupTick);
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
@@ -103,6 +104,13 @@ export function SubgroupsPage() {
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renaming, setRenaming] = useState(false);
+
+  // Open Create Group BottomSheet when triggered by the Contextual FAB
+  useEffect(() => {
+    if (quickNewSubgroupTick > 0 && canEdit) {
+      setNewGroupOpen(true);
+    }
+  }, [canEdit, quickNewSubgroupTick]);
 
   const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
   const { data: subgroupsData } = useSubgroupsQuery(activeEventId, tipoGrupo);

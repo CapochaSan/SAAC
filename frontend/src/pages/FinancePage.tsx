@@ -1,12 +1,18 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Banknote,
   FileSpreadsheet,
   Gift,
   Plus,
+  Receipt,
   SlidersHorizontal,
+  Trash2,
+  Wallet,
 } from "lucide-react";
+import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -17,6 +23,7 @@ import {
 import {
   useAccountStatementQuery,
   useEventEnrollmentsQuery,
+  useExpensesQuery,
   useFinancialSummaryQuery,
 } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
@@ -25,14 +32,22 @@ import { canAccessFinance, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
-import type { EstadoPago } from "@/types/saac";
+import type { EstadoPago, ExpenseCategory } from "@/types/saac";
 
 export function FinancePage() {
   const roles = useAuthStore((s) => s.roles);
   const isFinanceAdmin = canAccessFinance(roles);
-  const { activeEventId, openQuickPayment } = useAppStore();
+  const { activeEventId, openQuickPayment, setQuickExpenseOpen } =
+    useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
+
+  const [financeTab, setFinanceTab] = useState<"accounts" | "expenses">(
+    "accounts"
+  );
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<
+    ExpenseCategory | "ALL"
+  >("ALL");
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -57,8 +72,36 @@ export function FinancePage() {
     activeEventId,
     isFinanceAdmin
   );
+  const { data: expensesData, isLoading: loadingExpenses } = useExpensesQuery(
+    activeEventId,
+    expenseCategoryFilter,
+    isFinanceAdmin
+  );
   const { data: statement, isLoading: loadingStatement } =
     useAccountStatementQuery(statementInscriptionId);
+
+  const handleDeleteExpense = async (expenseId: number, concept: string) => {
+    if (!activeEventId) return;
+    try {
+      await saacApi.deleteExpense(activeEventId, expenseId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["expenses", activeEventId] }),
+        queryClient.invalidateQueries({
+          queryKey: ["financial-summary", activeEventId],
+        }),
+      ]);
+      showSnackbar({
+        message: `Egreso "${concept}" eliminado.`,
+        tone: "info",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo eliminar el egreso.",
+        tone: "error",
+      });
+    }
+  };
 
   const filteredEnrollments = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -182,157 +225,392 @@ export function FinancePage() {
             <button
               type="button"
               onClick={() => setOfferingModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
             >
               <Gift className="h-3.5 w-3.5 text-terracotta-500" />
-              Cargar Pozo Ofrenda
+              Pozo Ofrenda
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickExpenseOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-terracotta-600"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              Cargar Egreso
             </button>
             <button
               type="button"
               onClick={() => openQuickPayment(-1)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
             >
               <Plus className="h-3.5 w-3.5" />
-              Registrar Movimiento
+              Registrar Ingreso
             </button>
           </div>
         )}
       </div>
 
-      {/* Consolidated Summary KPI Row */}
+      {/* Phase 8: Net Cash Flow Highlight Row (Ingresos / Egresos / Caja Neta) */}
       {isFinanceAdmin && summary && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <Card>
-            <p className="text-[11px] font-semibold text-stone-500">
-              Caja Efectivo
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
-              {formatARS(summary.total_efectivo)}
-            </p>
-          </Card>
-          <Card>
-            <p className="text-[11px] font-semibold text-stone-500">
-              Transferencias
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
-              {formatARS(summary.total_transferencias)}
-            </p>
-          </Card>
-          <Card>
-            <p className="text-[11px] font-semibold text-stone-500">
-              Crédito Ventas
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-pine-700 dark:text-pine-300">
-              {formatARS(summary.total_ventas_autogestion)}
-            </p>
-          </Card>
-          <Card>
-            <p className="text-[11px] font-semibold text-stone-500">
-              Ofrendas (Asig. / Disp.)
-            </p>
-            <p className="mt-1 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-              {formatARS(summary.total_ofrendas_asignadas)}{" "}
-              <span className="text-xs font-semibold text-stone-500">
-                / {formatARS(summary.total_ofrendas_sin_asignar)}
-              </span>
-            </p>
-          </Card>
-          <Card className="col-span-2 lg:col-span-1">
-            <p className="text-[11px] font-semibold text-stone-500">
-              Ejecución Global
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-pine-700 dark:text-pine-300">
-              {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
-            </p>
-          </Card>
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Card className="border-emerald-200/80 dark:border-emerald-900/60">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  Total Ingresos
+                </p>
+                <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
+              </div>
+              <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
+                {formatARS(
+                  summary.total_ingresos ?? summary.total_recaudado_imputado
+                )}
+              </p>
+              <p className="mt-0.5 text-[11px] text-stone-500">
+                Directos ({formatARS(summary.total_pagos_directos)}) + Ventas +
+                Ofrendas
+              </p>
+            </Card>
+
+            <Card className="border-terracotta-200/80 dark:border-orange-900/60">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  Total Egresos
+                </p>
+                <ArrowUpRight className="h-4 w-4 text-terracotta-500" />
+              </div>
+              <p className="mt-1 text-xl font-extrabold text-terracotta-600 dark:text-orange-400">
+                {formatARS(summary.total_egresos ?? 0)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-stone-500">
+                Efectivo: {formatARS(summary.egresos_efectivo ?? 0)} · Transf.:{" "}
+                {formatARS(summary.egresos_transferencia ?? 0)}
+              </p>
+            </Card>
+
+            <Card className="border-pine-200/90 dark:border-pine-800/80">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  Balance Neto en Caja
+                </p>
+                <Wallet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              </div>
+              <p
+                className={cn(
+                  "mt-1 text-xl font-extrabold",
+                  toNumber(summary.balance_neto_caja ?? 0) < 0
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-pine-700 dark:text-pine-300"
+                )}
+              >
+                {formatARS(
+                  summary.balance_neto_caja ?? summary.total_pagos_directos
+                )}
+              </p>
+              <p className="mt-0.5 text-[11px] text-stone-500">
+                Ingresos Directos - Egresos acumulados
+              </p>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <Card>
+              <p className="text-[11px] font-semibold text-stone-500">
+                Cobros Efectivo
+              </p>
+              <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
+                {formatARS(summary.total_efectivo)}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-[11px] font-semibold text-stone-500">
+                Transferencias
+              </p>
+              <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
+                {formatARS(summary.total_transferencias)}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-[11px] font-semibold text-stone-500">
+                Crédito Ventas
+              </p>
+              <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
+                {formatARS(summary.total_ventas_autogestion)}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-[11px] font-semibold text-stone-500">
+                Ofrendas (Asig. / Disp.)
+              </p>
+              <p className="mt-1 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                {formatARS(summary.total_ofrendas_asignadas)}{" "}
+                <span className="text-xs font-semibold text-stone-500">
+                  / {formatARS(summary.total_ofrendas_sin_asignar)}
+                </span>
+              </p>
+            </Card>
+            <Card className="col-span-2 lg:col-span-1">
+              <p className="text-[11px] font-semibold text-stone-500">
+                Ejecución Global
+              </p>
+              <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
+                {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
+              </p>
+            </Card>
+          </div>
         </div>
       )}
 
-      {/* Search & Status Filter Bar */}
-      <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          onDebouncedChange={setDebouncedSearch}
-          suggestions={suggestions}
-          onSelectSuggestion={(s) => setStatementInscriptionId(Number(s.id))}
-          placeholder="Buscar participante por nombre o DNI..."
-          className="sm:max-w-sm"
-        />
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: "ALL", label: "Todos" },
-            { id: "COMPLETAMENTE_PAGO", label: "Completamente Pago" },
-            { id: "PARCIALMENTE_PAGO", label: "Parcialmente Pago" },
-            { id: "SIN_SALDO_A_FAVOR", label: "Sin Saldo" },
-          ].map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => setStatusFilter(chip.id)}
-              className={cn(
-                "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
-                statusFilter === chip.id
-                  ? "border-pine-600 bg-pine-600 text-white"
-                  : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
-              )}
-            >
-              {chip.label}
-            </button>
-          ))}
+      {/* Segmented View Tabs: Accounts vs Expenses */}
+      {isFinanceAdmin && (
+        <div className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark">
+          <button
+            type="button"
+            onClick={() => setFinanceTab("accounts")}
+            className={cn(
+              "flex-1 rounded-xl px-4 py-2 text-xs font-bold transition",
+              financeTab === "accounts"
+                ? "bg-pine-600 text-white"
+                : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+            )}
+          >
+            Cuentas Corrientes ({enrollments.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFinanceTab("expenses")}
+            className={cn(
+              "flex-1 rounded-xl px-4 py-2 text-xs font-bold transition",
+              financeTab === "expenses"
+                ? "bg-terracotta-500 text-white"
+                : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+            )}
+          >
+            Egresos y Gastos ({expensesData?.total_count ?? 0})
+          </button>
         </div>
-      </Card>
+      )}
 
-      {/* Participant Accounts List */}
-      <div className="space-y-2.5">
-        {filteredEnrollments.length === 0 ? (
-          <Card className="py-10 text-center text-sm text-stone-500">
-            No se encontraron cuentas corrientes para los filtros seleccionados.
-          </Card>
-        ) : (
-          filteredEnrollments.map((enr) => (
-            <Card
-              key={enr.id}
-              interactive
-              onClick={() => setStatementInscriptionId(enr.id)}
-              className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                    {enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`}
+      {financeTab === "expenses" && isFinanceAdmin ? (
+        <div className="space-y-4">
+          {/* Category Breakdown Row */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {EXPENSE_CATEGORIES.map((cat) => {
+              const catTotal =
+                summary?.egresos_por_categoria?.[cat.id] ??
+                expensesData?.desglose_por_categoria?.[cat.id] ??
+                0;
+              const active = expenseCategoryFilter === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() =>
+                    setExpenseCategoryFilter(active ? "ALL" : cat.id)
+                  }
+                  className={cn(
+                    "rounded-2xl border p-3 text-left transition",
+                    active
+                      ? "border-terracotta-500 bg-terracotta-50 dark:bg-orange-950/50"
+                      : "border-stone-200 bg-surface-light hover:border-stone-300 dark:border-stone-800 dark:bg-surface-dark"
+                  )}
+                >
+                  <p className="truncate text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                    {cat.id}
                   </p>
-                  <StatusBadge label={enr.rol_evento} variant="neutral" />
-                </div>
-                <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                  DNI {enr.persona?.dni ?? "-"} · Tarifa asignada:{" "}
-                  <strong className="text-stone-800 dark:text-stone-200">
-                    {formatARS(enr.tarifa_asignada)}
-                  </strong>
-                </p>
-              </div>
+                  <p className="mt-1 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                    {formatARS(catTotal)}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-                <PaymentStatusBadge status={enr.estado_pago as EstadoPago} />
-                {isFinanceAdmin && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openQuickPayment(enr.id);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl bg-pine-50 px-3 py-1.5 text-xs font-bold text-pine-700 transition hover:bg-pine-100 dark:bg-pine-900/50 dark:text-pine-200"
-                  >
-                    <Banknote className="h-3.5 w-3.5" />
-                    Imputar
-                  </button>
+          {/* Filter bar + Add Expense */}
+          <Card className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setExpenseCategoryFilter("ALL")}
+                className={cn(
+                  "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                  expenseCategoryFilter === "ALL"
+                    ? "border-terracotta-500 bg-terracotta-500 text-white"
+                    : "border-stone-200 bg-surface-subtle text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
                 )}
-              </div>
-            </Card>
-          ))
-        )}
-      </div>
+              >
+                Todas las categorías
+              </button>
+              {EXPENSE_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setExpenseCategoryFilter(cat.id)}
+                  className={cn(
+                    "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                    expenseCategoryFilter === cat.id
+                      ? "border-terracotta-500 bg-terracotta-500 text-white"
+                      : "border-stone-200 bg-surface-subtle text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+                  )}
+                >
+                  {cat.id}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuickExpenseOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-terracotta-600"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nuevo Egreso
+            </button>
+          </Card>
+
+          {/* Expense Transactions List */}
+          <div className="space-y-2.5">
+            {loadingExpenses ? (
+              <Card className="py-10 text-center text-xs text-stone-500">
+                Cargando egresos...
+              </Card>
+            ) : (expensesData?.items.length ?? 0) === 0 ? (
+              <Card className="py-10 text-center text-sm text-stone-500">
+                No hay egresos registrados para esta selección.
+              </Card>
+            ) : (
+              expensesData!.items.map((exp) => (
+                <Card
+                  key={exp.id}
+                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-terracotta-50 text-terracotta-600 dark:bg-orange-950/60 dark:text-orange-300">
+                      <Receipt className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                          {exp.concept}
+                        </p>
+                        <StatusBadge label={exp.category} variant="terracotta" />
+                        <StatusBadge
+                          label={exp.payment_method}
+                          variant="neutral"
+                        />
+                      </div>
+                      <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                        {formatDateAR(exp.date)}
+                        {exp.receipt_url ? ` · Comp: ${exp.receipt_url}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 sm:justify-end">
+                    <span className="text-base font-extrabold text-terracotta-600 dark:text-orange-400">
+                      -{formatARS(exp.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteExpense(exp.id, exp.concept)}
+                      title="Eliminar egreso"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Search & Status Filter Bar */}
+          <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              onDebouncedChange={setDebouncedSearch}
+              suggestions={suggestions}
+              onSelectSuggestion={(s) => setStatementInscriptionId(Number(s.id))}
+              placeholder="Buscar participante por nombre o DNI..."
+              className="sm:max-w-sm"
+            />
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: "ALL", label: "Todos" },
+                { id: "COMPLETAMENTE_PAGO", label: "Completamente Pago" },
+                { id: "PARCIALMENTE_PAGO", label: "Parcialmente Pago" },
+                { id: "SIN_SALDO_A_FAVOR", label: "Sin Saldo" },
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setStatusFilter(chip.id)}
+                  className={cn(
+                    "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                    statusFilter === chip.id
+                      ? "border-pine-600 bg-pine-600 text-white"
+                      : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+                  )}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {/* Participant Accounts List */}
+          <div className="space-y-2.5">
+            {filteredEnrollments.length === 0 ? (
+              <Card className="py-10 text-center text-sm text-stone-500">
+                No se encontraron cuentas corrientes para los filtros seleccionados.
+              </Card>
+            ) : (
+              filteredEnrollments.map((enr) => (
+                <Card
+                  key={enr.id}
+                  interactive
+                  onClick={() => setStatementInscriptionId(enr.id)}
+                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                        {enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`}
+                      </p>
+                      <StatusBadge label={enr.rol_evento} variant="neutral" />
+                    </div>
+                    <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                      DNI {enr.persona?.dni ?? "-"} · Tarifa asignada:{" "}
+                      <strong className="text-stone-800 dark:text-stone-200">
+                        {formatARS(enr.tarifa_asignada)}
+                      </strong>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                    <PaymentStatusBadge status={enr.estado_pago as EstadoPago} />
+                    {isFinanceAdmin && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openQuickPayment(enr.id);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-pine-50 px-3 py-1.5 text-xs font-bold text-pine-700 transition hover:bg-pine-100 dark:bg-pine-900/50 dark:text-pine-200"
+                      >
+                        <Banknote className="h-3.5 w-3.5" />
+                        Imputar
+                      </button>
+                    )}
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+        </>
+      )}
 
       {/* Individual Statement Bottom Sheet */}
       <BottomSheet

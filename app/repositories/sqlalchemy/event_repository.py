@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import EntityNotFoundError
 from app.domain.entities import EventEntity
-from app.domain.enums import RoleName
+from app.domain.enums import EventStatus, RoleName
 from app.models.event_access import EventInvitationModel, UserEventRoleModel
 from app.repositories.interfaces import EventRepositoryInterface
 from app.repositories.sqlalchemy.mappers import event_model_to_entity
@@ -30,7 +32,8 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
             creado_por_id=event.creado_por_id,
             fecha_inicio=event.fecha_inicio,
             fecha_fin=event.fecha_fin,
-            activo=event.activo,
+            activo=event.status == EventStatus.ACTIVE,
+            status=event.status.value,
         )
         self._session.add(model)
         await self._session.flush()
@@ -99,6 +102,7 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
         *,
         anio: Optional[int] = None,
         activo: Optional[bool] = None,
+        status: Optional[EventStatus] = None,
         skip: int = 0,
         limit: int = 50,
     ) -> List[EventEntity]:
@@ -128,6 +132,8 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
             stmt = stmt.where(EventModel.anio == anio)
         if activo is not None:
             stmt = stmt.where(EventModel.activo == activo)
+        if status is not None:
+            stmt = stmt.where(EventModel.status == status.value)
 
         stmt = (
             stmt.order_by(
@@ -371,3 +377,64 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
 
         await self._session.flush()
         return claimed
+
+    async def update_event(
+        self,
+        event_id: int,
+        *,
+        nombre: Optional[str] = None,
+        anio: Optional[int] = None,
+        ubicacion: Optional[str] = None,
+        costo_base: Optional[Decimal] = None,
+        costo_profe: Optional[Decimal] = None,
+        fecha_inicio: Optional[date] = None,
+        fecha_fin: Optional[date] = None,
+    ) -> EventEntity:
+        stmt = select(EventModel).where(EventModel.id == event_id)
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+        if nombre is not None:
+            model.nombre = nombre
+        if anio is not None:
+            model.anio = anio
+        if ubicacion is not None:
+            model.ubicacion = ubicacion
+        if costo_base is not None:
+            model.costo_base = costo_base
+        if costo_profe is not None:
+            model.costo_profe = costo_profe
+        if fecha_inicio is not None:
+            model.fecha_inicio = fecha_inicio
+        if fecha_fin is not None:
+            model.fecha_fin = fecha_fin
+
+        await self._session.flush()
+        await self._session.refresh(model)
+        return event_model_to_entity(model)
+
+    async def update_status(
+        self, event_id: int, status: EventStatus
+    ) -> EventEntity:
+        stmt = select(EventModel).where(EventModel.id == event_id)
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+        model.status = status.value
+        model.activo = status == EventStatus.ACTIVE
+        await self._session.flush()
+        await self._session.refresh(model)
+        return event_model_to_entity(model)
+
+    async def delete_event(self, event_id: int) -> bool:
+        stmt = select(EventModel).where(EventModel.id == event_id)
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        if model is None:
+            return False
+        await self._session.delete(model)
+        await self._session.flush()
+        return True

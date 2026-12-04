@@ -8,6 +8,8 @@ from typing import Dict, Iterable, List, Optional
 from app.domain.enums import (
     EstadoInscripcion,
     EstadoPago,
+    EventStatus,
+    ExpenseCategory,
     GrupoSanguineo,
     MetodoPago,
     RolEvento,
@@ -72,6 +74,7 @@ class EventEntity:
     fecha_inicio: date
     fecha_fin: date
     activo: bool = True
+    status: EventStatus = EventStatus.ACTIVE
     costo_profe: Optional[Decimal] = None
     ubicacion: Optional[str] = None
     creado_por_id: Optional[int] = None
@@ -372,6 +375,26 @@ class AccountStatementEntity:
 
 
 @dataclass
+class ExpenseTransactionEntity:
+    """Domain entity for an operational Camp Expense (Egreso)."""
+
+    event_id: int
+    amount: Decimal
+    concept: str
+    category: ExpenseCategory
+    payment_method: MetodoPago
+    date: date
+    receipt_url: Optional[str] = None
+    created_by_id: Optional[int] = None
+    id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        self.concept = self.concept.strip()
+        self.amount = PositiveMoneyAmount(self.amount).amount
+
+
+@dataclass
 class EventFinancialSummaryEntity:
     """Consolidated managerial financial dashboard for an Event."""
 
@@ -391,6 +414,12 @@ class EventFinancialSummaryEntity:
     saldo_pendiente_global: Decimal
     porcentaje_ejecucion_presupuesto: Decimal
     distribucion_estados: Dict[str, int] = field(default_factory=dict)
+    total_ingresos: Decimal = Decimal("0.00")
+    total_egresos: Decimal = Decimal("0.00")
+    balance_neto_caja: Decimal = Decimal("0.00")
+    egresos_efectivo: Decimal = Decimal("0.00")
+    egresos_transferencia: Decimal = Decimal("0.00")
+    egresos_por_categoria: Dict[str, Decimal] = field(default_factory=dict)
 
 
 @dataclass

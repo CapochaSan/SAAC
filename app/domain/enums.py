@@ -112,3 +112,20 @@ class ReportType(str, Enum):
     TRANSPORT = "transport"
     SUBGROUPS = "subgroups"
     KITCHEN = "kitchen"
+
+
+class EventStatus(str, Enum):
+    """Lifecycle status of a Camp / Event (Phase 8)."""
+
+    ACTIVE = "ACTIVE"
+    ARCHIVED = "ARCHIVED"
+
+
+class ExpenseCategory(str, Enum):
+    """Operational expense category for Camp cash-flow tracking (Phase 8)."""
+
+    TRANSPORTE = "TRANSPORTE"
+    ALIMENTACION = "ALIMENTACION"
+    PREDIO = "PREDIO"
+    MATERIALES = "MATERIALES"
+    OTROS = "OTROS"

@@ -1,18 +1,24 @@
 import { useAuthStore } from "@/store/useAuthStore";
 import type {
   AccountStatementDTO,
+  EnrollmentDTO,
   EnrollmentListDTO,
   EventCollaboratorsListDTO,
   EventDTO,
   EventFinancialSummaryDTO,
   EventInvitationDTO,
   EventMedicalRecordsDTO,
+  EventStatus,
   EventSubgroupsDTO,
   ExcelImportReportDTO,
+  ExpenseCategory,
+  ExpenseDTO,
+  ExpenseListDTO,
   InsuranceRosterDTO,
   KitchenSummaryDTO,
   MedicalRecordDTO,
   MetodoPago,
+  RolEvento,
   RoleName,
   Sexo,
   TeamRenameResponseDTO,
@@ -191,11 +197,57 @@ export const saacApi = {
       method: "DELETE",
     }),
 
+  updateEvent: (
+    eventId: number,
+    payload: {
+      nombre?: string;
+      ubicacion?: string;
+      costo_base?: string;
+      costo_profe?: string;
+      fecha_inicio?: string;
+      fecha_fin?: string;
+    }
+  ) =>
+    request<EventDTO>(`/events/${eventId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  updateEventStatus: (eventId: number, status: EventStatus) =>
+    request<EventDTO>(`/events/${eventId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
+  deleteEvent: (eventId: number) =>
+    request<void>(`/events/${eventId}`, {
+      method: "DELETE",
+    }),
+
   // --- Enrollments ---
   listEventEnrollments: (eventId: number, params?: Record<string, string>) => {
     const qs = params ? `?${new URLSearchParams(params).toString()}` : "";
     return request<EnrollmentListDTO>(`/enrollments/event/${eventId}${qs}`);
   },
+
+  createEnrollment: (payload: {
+    evento_id: number;
+    persona: {
+      dni: string;
+      nombre_completo: string;
+      fecha_nacimiento: string;
+      sexo: Sexo;
+      tutor_nombre?: string;
+      tutor_telefono?: string;
+    };
+    rol_evento: RolEvento;
+    va_colectivo_ida?: boolean;
+    va_colectivo_vuelta?: boolean;
+  }) =>
+    request<EnrollmentDTO>("/enrollments/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   // --- Financial Module (Phase 2) ---
   getFinancialSummary: (eventId: number) =>
@@ -259,6 +311,36 @@ export const saacApi = {
     request(`/inscriptions/${inscriptionId}/tariff`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+
+  // --- Expenses (Phase 8) ---
+  listExpenses: (eventId: number, category?: ExpenseCategory | "ALL") => {
+    const qs =
+      category && category !== "ALL"
+        ? `?category=${encodeURIComponent(category)}`
+        : "";
+    return request<ExpenseListDTO>(`/events/${eventId}/expenses${qs}`);
+  },
+
+  createExpense: (
+    eventId: number,
+    payload: {
+      amount: string;
+      concept: string;
+      category: ExpenseCategory;
+      payment_method: MetodoPago;
+      date: string;
+      receipt_url?: string;
+    }
+  ) =>
+    request<ExpenseDTO>(`/events/${eventId}/expenses`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteExpense: (eventId: number, expenseId: number) =>
+    request<void>(`/events/${eventId}/expenses/${expenseId}`, {
+      method: "DELETE",
     }),
 
   // --- Medical & Kitchen (Phase 3) ---

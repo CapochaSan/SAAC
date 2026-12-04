@@ -8,6 +8,7 @@ interface AppState {
   theme: ThemeMode;
   activeSection: AppSection;
   activeEventId: number | null;
+  showArchivedEvents: boolean;
   campOfflineMode: boolean;
   isOnline: boolean;
   lastSyncedAt: string | null;
@@ -19,11 +20,15 @@ interface AppState {
   onboardingDismissed: boolean;
   quickPaymentInscriptionId: number | null;
   quickMedicalInscriptionId: number | null;
+  quickExpenseOpen: boolean;
+  quickEnrollOpen: boolean;
+  quickNewSubgroupTick: number;
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
   setActiveSection: (section: AppSection) => void;
   setActiveEventId: (eventId: number | null) => void;
+  setShowArchivedEvents: (show: boolean) => void;
   setCampOfflineMode: (enabled: boolean) => void;
   setIsOnline: (online: boolean) => void;
   setLastSyncedAt: (iso: string | null) => void;
@@ -35,6 +40,9 @@ interface AppState {
   setOnboardingDismissed: (dismissed: boolean) => void;
   openQuickPayment: (inscriptionId: number | null) => void;
   openQuickMedical: (inscriptionId: number | null) => void;
+  setQuickExpenseOpen: (open: boolean) => void;
+  setQuickEnrollOpen: (open: boolean) => void;
+  triggerNewSubgroupModal: () => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -43,6 +51,7 @@ export const useAppStore = create<AppState>()(
       theme: "light",
       activeSection: "dashboard",
       activeEventId: null,
+      showArchivedEvents: false,
       campOfflineMode: false,
       isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
       lastSyncedAt: null,
@@ -54,6 +63,9 @@ export const useAppStore = create<AppState>()(
       onboardingDismissed: false,
       quickPaymentInscriptionId: null,
       quickMedicalInscriptionId: null,
+      quickExpenseOpen: false,
+      quickEnrollOpen: false,
+      quickNewSubgroupTick: 0,
 
       toggleTheme: () =>
         set((state) => ({
@@ -62,6 +74,7 @@ export const useAppStore = create<AppState>()(
       setTheme: (theme) => set({ theme }),
       setActiveSection: (activeSection) => set({ activeSection }),
       setActiveEventId: (activeEventId) => set({ activeEventId }),
+      setShowArchivedEvents: (showArchivedEvents) => set({ showArchivedEvents }),
       setCampOfflineMode: (campOfflineMode) => set({ campOfflineMode }),
       setIsOnline: (isOnline) => set({ isOnline }),
       setLastSyncedAt: (lastSyncedAt) => set({ lastSyncedAt }),
@@ -77,6 +90,12 @@ export const useAppStore = create<AppState>()(
         set({ quickPaymentInscriptionId }),
       openQuickMedical: (quickMedicalInscriptionId) =>
         set({ quickMedicalInscriptionId }),
+      setQuickExpenseOpen: (quickExpenseOpen) => set({ quickExpenseOpen }),
+      setQuickEnrollOpen: (quickEnrollOpen) => set({ quickEnrollOpen }),
+      triggerNewSubgroupModal: () =>
+        set((state) => ({
+          quickNewSubgroupTick: state.quickNewSubgroupTick + 1,
+        })),
     }),
     {
       name: "saac-app-preferences",

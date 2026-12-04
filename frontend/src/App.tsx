@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CreateEventSheet } from "@/components/modals/CreateEventSheet";
 import { EventCollaboratorsSheet } from "@/components/modals/EventCollaboratorsSheet";
+import { QuickEnrollSheet } from "@/components/modals/QuickEnrollSheet";
+import { QuickExpenseSheet } from "@/components/modals/QuickExpenseSheet";
 import { QuickMedicalSheet } from "@/components/modals/QuickMedicalSheet";
 import { QuickPaymentSheet } from "@/components/modals/QuickPaymentSheet";
 import { InstallPWABanner } from "@/components/ui/InstallPWABanner";
@@ -11,6 +13,7 @@ import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { offlineDb } from "@/lib/db";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { EventSettingsPage } from "@/pages/EventSettingsPage";
 import { FinancePage } from "@/pages/FinancePage";
 import { HealthKitchenPage } from "@/pages/HealthKitchenPage";
 import { LoginPage } from "@/pages/LoginPage";
@@ -27,32 +30,44 @@ export function App() {
     setActiveSection,
     activeEventId,
     setActiveEventId,
+    showArchivedEvents,
     setIsOnline,
     setPendingMutationsCount,
     onboardingDismissed,
   } = useAppStore();
 
-  // Support direct navigation to /admin/users
+  // Support direct navigation to /admin/users and /events/{id}/settings
   useEffect(() => {
-    if (window.location.pathname === "/admin/users") {
+    const path = window.location.pathname;
+    if (path === "/admin/users") {
       setActiveSection("admin_users");
+      return;
     }
-  }, [setActiveSection]);
+    const settingsMatch = path.match(/^\/events\/(\d+)\/settings\/?$/);
+    if (settingsMatch) {
+      setActiveEventId(Number(settingsMatch[1]));
+      setActiveSection("event_settings");
+    }
+  }, [setActiveEventId, setActiveSection]);
 
   useEffect(() => {
-    const targetPath =
-      activeSection === "admin_users" ? "/admin/users" : "/";
+    let targetPath = "/";
+    if (activeSection === "admin_users") {
+      targetPath = "/admin/users";
+    } else if (activeSection === "event_settings" && activeEventId) {
+      targetPath = `/events/${activeEventId}/settings`;
+    }
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, "", targetPath);
     }
-  }, [activeSection]);
+  }, [activeEventId, activeSection]);
 
   const { flushPendingMutations } = useOfflineSync();
   const { data: events = [], isFetched: eventsFetched } = useEventsQuery(
     Boolean(token && user)
   );
 
-  // Sync light/dark class on <html>
+  // Sync light/dark class on <html> and update <meta name="theme-color"> for seamless iOS status bar
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "dark") {
@@ -60,6 +75,18 @@ export function App() {
     } else {
       root.classList.remove("dark");
     }
+
+    const themeHex = theme === "dark" ? "#141413" : "#faf8f5";
+    let meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"][data-dynamic="true"]'
+    );
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.setAttribute("data-dynamic", "true");
+      document.head.appendChild(meta);
+    }
+    meta.content = themeHex;
   }, [theme]);
 
   // Track browser Online/Offline events and flush offline queue on reconnect
@@ -84,7 +111,7 @@ export function App() {
     };
   }, [flushPendingMutations, setIsOnline, setPendingMutationsCount]);
 
-  // Auto-select an accessible active event (and clear stale activeEventId on user switch)
+  // Auto-select an active event by default (filtering out archived unless viewing archive)
   useEffect(() => {
     if (!eventsFetched) return;
     if (events.length === 0) {
@@ -93,12 +120,16 @@ export function App() {
       }
       return;
     }
-    const stillValid = events.some((e) => e.id === activeEventId);
+    const visiblePool = showArchivedEvents
+      ? events.filter((e) => e.status === "ARCHIVED" || !e.activo)
+      : events.filter((e) => e.status !== "ARCHIVED" && e.activo);
+
+    const pool = visiblePool.length > 0 ? visiblePool : events;
+    const stillValid = pool.some((e) => e.id === activeEventId);
     if (!activeEventId || !stillValid) {
-      const preferred = events.find((e) => e.activo) ?? events[0];
-      setActiveEventId(preferred.id);
+      setActiveEventId(pool[0].id);
     }
-  }, [activeEventId, events, eventsFetched, setActiveEventId]);
+  }, [activeEventId, events, eventsFetched, setActiveEventId, showArchivedEvents]);
 
   if (!token || !user) {
     return (
@@ -121,6 +152,8 @@ export function App() {
         return <LogisticsReportsPage />;
       case "admin_users":
         return <AdminUsersPage />;
+      case "event_settings":
+        return <EventSettingsPage />;
       default:
         return <DashboardPage />;
     }
@@ -135,6 +168,8 @@ export function App() {
       <CreateEventSheet />
       <EventCollaboratorsSheet />
       <QuickPaymentSheet />
+      <QuickExpenseSheet />
+      <QuickEnrollSheet />
       <QuickMedicalSheet />
       <OnboardingWalkthrough open={showOnboarding} />
       <InstallPWABanner />

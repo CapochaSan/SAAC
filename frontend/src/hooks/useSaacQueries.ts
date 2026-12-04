@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { saacApi } from "@/lib/api";
 import { cacheKeys, offlineDb } from "@/lib/db";
 import { useAppStore } from "@/store/useAppStore";
-import type { TipoGrupo } from "@/types/saac";
+import type { ExpenseCategory, TipoGrupo } from "@/types/saac";
 
 /**
  * Offline-resilient React Query hooks:
@@ -72,6 +72,18 @@ export function useFinancialSummaryQuery(
     queryKey: ["financial-summary", eventId],
     enabled: Boolean(eventId) && enabled,
     queryFn: () => saacApi.getFinancialSummary(eventId!),
+  });
+}
+
+export function useExpensesQuery(
+  eventId: number | null,
+  category: ExpenseCategory | "ALL",
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: ["expenses", eventId, category],
+    enabled: Boolean(eventId) && enabled,
+    queryFn: () => saacApi.listExpenses(eventId!, category),
   });
 }
 

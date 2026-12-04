@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from app.core.exceptions import (
     BusinessRuleViolationError,
@@ -12,13 +12,18 @@ from app.domain.entities import (
     AccountStatementEntity,
     EnrollmentEntity,
     EventFinancialSummaryEntity,
+    ExpenseTransactionEntity,
     FinancialMovementEntity,
     OfferingAssignmentEntity,
     OfferingFundEntity,
     PaymentEntity,
     SalesCreditEntity,
 )
-from app.domain.enums import EstadoPago, TipoMovimientoFinanciero
+from app.domain.enums import (
+    EstadoPago,
+    ExpenseCategory,
+    TipoMovimientoFinanciero,
+)
 from app.domain.financial_rules import (
     HUNDRED,
     ZERO,
@@ -34,6 +39,7 @@ from app.repositories.interfaces import (
     FinancialRepositoryInterface,
 )
 from app.schemas.financial import (
+    ExpenseCreate,
     OfferingAssignCreate,
     OfferingFundCreate,
     PaymentCreate,
@@ -435,6 +441,17 @@ class FinancialService:
         total_recaudado_imputado = quantize_money(
             total_pagos_directos + total_ventas + total_ofrendas_asignadas
         )
+        total_ingresos = quantize_money(
+            total_pagos_directos + total_ventas + total_ofrendas_pozo
+        )
+        total_egresos: Decimal = agg.get("total_egresos", ZERO)
+        egresos_efectivo: Decimal = agg.get("egresos_efectivo", ZERO)
+        egresos_transferencia: Decimal = agg.get("egresos_transferencia", ZERO)
+        egresos_por_categoria: Dict[str, Decimal] = agg.get(
+            "egresos_por_categoria", {}
+        )
+        balance_neto_caja = quantize_money(total_pagos_directos - total_egresos)
+
         saldo_pendiente_global = quantize_money(
             max(ZERO, presupuesto_total - total_recaudado_imputado)
         )
@@ -465,4 +482,70 @@ class FinancialService:
             saldo_pendiente_global=saldo_pendiente_global,
             porcentaje_ejecucion_presupuesto=porcentaje_ejecucion,
             distribucion_estados=agg["distribucion_estados"],
+            total_ingresos=total_ingresos,
+            total_egresos=total_egresos,
+            balance_neto_caja=balance_neto_caja,
+            egresos_efectivo=egresos_efectivo,
+            egresos_transferencia=egresos_transferencia,
+            egresos_por_categoria=egresos_por_categoria,
         )
+
+    async def register_expense(
+        self,
+        event_id: int,
+        data: ExpenseCreate,
+        *,
+        actor_user_id: Optional[int] = None,
+    ) -> ExpenseTransactionEntity:
+        """Record an operational camp expense (Egreso)."""
+        event = await self._event_repo.get_by_id(event_id)
+        if event is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+        validated_amount = PositiveMoneyAmount(data.amount).amount
+        entity = ExpenseTransactionEntity(
+            event_id=event_id,
+            amount=validated_amount,
+            concept=data.concept.strip(),
+            category=data.category,
+            payment_method=data.payment_method,
+            date=data.date,
+            receipt_url=data.receipt_url.strip() if data.receipt_url else None,
+            created_by_id=actor_user_id,
+        )
+        return await self._financial_repo.create_expense(entity)
+
+    async def list_expenses(
+        self,
+        event_id: int,
+        *,
+        category: Optional[ExpenseCategory] = None,
+    ) -> Tuple[List[ExpenseTransactionEntity], Decimal, Dict[str, Decimal]]:
+        """List camp expenses with optional category filter plus totals & breakdown."""
+        event = await self._event_repo.get_by_id(event_id)
+        if event is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+        items = await self._financial_repo.list_expenses_by_event(
+            event_id, category=category
+        )
+        desglose: Dict[str, Decimal] = {cat.value: ZERO for cat in ExpenseCategory}
+        total = ZERO
+        for item in items:
+            total = quantize_money(total + item.amount)
+            desglose[item.category.value] = quantize_money(
+                desglose[item.category.value] + item.amount
+            )
+        return items, total, desglose
+
+    async def delete_expense(self, event_id: int, expense_id: int) -> None:
+        """Delete an operational expense from an Event."""
+        deleted = await self._financial_repo.delete_expense(
+            event_id, expense_id
+        )
+        if not deleted:
+            raise EntityNotFoundError(
+                f"No se encontró el egreso id={expense_id} en el evento id={event_id}."
+            )

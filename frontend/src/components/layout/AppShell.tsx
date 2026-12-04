@@ -1,18 +1,22 @@
 import type { ReactNode } from "react";
 import {
+  Archive,
+  ArrowDownLeft,
+  ArrowUpRight,
   Bus,
   CloudDownload,
-  HeartPulse,
   LogOut,
   Menu,
   Moon,
   Plus,
   RefreshCw,
   Search,
+  Settings,
+  Sparkles,
   Sun,
   Tent,
+  UserPlus,
   Users,
-  Wallet,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -29,15 +33,20 @@ import { useEventsQuery } from "@/hooks/useSaacQueries";
 import {
   canAccessFinance,
   canAccessLogistics,
-  canEditHealth,
+  canManageSubgroups,
   canManageUsers,
   cn,
 } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
+import type { EventDTO } from "@/types/saac";
 
 interface AppShellProps {
   children: ReactNode;
+}
+
+function isArchived(ev: EventDTO): boolean {
+  return ev.status === "ARCHIVED" || !ev.activo;
 }
 
 export function AppShell({ children }: AppShellProps) {
@@ -51,6 +60,8 @@ export function AppShell({ children }: AppShellProps) {
     setActiveSection,
     activeEventId,
     setActiveEventId,
+    showArchivedEvents,
+    setShowArchivedEvents,
     campOfflineMode,
     isOnline,
     pendingMutationsCount,
@@ -59,11 +70,18 @@ export function AppShell({ children }: AppShellProps) {
     setCreateEventOpen,
     setCollaboratorsOpen,
     openQuickPayment,
+    setQuickExpenseOpen,
+    setQuickEnrollOpen,
+    triggerNewSubgroupModal,
   } = useAppStore();
 
   const { data: events = [] } = useEventsQuery(Boolean(user));
   const { isSyncing, toggleCampOfflineMode, flushPendingMutations } =
     useOfflineSync();
+
+  const activeEvents = events.filter((e) => !isArchived(e));
+  const archivedEvents = events.filter(isArchived);
+  const selectorEvents = showArchivedEvents ? archivedEvents : activeEvents;
 
   const activeEvent = events.find((e) => e.id === activeEventId) ?? null;
   const canManageTeam =
@@ -72,35 +90,67 @@ export function AppShell({ children }: AppShellProps) {
       activeEvent?.mi_rol === "Admin" ||
       activeEvent?.creado_por_id === user?.id);
 
+  // Phase 8: Dynamic Contextual FAB actions per active section
   const fabActions: FABAction[] = [];
-  if (canAccessFinance(roles)) {
+  if (activeSection === "dashboard") {
     fabActions.push({
-      id: "quick-payment",
-      label: "Cargar Pago / Venta",
-      icon: <Wallet className="h-4 w-4" />,
+      id: "fab-create-camp",
+      label: "✨ Crear Nuevo Campamento",
+      icon: <Sparkles className="h-4 w-4" />,
       tone: "pine",
-      onClick: () => {
-        setActiveSection("finance");
-        openQuickPayment(-1);
-      },
+      onClick: () => setCreateEventOpen(true),
     });
-  }
-  if (canEditHealth(roles)) {
+  } else if (activeSection === "finance") {
+    if (canAccessFinance(roles)) {
+      fabActions.push({
+        id: "fab-register-income",
+        label: "📥 Registrar Cobro (Ingreso)",
+        icon: <ArrowDownLeft className="h-4 w-4" />,
+        tone: "pine",
+        onClick: () => openQuickPayment(-1),
+      });
+      fabActions.push({
+        id: "fab-register-expense",
+        label: "📤 Registrar Gasto (Egreso)",
+        icon: <ArrowUpRight className="h-4 w-4" />,
+        tone: "terracotta",
+        onClick: () => setQuickExpenseOpen(true),
+      });
+    }
+  } else if (activeSection === "subgroups") {
+    if (canManageSubgroups(roles)) {
+      fabActions.push({
+        id: "fab-create-subgroup",
+        label: "➕ Crear Sub-grupo",
+        icon: <Plus className="h-4 w-4" />,
+        tone: "pine",
+        onClick: () => triggerNewSubgroupModal(),
+      });
+    }
+  } else if (activeSection === "health" || activeSection === "logistics") {
     fabActions.push({
-      id: "quick-health",
-      label: "Ver Fichas Médicas",
-      icon: <HeartPulse className="h-4 w-4" />,
-      tone: "terracotta",
-      onClick: () => setActiveSection("health"),
+      id: "fab-enroll-participant",
+      label: "👤 Inscribir Participante",
+      icon: <UserPlus className="h-4 w-4" />,
+      tone: "pine",
+      onClick: () => setQuickEnrollOpen(true),
     });
-  }
-  if (canAccessLogistics(roles)) {
+    if (canAccessLogistics(roles)) {
+      fabActions.push({
+        id: "fab-bus-rollcall",
+        label: "📋 Pase de Lista Colectivo",
+        icon: <Bus className="h-4 w-4" />,
+        tone: "neutral",
+        onClick: () => setActiveSection("logistics"),
+      });
+    }
+  } else {
     fabActions.push({
-      id: "quick-bus",
-      label: "Pase de Lista Colectivo",
-      icon: <Bus className="h-4 w-4" />,
-      tone: "neutral",
-      onClick: () => setActiveSection("logistics"),
+      id: "fab-create-camp-fallback",
+      label: "✨ Crear Nuevo Campamento",
+      icon: <Sparkles className="h-4 w-4" />,
+      tone: "pine",
+      onClick: () => setCreateEventOpen(true),
     });
   }
 
@@ -144,6 +194,22 @@ export function AppShell({ children }: AppShellProps) {
               </button>
             );
           })}
+
+          {canManageTeam && (
+            <button
+              type="button"
+              onClick={() => setActiveSection("event_settings")}
+              className={cn(
+                "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
+                activeSection === "event_settings"
+                  ? "bg-pine-600 text-white"
+                  : "text-stone-600 hover:bg-surface-subtle hover:text-stone-900 dark:text-stone-400 dark:hover:bg-surface-darkSubtle dark:hover:text-stone-100"
+              )}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+              <span className="truncate">Config. Campamento</span>
+            </button>
+          )}
         </nav>
 
         {/* Camp Offline Mode Card inside Sidebar */}
@@ -216,33 +282,70 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Header (respects iOS Notch / Dynamic Island safe area) */}
-        <header className="pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/90 bg-surface-light px-3.5 pb-3 dark:border-stone-800 dark:bg-surface-dark sm:px-6">
+        {/* Phase 8 iOS Header Fix: translucent backdrop-blur-md adapting cleanly to theme + pt-safe */}
+        <header className="pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/80 bg-canvas-light/80 px-3.5 pb-3 backdrop-blur-md dark:border-stone-800/80 dark:bg-canvas-dark/80 sm:px-6">
           <div className="flex items-center gap-2 min-w-0">
             {/* Mobile Brand */}
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pine-600 text-white md:hidden">
               <Tent className="h-4 w-4" />
             </div>
 
-            {/* Active Event Selector */}
+            {/* Active / Archived Event Selector */}
             <select
               aria-label="Seleccionar campamento activo"
               value={activeEventId ?? ""}
               onChange={(e) =>
                 setActiveEventId(e.target.value ? Number(e.target.value) : null)
               }
-              className="h-9 max-w-[165px] truncate rounded-xl border border-stone-200 bg-surface-subtle px-2.5 text-xs font-bold text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100 sm:max-w-xs sm:px-3 sm:text-sm"
+              className="h-9 max-w-[155px] truncate rounded-xl border border-stone-200 bg-surface-light px-2.5 text-xs font-bold text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100 sm:max-w-xs sm:px-3 sm:text-sm"
             >
-              {events.length === 0 ? (
-                <option value="">Sin campamentos</option>
+              {selectorEvents.length === 0 ? (
+                <option value="">
+                  {showArchivedEvents
+                    ? "Sin archivados"
+                    : "Sin campamentos activos"}
+                </option>
               ) : (
-                events.map((ev) => (
+                selectorEvents.map((ev) => (
                   <option key={ev.id} value={ev.id}>
                     {ev.nombre} ({ev.año})
                   </option>
                 ))
               )}
             </select>
+
+            {/* Archived toggle filter when archived events exist */}
+            {archivedEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showArchivedEvents;
+                  setShowArchivedEvents(next);
+                  const list = next ? archivedEvents : activeEvents;
+                  if (list.length > 0) {
+                    setActiveEventId(list[0].id);
+                  }
+                }}
+                title={
+                  showArchivedEvents
+                    ? "Volver a campamentos activos"
+                    : "Ver campamentos archivados"
+                }
+                className={cn(
+                  "inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition",
+                  showArchivedEvents
+                    ? "border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                    : "border-stone-200 bg-surface-light text-stone-600 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300"
+                )}
+              >
+                <Archive className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {showArchivedEvents
+                    ? "Archivados"
+                    : `Archivo (${archivedEvents.length})`}
+                </span>
+              </button>
+            )}
 
             {/* 1-Click Create Camp button (Desktop + Tablet) */}
             <button
@@ -255,23 +358,39 @@ export function AppShell({ children }: AppShellProps) {
               <span className="hidden lg:inline">Nuevo Campa</span>
             </button>
 
-            {/* Manage Collaborators button (Desktop, visible to Creator / Admin) */}
+            {/* Manage Collaborators & Settings buttons (Desktop, Creator/Admin) */}
             {canManageTeam && (
-              <button
-                type="button"
-                onClick={() => setCollaboratorsOpen(true)}
-                title="Gestionar equipo y colaboradores del campamento"
-                className="hidden h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200 md:inline-flex"
-              >
-                <Users className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
-                <span className="hidden lg:inline">Equipo</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCollaboratorsOpen(true)}
+                  title="Gestionar equipo y colaboradores del campamento"
+                  className="hidden h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 text-xs font-semibold text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 md:inline-flex"
+                >
+                  <Users className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                  <span className="hidden lg:inline">Equipo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("event_settings")}
+                  title="Configuración del campamento"
+                  aria-label="Configuración del campamento"
+                  className={cn(
+                    "hidden h-9 w-9 items-center justify-center rounded-xl border transition md:inline-flex",
+                    activeSection === "event_settings"
+                      ? "border-pine-600 bg-pine-600 text-white"
+                      : "border-stone-200 bg-surface-light text-stone-600 hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300"
+                  )}
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+              </>
             )}
 
             {/* Discreet Online / Offline Indicator */}
             <span
               className={cn(
-                "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex",
+                "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold lg:inline-flex",
                 isOnline
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
                   : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200"
@@ -304,11 +423,11 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => setGlobalSearchOpen(true)}
               aria-label="Buscar participantes"
-              className="flex h-9 items-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-2.5 text-xs font-medium text-stone-500 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-400 dark:hover:text-stone-100 sm:px-3"
+              className="flex h-9 items-center gap-2 rounded-xl border border-stone-200 bg-surface-light px-2.5 text-xs font-medium text-stone-500 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-400 dark:hover:text-stone-100 sm:px-3"
             >
               <Search className="h-4 w-4" />
               <span className="hidden sm:inline">Buscar...</span>
-              <kbd className="hidden rounded border border-stone-300 bg-surface-light px-1.5 py-0.5 text-[10px] font-bold text-stone-500 dark:border-stone-700 dark:bg-surface-dark lg:inline-block">
+              <kbd className="hidden rounded border border-stone-300 bg-surface-subtle px-1.5 py-0.5 text-[10px] font-bold text-stone-500 dark:border-stone-700 dark:bg-surface-darkSubtle lg:inline-block">
                 Ctrl K
               </kbd>
             </button>
@@ -318,7 +437,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={toggleTheme}
               aria-label="Cambiar modo claro/oscuro"
-              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-subtle text-stone-600 transition hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300 dark:hover:text-white md:flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-light text-stone-600 transition hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300 dark:hover:text-white md:flex"
             >
               {theme === "light" ? (
                 <Moon className="h-4 w-4" />
@@ -327,12 +446,12 @@ export function AppShell({ children }: AppShellProps) {
               )}
             </button>
 
-            {/* Mobile Hamburger Menu Button (replaces ambiguous mobile top-bar buttons) */}
+            {/* Mobile Hamburger Menu Button */}
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
               aria-label="Abrir menú lateral"
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-subtle text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200 md:hidden"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-light text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 md:hidden"
             >
               <Menu className="h-5 w-5" />
               {campOfflineMode && (
@@ -345,7 +464,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
-        {/* Page Container (pb-safe-main ensures scrolled items never hide behind fixed BottomTabBar) */}
+        {/* Page Container */}
         <main className="pb-safe-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
           {children}
         </main>
@@ -356,6 +475,8 @@ export function AppShell({ children }: AppShellProps) {
         roles={roles}
         activeSection={activeSection}
         onSelect={setActiveSection}
+        onOpenDrawer={() => setMobileDrawerOpen(true)}
+        campOfflineMode={campOfflineMode}
       />
       <MobileDrawer />
       <FAB actions={fabActions} />

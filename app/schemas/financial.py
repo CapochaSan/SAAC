@@ -1,3 +1,4 @@
+import datetime as dt
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, List, Optional
@@ -6,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.domain.enums import (
     EstadoPago,
+    ExpenseCategory,
     MetodoPago,
     RolEvento,
     TipoMovimientoFinanciero,
@@ -267,3 +269,70 @@ class EventFinancialSummaryResponse(BaseModel):
     saldo_pendiente_global: Decimal
     porcentaje_ejecucion_presupuesto: Decimal
     distribucion_estados: Dict[str, int] = Field(default_factory=dict)
+    # Phase 8: Net Cash Flow & Expenses
+    total_ingresos: Decimal = Decimal("0.00")
+    total_egresos: Decimal = Decimal("0.00")
+    balance_neto_caja: Decimal = Decimal("0.00")
+    egresos_efectivo: Decimal = Decimal("0.00")
+    egresos_transferencia: Decimal = Decimal("0.00")
+    egresos_por_categoria: Dict[str, Decimal] = Field(default_factory=dict)
+
+
+class ExpenseCreate(BaseModel):
+    """DTO for registering an operational Camp Expense (Egreso)."""
+
+    amount: Decimal = Field(
+        ...,
+        gt=Decimal("0.00"),
+        decimal_places=2,
+        description="Monto del egreso en ARS (debe ser mayor a 0).",
+    )
+    concept: str = Field(
+        ...,
+        min_length=2,
+        max_length=255,
+        description="Concepto o descripción del gasto operativo.",
+    )
+    category: ExpenseCategory = ExpenseCategory.OTROS
+    payment_method: MetodoPago = MetodoPago.EFECTIVO
+    date: dt.date = Field(default_factory=dt.date.today)
+    receipt_url: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="URL o referencia opcional del comprobante/factura.",
+    )
+
+    @field_validator("concept")
+    @classmethod
+    def validate_concept_non_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("El concepto debe tener al menos 2 caracteres.")
+        return cleaned
+
+
+class ExpenseResponse(BaseModel):
+    """Serialized representation of an operational Camp Expense."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_id: int
+    amount: Decimal
+    concept: str
+    category: ExpenseCategory
+    payment_method: MetodoPago
+    date: dt.date
+    receipt_url: Optional[str] = None
+    created_by_id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+
+class ExpenseListResponse(BaseModel):
+    """Filtered list of expenses for an Event with totals and category breakdown."""
+
+    evento_id: int
+    total_count: int
+    total_egresos: Decimal
+    desglose_por_categoria: Dict[str, Decimal] = Field(default_factory=dict)
+    items: List[ExpenseResponse] = Field(default_factory=list)

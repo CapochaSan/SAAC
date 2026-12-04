@@ -26,6 +26,7 @@ from app.models.event_access import (  # noqa: F401
     EventInvitationModel,
     UserEventRoleModel,
 )
+from app.models.financial import ExpenseTransactionModel  # noqa: F401
 from app.models.logistics import TransportLogisticsModel  # noqa: F401
 from app.models.medical import MedicalRecordModel  # noqa: F401
 from app.models.subgroups import GroupAssignmentModel  # noqa: F401
@@ -142,6 +143,9 @@ class EventModel(Base):
     fecha_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     fecha_fin: Mapped[date] = mapped_column(Date, nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="ACTIVE", index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
