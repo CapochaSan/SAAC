@@ -55,12 +55,17 @@ class Settings(BaseSettings):
         description="Google OAuth 2.0 Web Client ID used to validate Google ID Tokens.",
     )
 
-    # SMTP Email Delivery (Verification Codes)
+    # Email Delivery (Verification Codes): Brevo HTTPS API (recommended for Render Free) or SMTP
+    BREVO_API_KEY: str = Field(
+        default="",
+        description="Brevo transactional email API key (HTTPS, port 443 — works on Render Free).",
+    )
     SMTP_HOST: str = Field(default="", description="SMTP server hostname (e.g. smtp.gmail.com).")
     SMTP_PORT: int = Field(default=587, description="SMTP server port.")
     SMTP_USER: str = Field(default="", description="SMTP username / email.")
     SMTP_PASSWORD: str = Field(default="", description="SMTP password / App Password.")
-    SMTP_FROM_EMAIL: str = Field(default="", description="Sender email address.")
+    SMTP_FROM_EMAIL: str = Field(default="", description="Verified sender email address.")
+    SMTP_FROM_NAME: str = Field(default="SAAC Campamentos", description="Sender display name.")
     SMTP_USE_TLS: bool = Field(default=True, description="Enable STARTTLS.")
 
     # CORS
