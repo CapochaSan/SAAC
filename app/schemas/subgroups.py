@@ -38,6 +38,11 @@ class SubgroupAssignmentItem(BaseModel):
     inscripcion_id: int = Field(..., gt=0)
     tipo_grupo: TipoGrupo
     nombre_grupo: str = Field(..., min_length=2, max_length=150)
+    color: Optional[str] = Field(
+        default=None,
+        max_length=30,
+        description="Color HEX (ej. '#EF4444') o preset para el equipo/sub-grupo.",
+    )
     es_capitan: bool = False
     cupo_maximo: Optional[int] = Field(
         default=None,
@@ -93,6 +98,7 @@ class SubgroupAssignRequest(BaseModel):
     inscripcion_id: Optional[int] = Field(default=None, gt=0)
     tipo_grupo: Optional[TipoGrupo] = None
     nombre_grupo: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    color: Optional[str] = Field(default=None, max_length=30)
     es_capitan: bool = False
     cupo_maximo: Optional[int] = Field(default=None, gt=0, le=200)
     sexo_permitido: Optional[Sexo] = None
@@ -124,6 +130,7 @@ class SubgroupAssignRequest(BaseModel):
             inscripcion_id=self.inscripcion_id,
             tipo_grupo=self.tipo_grupo,
             nombre_grupo=self.nombre_grupo,
+            color=self.color,
             es_capitan=self.es_capitan,
             cupo_maximo=self.cupo_maximo,
             sexo_permitido=self.sexo_permitido,
@@ -144,6 +151,7 @@ class GroupAssignmentResponse(BaseModel):
     inscripcion_id: int
     tipo_grupo: TipoGrupo
     nombre_grupo: str
+    color: Optional[str] = None
     es_capitan: bool
     cupo_maximo: Optional[int] = None
     sexo_permitido: Optional[Sexo] = None
@@ -185,6 +193,7 @@ class SubgroupSummaryResponse(BaseModel):
 
     tipo_grupo: TipoGrupo
     nombre_grupo: str
+    color: Optional[str] = None
     total_integrantes: int
     cantidad_masculino: int
     cantidad_femenino: int
@@ -208,9 +217,14 @@ class EventSubgroupsResponse(BaseModel):
 
 
 class TeamRenameRequest(BaseModel):
-    """DTO for renaming a competition team (e.g. 'Equipo 1' -> 'Los Leones')."""
+    """DTO for renaming and/or changing the color of a competition team."""
 
     nuevo_nombre: str = Field(..., min_length=2, max_length=150)
+    color: Optional[str] = Field(
+        default=None,
+        max_length=30,
+        description="Color HEX (ej. '#EF4444') para identificar visualmente al equipo.",
+    )
 
     @field_validator("nuevo_nombre")
     @classmethod
@@ -224,9 +238,10 @@ class TeamRenameRequest(BaseModel):
 
 
 class TeamRenameResponse(BaseModel):
-    """Result of renaming a competition team."""
+    """Result of renaming/recoloring a competition team."""
 
     evento_id: int
     nombre_anterior: str
     nombre_nuevo: str
+    color: Optional[str] = None
     integrantes_actualizados: int

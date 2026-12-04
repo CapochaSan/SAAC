@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -138,6 +138,7 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
                 inscripcion_id=assignment.inscripcion_id,
                 tipo_grupo=assignment.tipo_grupo.value,
                 nombre_grupo=assignment.nombre_grupo,
+                color=assignment.color,
                 es_capitan=assignment.es_capitan,
                 cupo_maximo=assignment.cupo_maximo,
                 sexo_permitido=sexo_val,
@@ -147,6 +148,8 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
             self._session.add(model)
         else:
             model.nombre_grupo = assignment.nombre_grupo
+            if assignment.color is not None:
+                model.color = assignment.color
             model.es_capitan = assignment.es_capitan
             if assignment.cupo_maximo is not None:
                 model.cupo_maximo = assignment.cupo_maximo
@@ -162,8 +165,13 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
         return group_assignment_model_to_entity(model)
 
     async def rename_team(
-        self, evento_id: int, team_identifier: str, nuevo_nombre: str
-    ) -> Tuple[str, int]:
+        self,
+        evento_id: int,
+        team_identifier: str,
+        nuevo_nombre: str,
+        *,
+        color: Optional[str] = None,
+    ) -> Tuple[str, int, Optional[str]]:
         identifier = team_identifier.strip()
         cleaned_new_name = nuevo_nombre.strip()
         old_name: str = identifier
@@ -192,6 +200,9 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
             )
 
         canonical_old_name = members[0].nombre_grupo
+        resolved_color = (
+            color.strip() if color and color.strip() else members[0].color
+        )
 
         # Prevent merging into an already existing team with a different name
         if canonical_old_name.lower() != cleaned_new_name.lower():
@@ -214,6 +225,8 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
 
         for member in members:
             member.nombre_grupo = cleaned_new_name
+            if color is not None:
+                member.color = resolved_color
 
         await self._session.flush()
-        return canonical_old_name, len(members)
+        return canonical_old_name, len(members), resolved_color

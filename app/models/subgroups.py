@@ -70,6 +70,7 @@ class GroupAssignmentModel(Base):
     )
     tipo_grupo: Mapped[str] = mapped_column(String(40), nullable=False)
     nombre_grupo: Mapped[str] = mapped_column(String(150), nullable=False)
+    color: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     es_capitan: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )

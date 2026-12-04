@@ -17,8 +17,9 @@ import { EventSettingsPage } from "@/pages/EventSettingsPage";
 import { FinancePage } from "@/pages/FinancePage";
 import { HealthKitchenPage } from "@/pages/HealthKitchenPage";
 import { LoginPage } from "@/pages/LoginPage";
-import { LogisticsReportsPage } from "@/pages/LogisticsReportsPage";
+import { ReportsAnalyticsPage } from "@/pages/ReportsAnalyticsPage";
 import { SubgroupsPage } from "@/pages/SubgroupsPage";
+import { TransportPage } from "@/pages/TransportPage";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 
@@ -36,7 +37,7 @@ export function App() {
     onboardingDismissed,
   } = useAppStore();
 
-  // Support direct navigation to /admin/users and /events/{id}/settings
+  // Support direct navigation to /admin/users, /events/{id}/settings, /transport & /reports
   useEffect(() => {
     const path = window.location.pathname;
     if (path === "/admin/users") {
@@ -47,6 +48,18 @@ export function App() {
     if (settingsMatch) {
       setActiveEventId(Number(settingsMatch[1]));
       setActiveSection("event_settings");
+      return;
+    }
+    const transportMatch = path.match(/^\/events\/(\d+)\/transport\/?$/);
+    if (transportMatch) {
+      setActiveEventId(Number(transportMatch[1]));
+      setActiveSection("transport");
+      return;
+    }
+    const reportsMatch = path.match(/^\/events\/(\d+)\/reports\/?$/);
+    if (reportsMatch) {
+      setActiveEventId(Number(reportsMatch[1]));
+      setActiveSection("reports");
     }
   }, [setActiveEventId, setActiveSection]);
 
@@ -56,6 +69,10 @@ export function App() {
       targetPath = "/admin/users";
     } else if (activeSection === "event_settings" && activeEventId) {
       targetPath = `/events/${activeEventId}/settings`;
+    } else if (activeSection === "transport" && activeEventId) {
+      targetPath = `/events/${activeEventId}/transport`;
+    } else if (activeSection === "reports" && activeEventId) {
+      targetPath = `/events/${activeEventId}/reports`;
     }
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, "", targetPath);
@@ -148,8 +165,10 @@ export function App() {
         return <SubgroupsPage />;
       case "health":
         return <HealthKitchenPage />;
-      case "logistics":
-        return <LogisticsReportsPage />;
+      case "transport":
+        return <TransportPage />;
+      case "reports":
+        return <ReportsAnalyticsPage />;
       case "admin_users":
         return <AdminUsersPage />;
       case "event_settings":

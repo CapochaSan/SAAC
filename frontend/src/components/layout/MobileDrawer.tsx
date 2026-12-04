@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  BarChart3,
   Bus,
   CloudDownload,
   LogOut,
@@ -259,19 +260,33 @@ export function MobileDrawer() {
                 </button>
               </div>
 
-              {/* Settings / Admin Quick Links */}
+              {/* Settings / Logistics / Reports / Admin Quick Links */}
               {canAccessLogistics(roles) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileDrawerOpen(false);
-                    setActiveSection("logistics");
-                  }}
-                  className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
-                >
-                  <Bus className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                  Colectivo y Reportes
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setActiveSection("transport");
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                  >
+                    <Bus className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                    Colectivo / Logística
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setActiveSection("reports");
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-700 transition hover:bg-stone-50 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-200"
+                  >
+                    <BarChart3 className="h-4 w-4 text-terracotta-500" />
+                    Reportes y Analytics
+                  </button>
+                </>
               )}
 
               {isGlobalAdmin && (

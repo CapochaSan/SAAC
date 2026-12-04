@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -6,11 +6,14 @@ import {
   ArchiveRestore,
   ArrowLeft,
   Calendar,
+  CheckCircle2,
   DollarSign,
+  FileSpreadsheet,
   MapPin,
   Save,
   Tent,
   Trash2,
+  Upload,
   Users,
 } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -19,9 +22,10 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
 import { formatARS, formatDateAR } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
-import type { EventDTO } from "@/types/saac";
+import type { EventDTO, ExcelImportReportDTO } from "@/types/saac";
 
 function isEventArchived(ev: EventDTO): boolean {
   return ev.status === "ARCHIVED" || !ev.activo;
@@ -55,6 +59,80 @@ export function EventSettingsPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [confirmName, setConfirmName] = useState("");
   const [deleting, setDeleting] = useState(false);
+
+  // Excel Dropzone Import state (Phase 9)
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [selectedExcelFile, setSelectedExcelFile] = useState<File | null>(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importProgress, setImportProgress] = useState(0);
+  const [importReport, setImportReport] =
+    useState<ExcelImportReportDTO | null>(null);
+
+  const handleSelectExcelFile = (file: File | null) => {
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (
+      !lower.endsWith(".xlsx") &&
+      !lower.endsWith(".xlsm") &&
+      !lower.endsWith(".csv")
+    ) {
+      showSnackbar({
+        message: "Formato no soportado. Subí un archivo .xlsx o .csv.",
+        tone: "error",
+      });
+      return;
+    }
+    setSelectedExcelFile(file);
+  };
+
+  const handleRunExcelImport = async () => {
+    if (!currentEvent || !selectedExcelFile) return;
+    setImportingExcel(true);
+    setImportProgress(12);
+    const timer = window.setInterval(() => {
+      setImportProgress((prev) => (prev < 88 ? prev + 9 : prev));
+    }, 450);
+
+    try {
+      const report = await saacApi.importEventExcel(
+        currentEvent.id,
+        selectedExcelFile
+      );
+      window.clearInterval(timer);
+      setImportProgress(100);
+      setImportReport(report);
+      setSelectedExcelFile(null);
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["enrollments"] }),
+        queryClient.invalidateQueries({ queryKey: ["financial-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["pending-balances"] }),
+        queryClient.invalidateQueries({ queryKey: ["medical-records"] }),
+        queryClient.invalidateQueries({ queryKey: ["kitchen-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["subgroups"] }),
+        queryClient.invalidateQueries({ queryKey: ["transport"] }),
+        queryClient.invalidateQueries({ queryKey: ["insurance"] }),
+      ]);
+
+      showSnackbar({
+        message: `Importación completada: ${report.inscripciones_creadas + report.inscripciones_actualizadas} inscripciones procesadas.`,
+        tone: "success",
+      });
+    } catch (err) {
+      window.clearInterval(timer);
+      setImportProgress(0);
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo procesar la planilla Excel.",
+        tone: "error",
+      });
+    } finally {
+      setImportingExcel(false);
+    }
+  };
 
   useEffect(() => {
     if (!currentEvent) return;
@@ -352,6 +430,114 @@ export function EventSettingsPage() {
             </form>
           </Card>
 
+          {/* Phase 9: Import Excel Dropzone Section */}
+          <Card className="p-5">
+            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                  <FileSpreadsheet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  📥 Importar Datos desde Excel (.xlsx / .csv)
+                </h3>
+                <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                  Deduplica por DNI e importa automáticamente Padrón/Seguro,
+                  Cuentas Corrientes (Entregó, Ventas, Ofrendas), Colectivo
+                  Ida/Vuelta, Equipos con Capitanes y Fichas Médicas.
+                </p>
+              </div>
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                const dropped = e.dataTransfer.files?.[0] ?? null;
+                handleSelectExcelFile(dropped);
+              }}
+              onClick={() => !importingExcel && fileInputRef.current?.click()}
+              className={cn(
+                "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-7 text-center transition",
+                dragActive
+                  ? "border-pine-600 bg-pine-50/70 dark:border-pine-400 dark:bg-pine-950/40"
+                  : "border-stone-300 bg-surface-subtle/60 hover:border-pine-500/70 dark:border-stone-700 dark:bg-surface-darkSubtle/60"
+              )}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xlsm,.csv"
+                className="hidden"
+                onChange={(e) =>
+                  handleSelectExcelFile(e.target.files?.[0] ?? null)
+                }
+              />
+              <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-pine-100 text-pine-700 dark:bg-pine-900/60 dark:text-pine-300">
+                <Upload className="h-6 w-6" />
+              </div>
+              {selectedExcelFile ? (
+                <>
+                  <p className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                    {selectedExcelFile.name}
+                  </p>
+                  <p className="mt-0.5 text-xs text-stone-500">
+                    {(selectedExcelFile.size / 1024).toFixed(1)} KB · Listo para
+                    importar en "{currentEvent.nombre}"
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-stone-800 dark:text-stone-200">
+                    Arrastrá y soltá tu planilla Excel aquí
+                  </p>
+                  <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                    o hacé clic para elegir un archivo .xlsx / .csv desde tu
+                    dispositivo
+                  </p>
+                </>
+              )}
+            </div>
+
+            {importingExcel && (
+              <div className="mt-4 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-pine-700 dark:text-pine-300">
+                  <span>Procesando hojas, deduplicando DNIs y sincronizando cuentas...</span>
+                  <span>{importProgress}%</span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
+                  <div
+                    style={{ width: `${importProgress}%` }}
+                    className="h-full rounded-full bg-pine-600 transition-all duration-300"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              {selectedExcelFile && !importingExcel && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedExcelFile(null)}
+                  className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-600 dark:border-stone-700 dark:text-stone-300"
+                >
+                  Quitar archivo
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!selectedExcelFile || importingExcel}
+                onClick={handleRunExcelImport}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine-600 px-5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                {importingExcel ? "Importando planilla..." : "Iniciar Importación"}
+              </button>
+            </div>
+          </Card>
+
           {/* Archive / Restore Card */}
           <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -479,6 +665,111 @@ export function EventSettingsPage() {
           </div>
         )}
       </Card>
+
+      {/* Excel Import Summary Modal */}
+      <BottomSheet
+        open={importReport !== null}
+        onClose={() => setImportReport(null)}
+        title="Resumen de Importación Excel"
+        subtitle={
+          importReport
+            ? `Campamento destino: ${importReport.evento_nombre}`
+            : undefined
+        }
+      >
+        {importReport && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+              <span>
+                Importación completada exitosamente sin duplicados de DNI.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Acampantes / Personas
+                </p>
+                <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
+                  {importReport.personas_creadas +
+                    importReport.personas_actualizadas}
+                </p>
+                <p className="text-[10px] text-stone-400">
+                  {importReport.personas_creadas} nuevas ·{" "}
+                  {importReport.personas_actualizadas} act.
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Pagos / Finanzas
+                </p>
+                <p className="mt-1 text-lg font-extrabold text-pine-700 dark:text-pine-300">
+                  {importReport.registros_financieros_cargados}
+                </p>
+                <p className="text-[10px] text-stone-400">
+                  Entregas, ventas y ofrendas
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Fichas Médicas
+                </p>
+                <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
+                  {importReport.fichas_medicas_actualizadas}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Equipos Asignados
+                </p>
+                <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
+                  {importReport.asignaciones_grupos_cargadas}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Colectivo Ida/Vuelta
+                </p>
+                <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
+                  {importReport.registros_transporte_cargados}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Advertencias
+                </p>
+                <p className="mt-1 text-lg font-extrabold text-amber-700 dark:text-amber-400">
+                  {importReport.errores.length}
+                </p>
+              </div>
+            </div>
+
+            {importReport.errores.length > 0 && (
+              <div className="max-h-40 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+                <p className="mb-1.5 font-bold">
+                  Observaciones detectadas en la planilla:
+                </p>
+                <ul className="list-disc space-y-1 pl-4">
+                  {importReport.errores.map((msg, i) => (
+                    <li key={i}>{msg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setImportReport(null)}
+                className="h-10 rounded-xl bg-pine-600 px-5 text-xs font-bold text-white hover:bg-pine-700"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
 
       {/* Mandatory Exact-Name Delete Confirmation Modal */}
       <BottomSheet

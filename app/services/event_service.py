@@ -130,6 +130,12 @@ class EventService:
         event.mi_rol = membership["rol"]
         return event
 
+    async def assert_can_manage_event(
+        self, event_id: int, actor: UserEntity
+    ) -> EventEntity:
+        """Verify actor is global Admin, event creator, or event-level Admin."""
+        return await self._assert_can_manage_collaborators(event_id, actor)
+
     async def _assert_can_manage_collaborators(
         self, event_id: int, actor: UserEntity
     ) -> EventEntity:

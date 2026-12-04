@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import {
+  BarChart3,
   Bus,
   HeartPulse,
   LayoutGrid,
@@ -64,10 +65,16 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
 
   if (canAccessLogistics(roles)) {
     items.push({
-      id: "logistics",
-      label: "Colectivo y Reportes",
-      shortLabel: "Logística",
+      id: "transport",
+      label: "Colectivo / Logística",
+      shortLabel: "Colectivo",
       icon: Bus,
+    });
+    items.push({
+      id: "reports",
+      label: "Reportes y Analytics",
+      shortLabel: "Reportes",
+      icon: BarChart3,
     });
   }
 

@@ -7,6 +7,7 @@ from fastapi.responses import StreamingResponse
 from app.api.dependencies import (
     get_current_user,
     get_event_service,
+    get_financial_service,
     get_medical_service,
     get_subgroup_service,
     require_operational_reports,
@@ -14,6 +15,7 @@ from app.api.dependencies import (
 )
 from app.core.exceptions import DomainValidationError
 from app.core.permissions import (
+    FINANCIAL_ADMIN_ROLES,
     KITCHEN_REPORT_ROLES,
     OPERATIONAL_REPORTS_ROLES,
     assert_user_has_any_role,
@@ -29,8 +31,10 @@ from app.schemas.logistics import (
 )
 from app.schemas.subgroups import normalize_tipo_grupo
 from app.services.event_service import EventService
+from app.services.financial_service import FinancialService
 from app.services.medical_service import MedicalService
 from app.services.report_exporter import (
+    export_financial_summary_report,
     export_insurance_roster,
     export_kitchen_summary,
     export_subgroups_report,
@@ -111,7 +115,7 @@ async def export_event_report(
     ),
     report_type: ReportType = Query(
         default=ReportType.INSURANCE,
-        description="Tipo de reporte: 'insurance', 'transport', 'subgroups' o 'kitchen'.",
+        description="Tipo de reporte: 'insurance', 'transport', 'subgroups', 'kitchen' o 'financial'.",
     ),
     tipo_grupo: Optional[str] = Query(
         default=None,
@@ -120,6 +124,7 @@ async def export_event_report(
     subgroup_service: SubgroupService = Depends(get_subgroup_service),
     event_service: EventService = Depends(get_event_service),
     medical_service: MedicalService = Depends(get_medical_service),
+    financial_service: FinancialService = Depends(get_financial_service),
     current_user: UserEntity = Depends(get_current_user),
 ) -> StreamingResponse:
     # Enforce role-segregated export permissions
@@ -128,6 +133,12 @@ async def export_event_report(
             current_user,
             KITCHEN_REPORT_ROLES,
             resource_name="exportación de reporte de Cocina",
+        )
+    elif report_type == ReportType.FINANCIAL:
+        assert_user_has_any_role(
+            current_user,
+            FINANCIAL_ADMIN_ROLES,
+            resource_name="exportación de reporte Financiero",
         )
     else:
         assert_user_has_any_role(
@@ -161,6 +172,12 @@ async def export_event_report(
         kitchen_summary = await medical_service.get_kitchen_summary(event_id)
         filename, media_type, content = export_kitchen_summary(
             kitchen_summary, export_fmt
+        )
+    elif report_type == ReportType.FINANCIAL:
+        fin_summary = await financial_service.get_event_financial_summary(event_id)
+        pending_items, _ = await financial_service.get_pending_balances(event_id)
+        filename, media_type, content = export_financial_summary_report(
+            fin_summary, pending_items, export_fmt
         )
     else:
         # report_type == ReportType.SUBGROUPS

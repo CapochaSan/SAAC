@@ -420,6 +420,13 @@ class FinancialRepositoryInterface(ABC):
     async def delete_expense(self, evento_id: int, expense_id: int) -> bool:
         raise NotImplementedError
 
+    @abstractmethod
+    async def list_event_pending_balances(
+        self, evento_id: int
+    ) -> List[Dict[str, Any]]:
+        """Return per-enrollment accredited totals for pending balance analytics."""
+        raise NotImplementedError
+
 
 class MedicalRecordRepositoryInterface(ABC):
     """Port for participant Medical Records (Ficha Médica) persistence."""
@@ -478,9 +485,14 @@ class SubgroupRepositoryInterface(ABC):
 
     @abstractmethod
     async def rename_team(
-        self, evento_id: int, team_identifier: str, nuevo_nombre: str
-    ) -> Tuple[str, int]:
-        """Rename a competition team and return ``(old_name, updated_rows_count)``."""
+        self,
+        evento_id: int,
+        team_identifier: str,
+        nuevo_nombre: str,
+        *,
+        color: Optional[str] = None,
+    ) -> Tuple[str, int, Optional[str]]:
+        """Rename/recolor a competition team and return ``(old_name, updated_rows, color)``."""
         raise NotImplementedError
 
 

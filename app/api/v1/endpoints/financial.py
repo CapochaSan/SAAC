@@ -21,6 +21,8 @@ from app.schemas.financial import (
     OfferingFundResponse,
     PaymentCreate,
     PaymentResponse,
+    PendingBalanceItemResponse,
+    PendingBalancesResponse,
     SalesCreditCreate,
     SalesCreditResponse,
     TariffOverrideRequest,
@@ -210,3 +212,22 @@ async def delete_event_expense(
 ) -> Response:
     await financial_service.delete_expense(event_id, expense_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/events/{event_id}/pending-balances",
+    response_model=PendingBalancesResponse,
+    summary="Listado accionable de participantes con saldo pendiente (PARCIALMENTE_PAGO y SIN_SALDO_A_FAVOR)",
+)
+async def list_event_pending_balances(
+    event_id: int,
+    financial_service: FinancialService = Depends(get_financial_service),
+    _: UserEntity = Depends(require_financial_admin),
+) -> PendingBalancesResponse:
+    items, total_deuda = await financial_service.get_pending_balances(event_id)
+    return PendingBalancesResponse(
+        evento_id=event_id,
+        total_pendientes=len(items),
+        total_deuda_acumulada=total_deuda,
+        items=[PendingBalanceItemResponse.model_validate(item) for item in items],
+    )

@@ -99,14 +99,16 @@ async def rename_competition_team(
     subgroup_service: SubgroupService = Depends(get_subgroup_service),
     _: UserEntity = Depends(require_subgroup_logistics),
 ) -> TeamRenameResponse:
-    old_name, new_name, updated_count = await subgroup_service.rename_team(
+    old_name, new_name, updated_count, color = await subgroup_service.rename_team(
         event_id=event_id,
         team_id=team_id,
         nuevo_nombre=payload.nuevo_nombre,
+        color=payload.color,
     )
     return TeamRenameResponse(
         evento_id=event_id,
         nombre_anterior=old_name,
         nombre_nuevo=new_name,
+        color=color,
         integrantes_actualizados=updated_count,
     )

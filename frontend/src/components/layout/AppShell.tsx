@@ -127,7 +127,7 @@ export function AppShell({ children }: AppShellProps) {
         onClick: () => triggerNewSubgroupModal(),
       });
     }
-  } else if (activeSection === "health" || activeSection === "logistics") {
+  } else if (activeSection === "health" || activeSection === "transport") {
     fabActions.push({
       id: "fab-enroll-participant",
       label: "👤 Inscribir Participante",
@@ -141,7 +141,7 @@ export function AppShell({ children }: AppShellProps) {
         label: "📋 Pase de Lista Colectivo",
         icon: <Bus className="h-4 w-4" />,
         tone: "neutral",
-        onClick: () => setActiveSection("logistics"),
+        onClick: () => setActiveSection("transport"),
       });
     }
   } else {

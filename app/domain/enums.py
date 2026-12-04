@@ -112,6 +112,7 @@ class ReportType(str, Enum):
     TRANSPORT = "transport"
     SUBGROUPS = "subgroups"
     KITCHEN = "kitchen"
+    FINANCIAL = "financial"
 
 
 class EventStatus(str, Enum):

@@ -4,10 +4,11 @@ from __future__ import annotations
 import hashlib
 import io
 import sys
-from typing import Any, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.core.exceptions import BusinessRuleViolationError
 from app.domain.entities import (
+    EventFinancialSummaryEntity,
     InsuranceRosterEntity,
     KitchenSummaryEntity,
     SubgroupSummaryEntity,
@@ -304,6 +305,160 @@ def export_transport_roster(
     )
 
 
+def _safe_hex_color(value: Optional[str], default: str = "#1F5E4B") -> str:
+    if not value:
+        return default
+    cleaned = value.strip()
+    if len(cleaned) == 7 and cleaned.startswith("#"):
+        try:
+            int(cleaned[1:], 16)
+            return cleaned
+        except ValueError:
+            return default
+    return default
+
+
+def _render_teams_colored_pdf(
+    *,
+    evento_nombre: str,
+    groups: Sequence[SubgroupSummaryEntity],
+) -> bytes:
+    """Render a printable, color-coded Competition Teams PDF respecting each team's color & captains."""
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.units import cm
+        from reportlab.pdfbase import pdfdoc
+        from reportlab.platypus import (
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+            Table,
+            TableStyle,
+        )
+    except ImportError as exc:
+        raise BusinessRuleViolationError(
+            "La librería 'reportlab' no está instalada. Ejecute: pip install reportlab"
+        ) from exc
+
+    if sys.version_info < (3, 9):
+        _orig_md5 = hashlib.md5
+
+        def _py38_md5(*args: Any, **kwargs: Any) -> Any:
+            kwargs.pop("usedforsecurity", None)
+            return _orig_md5(*args, **kwargs)
+
+        pdfdoc.md5 = _py38_md5
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=1.5 * cm,
+        rightMargin=1.5 * cm,
+        topMargin=1.5 * cm,
+        bottomMargin=1.5 * cm,
+        title=f"Equipos de Competición - {evento_nombre}",
+    )
+    styles = getSampleStyleSheet()
+    default_palette = ["#EF4444", "#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#EC4899"]
+
+    total_members = sum(g.total_integrantes for g in groups)
+    elements: List[Any] = [
+        Paragraph(f"<b>Equipos de Competición — {evento_nombre}</b>", styles["Title"]),
+        Paragraph(
+            f"Total equipos: {len(groups)} | Total integrantes asignados: {total_members}",
+            styles["Normal"],
+        ),
+        Spacer(1, 0.5 * cm),
+    ]
+
+    if not groups:
+        elements.append(Paragraph("No hay equipos conformados todavía.", styles["Normal"]))
+    else:
+        for idx, group in enumerate(groups):
+            team_hex = _safe_hex_color(
+                group.color, default=default_palette[idx % len(default_palette)]
+            )
+            captains_str = (
+                ", ".join(group.capitanes) if group.capitanes else "Sin designar"
+            )
+
+            # Team Banner Header
+            banner = Table(
+                [
+                    [
+                        f"{group.nombre_grupo.upper()}  ({group.total_integrantes} integrantes · M: {group.cantidad_masculino} / F: {group.cantidad_femenino})",
+                        f"Capitanes (C): {captains_str}",
+                    ]
+                ],
+                colWidths=[10.5 * cm, 7.5 * cm],
+            )
+            banner.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(team_hex)),
+                        ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
+                        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
+                        ("FONTSIZE", (0, 0), (-1, -1), 9.5),
+                        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ]
+                )
+            )
+            elements.append(banner)
+
+            rows_data: List[List[str]] = [["N°", "Apellido y Nombre", "Sexo", "Edad", "Rol", "Capitán"]]
+            for m_idx, member in enumerate(group.integrantes, start=1):
+                rows_data.append(
+                    [
+                        str(m_idx),
+                        member.nombre_completo,
+                        member.sexo.value,
+                        str(member.edad),
+                        member.rol_evento.value,
+                        "(C) CAPITÁN" if member.es_capitan else "",
+                    ]
+                )
+
+            roster_table = Table(
+                rows_data,
+                repeatRows=1,
+                colWidths=[1.1 * cm, 7.8 * cm, 1.5 * cm, 1.5 * cm, 3.2 * cm, 2.9 * cm],
+            )
+            t_style = [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, 0), 8.5),
+                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 1), (-1, -1), 8.5),
+                ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                ("ALIGN", (2, 0), (3, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor(team_hex)),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ]
+            for r_i, member in enumerate(group.integrantes, start=1):
+                if member.es_capitan:
+                    t_style.append(("FONTNAME", (0, r_i), (-1, r_i), "Helvetica-Bold"))
+                    t_style.append(
+                        ("BACKGROUND", (0, r_i), (-1, r_i), colors.HexColor("#FEF3C7"))
+                    )
+            roster_table.setStyle(TableStyle(t_style))
+            elements.append(roster_table)
+            elements.append(Spacer(1, 0.55 * cm))
+
+    doc.build(elements)
+    return buffer.getvalue()
+
+
 def export_subgroups_report(
     evento_id: int,
     evento_nombre: str,
@@ -312,6 +467,16 @@ def export_subgroups_report(
     export_format: ExportFormat,
 ) -> Tuple[str, str, bytes]:
     """Export formed subgroups (Teams, Rooms, Devotionals, Service) to PDF or Excel."""
+    if export_format == ExportFormat.PDF and tipo_grupo == TipoGrupo.EQUIPO_COMPETICION:
+        content = _render_teams_colored_pdf(
+            evento_nombre=evento_nombre, groups=groups
+        )
+        return (
+            f"equipos_competicion_evento_{evento_id}.pdf",
+            PDF_MEDIA_TYPE,
+            content,
+        )
+
     headers = [
         "Grupo",
         "Apellido y Nombre",
@@ -425,4 +590,225 @@ def export_kitchen_summary(
         f"reporte_cocina_evento_{summary.evento_id}.xlsx",
         XLSX_MEDIA_TYPE,
         content,
+    )
+
+
+def _fmt_ars(val: Any) -> str:
+    try:
+        num = float(val or 0)
+    except (TypeError, ValueError):
+        num = 0.0
+    formatted = f"{num:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"$ {formatted}"
+
+
+def export_financial_summary_report(
+    summary: EventFinancialSummaryEntity,
+    pending_items: Sequence[Dict[str, Any]],
+    export_format: ExportFormat,
+) -> Tuple[str, str, bytes]:
+    """Export an Executive Financial Summary (Ingresos, Egresos, Caja Neta & Deudores) to PDF or Excel."""
+    if export_format == ExportFormat.XLSX:
+        headers = [
+            "Participante",
+            "DNI",
+            "Rol",
+            "Estado Pago",
+            "Tarifa Asignada",
+            "Total Acreditado",
+            "Saldo Faltante",
+        ]
+        rows = [
+            [
+                item["nombre_completo"],
+                item["dni"],
+                getattr(item["rol_evento"], "value", str(item["rol_evento"])),
+                getattr(item["estado_pago"], "value", str(item["estado_pago"])),
+                float(item["tarifa_asignada"]),
+                float(item["total_acreditado"]),
+                float(item["saldo_faltante"]),
+            ]
+            for item in pending_items
+        ]
+        content = render_table_excel(
+            sheet_name="Resumen Financiero",
+            title=f"Reporte Financiero Resumido - {summary.evento_nombre}",
+            subtitle=(
+                f"Ingresos: {_fmt_ars(summary.total_ingresos)} | "
+                f"Egresos: {_fmt_ars(summary.total_egresos)} | "
+                f"Balance Neto Caja: {_fmt_ars(summary.balance_neto_caja)}"
+            ),
+            headers=headers,
+            rows=rows,
+        )
+        return (
+            f"reporte_financiero_evento_{summary.evento_id}.xlsx",
+            XLSX_MEDIA_TYPE,
+            content,
+        )
+
+    # Rich Multi-Section Executive Financial PDF
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.units import cm
+        from reportlab.pdfbase import pdfdoc
+        from reportlab.platypus import (
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+            Table,
+            TableStyle,
+        )
+    except ImportError as exc:
+        raise BusinessRuleViolationError(
+            "La librería 'reportlab' no está instalada. Ejecute: pip install reportlab"
+        ) from exc
+
+    if sys.version_info < (3, 9):
+        _orig_md5 = hashlib.md5
+
+        def _py38_md5(*args: Any, **kwargs: Any) -> Any:
+            kwargs.pop("usedforsecurity", None)
+            return _orig_md5(*args, **kwargs)
+
+        pdfdoc.md5 = _py38_md5
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=1.5 * cm,
+        rightMargin=1.5 * cm,
+        topMargin=1.5 * cm,
+        bottomMargin=1.5 * cm,
+        title=f"Reporte Financiero - {summary.evento_nombre}",
+    )
+    styles = getSampleStyleSheet()
+    elements: List[Any] = [
+        Paragraph(
+            f"<b>Reporte Financiero Resumido — {summary.evento_nombre}</b>",
+            styles["Title"],
+        ),
+        Paragraph(
+            f"Inscriptos: {summary.total_inscriptos} | Arancel Base: {_fmt_ars(summary.costo_base)} | "
+            f"Ejecución Presupuesto: {summary.porcentaje_ejecucion_presupuesto}%",
+            styles["Normal"],
+        ),
+        Spacer(1, 0.45 * cm),
+    ]
+
+    # Section 1: Consolidated Balance Table
+    elements.append(Paragraph("<b>1. Resumen General de Caja y Presupuesto</b>", styles["Heading3"]))
+    kpi_rows = [
+        ["Indicador", "Monto (ARS)"],
+        ["Meta Presupuestaria Teórica", _fmt_ars(summary.presupuesto_total_evento)],
+        ["Pagos Directos (Efectivo + Transferencias)", _fmt_ars(summary.total_pagos_directos)],
+        ["  · Efectivo", _fmt_ars(summary.total_efectivo)],
+        ["  · Transferencias", _fmt_ars(summary.total_transferencias)],
+        ["Créditos por Ventas de Autogestión", _fmt_ars(summary.total_ventas_autogestion)],
+        ["Pozo de Ofrendas (Total / Asignado)", f"{_fmt_ars(summary.total_ofrendas_pozo)} / {_fmt_ars(summary.total_ofrendas_asignadas)}"],
+        ["TOTAL INGRESOS (Directos + Ventas + Ofrendas)", _fmt_ars(summary.total_ingresos)],
+        ["TOTAL EGRESOS (Gastos Operativos)", _fmt_ars(summary.total_egresos)],
+        ["BALANCE NETO EN CAJA (Ingresos Directos - Egresos)", _fmt_ars(summary.balance_neto_caja)],
+        ["Saldo Pendiente de Cobro (Inscripciones)", _fmt_ars(summary.saldo_pendiente_global)],
+    ]
+    kpi_table = Table(kpi_rows, colWidths=[12.0 * cm, 6.0 * cm])
+    kpi_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F5E4B")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("ALIGN", (1, 1), (1, -1), "RIGHT"),
+                ("FONTNAME", (0, 7), (-1, 9), "Helvetica-Bold"),
+                ("BACKGROUND", (0, 9), (-1, 9), colors.HexColor("#ECFDF5")),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]
+        )
+    )
+    elements.append(kpi_table)
+    elements.append(Spacer(1, 0.5 * cm))
+
+    # Section 2: Expenses by Category
+    elements.append(Paragraph("<b>2. Desglose de Egresos por Categoría</b>", styles["Heading3"]))
+    exp_rows = [["Categoría", "Monto (ARS)"]]
+    for cat, val in (summary.egresos_por_categoria or {}).items():
+        exp_rows.append([cat, _fmt_ars(val)])
+    if len(exp_rows) == 1:
+        exp_rows.append(["Sin egresos registrados", _fmt_ars(0)])
+    exp_table = Table(exp_rows, colWidths=[12.0 * cm, 6.0 * cm])
+    exp_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#C85A32")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("ALIGN", (1, 1), (1, -1), "RIGHT"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    elements.append(exp_table)
+    elements.append(Spacer(1, 0.5 * cm))
+
+    # Section 3: Pending Balances Table
+    elements.append(
+        Paragraph(
+            f"<b>3. Participantes con Saldo Pendiente ({len(pending_items)})</b>",
+            styles["Heading3"],
+        )
+    )
+    p_rows: List[List[str]] = [["Nombre y Apellido", "DNI", "Tarifa", "Acreditado", "Falta"]]
+    for item in pending_items:
+        p_rows.append(
+            [
+                str(item["nombre_completo"]),
+                str(item["dni"]),
+                _fmt_ars(item["tarifa_asignada"]),
+                _fmt_ars(item["total_acreditado"]),
+                _fmt_ars(item["saldo_faltante"]),
+            ]
+        )
+    if len(p_rows) == 1:
+        p_rows.append(["¡Todos los participantes están al día!", "-", "-", "-", "-"])
+    p_table = Table(
+        p_rows,
+        repeatRows=1,
+        colWidths=[6.8 * cm, 2.5 * cm, 2.9 * cm, 2.9 * cm, 2.9 * cm],
+    )
+    p_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("ALIGN", (2, 1), (4, -1), "RIGHT"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                (
+                    "ROWBACKGROUNDS",
+                    (0, 1),
+                    (-1, -1),
+                    [colors.white, colors.HexColor("#F8FAFC")],
+                ),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    elements.append(p_table)
+
+    doc.build(elements)
+    return (
+        f"reporte_financiero_evento_{summary.evento_id}.pdf",
+        PDF_MEDIA_TYPE,
+        buffer.getvalue(),
     )

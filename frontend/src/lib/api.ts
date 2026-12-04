@@ -18,6 +18,7 @@ import type {
   KitchenSummaryDTO,
   MedicalRecordDTO,
   MetodoPago,
+  PendingBalancesDTO,
   RolEvento,
   RoleName,
   Sexo,
@@ -224,6 +225,15 @@ export const saacApi = {
       method: "DELETE",
     }),
 
+  importEventExcel: (eventId: number, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<ExcelImportReportDTO>(`/events/${eventId}/import-excel`, {
+      method: "POST",
+      body: formData,
+    });
+  },
+
   // --- Enrollments ---
   listEventEnrollments: (eventId: number, params?: Record<string, string>) => {
     const qs = params ? `?${new URLSearchParams(params).toString()}` : "";
@@ -343,6 +353,9 @@ export const saacApi = {
       method: "DELETE",
     }),
 
+  getPendingBalances: (eventId: number) =>
+    request<PendingBalancesDTO>(`/events/${eventId}/pending-balances`),
+
   // --- Medical & Kitchen (Phase 3) ---
   getMedicalRecords: (eventId: number) =>
     request<EventMedicalRecordsDTO>(`/events/${eventId}/medical-records`),
@@ -372,6 +385,7 @@ export const saacApi = {
       inscripcion_id: number;
       tipo_grupo: TipoGrupo;
       nombre_grupo: string;
+      color?: string | null;
       es_capitan?: boolean;
       cupo_maximo?: number | null;
       sexo_permitido?: Sexo | null;
@@ -383,12 +397,20 @@ export const saacApi = {
       body: JSON.stringify({ asignaciones }),
     }),
 
-  renameTeam: (eventId: number, teamId: string, nuevo_nombre: string) =>
+  renameTeam: (
+    eventId: number,
+    teamId: string,
+    nuevo_nombre: string,
+    color?: string | null
+  ) =>
     request<TeamRenameResponseDTO>(
       `/events/${eventId}/subgroups/teams/${encodeURIComponent(teamId)}`,
       {
         method: "PUT",
-        body: JSON.stringify({ nuevo_nombre }),
+        body: JSON.stringify({
+          nuevo_nombre,
+          ...(color !== undefined ? { color } : {}),
+        }),
       }
     ),
 
@@ -416,7 +438,12 @@ export const saacApi = {
   downloadReport: async (
     eventId: number,
     params: {
-      report_type: "insurance" | "transport" | "subgroups" | "kitchen";
+      report_type:
+        | "insurance"
+        | "transport"
+        | "subgroups"
+        | "kitchen"
+        | "financial";
       format: "pdf" | "xlsx";
       tipo_grupo?: TipoGrupo;
     }

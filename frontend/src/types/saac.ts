@@ -72,7 +72,8 @@ export type AppSection =
   | "finance"
   | "subgroups"
   | "health"
-  | "logistics"
+  | "transport"
+  | "reports"
   | "admin_users"
   | "event_settings";
 
@@ -146,7 +147,31 @@ export interface TeamRenameResponseDTO {
   evento_id: number;
   nombre_anterior: string;
   nombre_nuevo: string;
+  color?: string | null;
   integrantes_actualizados: number;
+}
+
+export interface PendingBalanceItemDTO {
+  inscripcion_id: number;
+  persona_id: number;
+  nombre_completo: string;
+  dni: string;
+  rol_evento: RolEvento;
+  estado_pago: EstadoPago;
+  tarifa_asignada: string | number;
+  total_pagos_directos: string | number;
+  total_credito_ventas: string | number;
+  total_subsidio_ofrendas: string | number;
+  total_acreditado: string | number;
+  saldo_faltante: string | number;
+  porcentaje_cubierto: string | number;
+}
+
+export interface PendingBalancesDTO {
+  evento_id: number;
+  total_pendientes: number;
+  total_deuda_acumulada: string | number;
+  items: PendingBalanceItemDTO[];
 }
 
 export interface PersonDTO {
@@ -339,6 +364,7 @@ export interface GroupMemberDTO {
 export interface SubgroupSummaryDTO {
   tipo_grupo: TipoGrupo;
   nombre_grupo: string;
+  color?: string | null;
   total_integrantes: number;
   cantidad_masculino: number;
   cantidad_femenino: number;

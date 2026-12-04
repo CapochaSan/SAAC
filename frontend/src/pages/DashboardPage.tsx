@@ -393,7 +393,7 @@ export function DashboardPage() {
             showLogistics && (
               <button
                 type="button"
-                onClick={() => setActiveSection("logistics")}
+                onClick={() => setActiveSection("transport")}
                 className="inline-flex items-center gap-1 text-xs font-bold text-pine-700 hover:underline dark:text-pine-300"
               >
                 Pase de lista <ArrowRight className="h-3.5 w-3.5" />

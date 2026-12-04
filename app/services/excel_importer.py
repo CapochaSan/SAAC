@@ -20,9 +20,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessRuleViolationError
+from app.core.exceptions import BusinessRuleViolationError, EntityNotFoundError
 from app.domain.entities import (
     EnrollmentEntity,
     EventEntity,
@@ -466,10 +467,19 @@ class ExcelImporterService:
         tables = _extract_tables_from_rows(all_rows)
         _log("Conectado a BD y planilla leída. Resolviendo evento...")
 
+        # Prevent Supabase default 8s statement_timeout during multi-sheet Excel ingestion
+        bind = self._session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            await self._session.execute(text("SET LOCAL statement_timeout = '120s'"))
+
         # 1. Resolve or create target event
         event: Optional[EventEntity] = None
         if evento_id is not None:
             event = await self._event_repo.get_by_id(evento_id)
+            if event is None:
+                raise EntityNotFoundError(
+                    f"No se encontró el evento destino con id={evento_id}."
+                )
         if event is None:
             event = await self._event_repo.get_by_name_and_year(
                 event_name_default, event_year_default
@@ -910,18 +920,20 @@ class ExcelImporterService:
         if len(tables["equipos"]) > 1:
             headers = tables["equipos"][0]
             # Locate each "Equipo X" block horizontally
-            team_blocks: List[Tuple[str, int, int]] = []
+            default_palette = ["#EF4444", "#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#EC4899"]
+            team_blocks: List[Tuple[str, int, int, str]] = []
             for idx, h in enumerate(headers):
                 h_str = str(h).strip()
                 if "equipo" in _norm_text(h_str):
                     # Format: [cap_col=idx, name_col=idx+1, sex_col=idx+2]
-                    team_blocks.append((h_str, idx, idx + 1))
+                    color_hex = default_palette[len(team_blocks) % len(default_palette)]
+                    team_blocks.append((h_str, idx, idx + 1, color_hex))
 
             for row in tables["equipos"][1:]:
                 joined = _norm_text(" ".join(str(c) for c in row))
                 if "total equipo" in joined:
                     continue
-                for team_name, cap_col, name_col in team_blocks:
+                for team_name, cap_col, name_col, color_hex in team_blocks:
                     member_name = _cell_str(row, name_col)
                     if not member_name:
                         continue
@@ -943,6 +955,7 @@ class ExcelImporterService:
                             inscripcion_id=enrollment.id,
                             tipo_grupo=TipoGrupo.EQUIPO_COMPETICION,
                             nombre_grupo=team_name,
+                            color=color_hex,
                             es_capitan=es_capitan,
                         )
                     )

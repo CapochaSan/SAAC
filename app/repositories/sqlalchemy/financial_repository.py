@@ -30,6 +30,7 @@ from app.repositories.sqlalchemy.models import (
     OfferingAssignmentModel,
     OfferingFundModel,
     PaymentModel,
+    PersonModel,
     SalesCreditModel,
 )
 
@@ -434,3 +435,77 @@ class SQLAlchemyFinancialRepository(FinancialRepositoryInterface):
         await self._session.delete(model)
         await self._session.flush()
         return True
+
+    async def list_event_pending_balances(
+        self, evento_id: int
+    ) -> List[Dict[str, Any]]:
+        pay_sub = (
+            select(
+                PaymentModel.inscripcion_id.label("insc_id"),
+                func.coalesce(func.sum(PaymentModel.monto), 0).label("pay_sum"),
+            )
+            .where(PaymentModel.evento_id == evento_id)
+            .group_by(PaymentModel.inscripcion_id)
+            .subquery()
+        )
+        sales_sub = (
+            select(
+                SalesCreditModel.inscripcion_id.label("insc_id"),
+                func.coalesce(func.sum(SalesCreditModel.monto), 0).label(
+                    "sales_sum"
+                ),
+            )
+            .where(SalesCreditModel.evento_id == evento_id)
+            .group_by(SalesCreditModel.inscripcion_id)
+            .subquery()
+        )
+        off_sub = (
+            select(
+                OfferingAssignmentModel.inscripcion_id.label("insc_id"),
+                func.coalesce(func.sum(OfferingAssignmentModel.monto), 0).label(
+                    "off_sum"
+                ),
+            )
+            .where(OfferingAssignmentModel.evento_id == evento_id)
+            .group_by(OfferingAssignmentModel.inscripcion_id)
+            .subquery()
+        )
+
+        stmt = (
+            select(
+                EnrollmentModel.id,
+                EnrollmentModel.persona_id,
+                PersonModel.nombre_completo,
+                PersonModel.dni,
+                EnrollmentModel.rol_evento,
+                EnrollmentModel.estado_pago,
+                EnrollmentModel.tarifa_asignada,
+                func.coalesce(pay_sub.c.pay_sum, 0),
+                func.coalesce(sales_sub.c.sales_sum, 0),
+                func.coalesce(off_sub.c.off_sum, 0),
+            )
+            .join(PersonModel, EnrollmentModel.persona_id == PersonModel.id)
+            .outerjoin(pay_sub, pay_sub.c.insc_id == EnrollmentModel.id)
+            .outerjoin(sales_sub, sales_sub.c.insc_id == EnrollmentModel.id)
+            .outerjoin(off_sub, off_sub.c.insc_id == EnrollmentModel.id)
+            .where(EnrollmentModel.evento_id == evento_id)
+            .order_by(PersonModel.nombre_completo.asc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        results: List[Dict[str, Any]] = []
+        for row in rows:
+            results.append(
+                {
+                    "inscripcion_id": row[0],
+                    "persona_id": row[1],
+                    "nombre_completo": row[2],
+                    "dni": row[3],
+                    "rol_evento": row[4],
+                    "estado_pago": row[5],
+                    "tarifa_asignada": _to_decimal(row[6]),
+                    "total_pagos_directos": _to_decimal(row[7]),
+                    "total_credito_ventas": _to_decimal(row[8]),
+                    "total_subsidio_ofrendas": _to_decimal(row[9]),
+                }
+            )
+        return results

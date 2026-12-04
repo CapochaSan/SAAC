@@ -87,6 +87,17 @@ export function useExpensesQuery(
   });
 }
 
+export function usePendingBalancesQuery(
+  eventId: number | null,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: ["pending-balances", eventId],
+    enabled: Boolean(eventId) && enabled,
+    queryFn: () => saacApi.getPendingBalances(eventId!),
+  });
+}
+
 export function useAccountStatementQuery(
   inscriptionId: number | null,
   enabled = true

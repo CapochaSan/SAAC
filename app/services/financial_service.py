@@ -549,3 +549,57 @@ class FinancialService:
             raise EntityNotFoundError(
                 f"No se encontró el egreso id={expense_id} en el evento id={event_id}."
             )
+
+    async def get_pending_balances(
+        self, event_id: int
+    ) -> Tuple[List[Dict[str, object]], Decimal]:
+        """Return participants with unpaid camp balances sorted by highest remaining debt."""
+        event = await self._event_repo.get_by_id(event_id)
+        if event is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+
+        rows = await self._financial_repo.list_event_pending_balances(event_id)
+        pending_items: List[Dict[str, object]] = []
+        total_deuda = ZERO
+
+        for r in rows:
+            (
+                total_acreditado,
+                saldo_faltante,
+                porcentaje_cubierto,
+                estado_calculado,
+            ) = calculate_account_balance(
+                tarifa_asignada=r["tarifa_asignada"],
+                pagos_directos=r["total_pagos_directos"],
+                credito_ventas=r["total_credito_ventas"],
+                subsidio_ofrendas=r["total_subsidio_ofrendas"],
+            )
+            if saldo_faltante > ZERO:
+                total_deuda = quantize_money(total_deuda + saldo_faltante)
+                pending_items.append(
+                    {
+                        "inscripcion_id": r["inscripcion_id"],
+                        "persona_id": r["persona_id"],
+                        "nombre_completo": r["nombre_completo"],
+                        "dni": r["dni"],
+                        "rol_evento": r["rol_evento"],
+                        "estado_pago": estado_calculado,
+                        "tarifa_asignada": r["tarifa_asignada"],
+                        "total_pagos_directos": r["total_pagos_directos"],
+                        "total_credito_ventas": r["total_credito_ventas"],
+                        "total_subsidio_ofrendas": r["total_subsidio_ofrendas"],
+                        "total_acreditado": total_acreditado,
+                        "saldo_faltante": saldo_faltante,
+                        "porcentaje_cubierto": porcentaje_cubierto,
+                    }
+                )
+
+        pending_items.sort(
+            key=lambda item: (
+                -item["saldo_faltante"],  # type: ignore[operator]
+                str(item["nombre_completo"]).lower(),
+            )
+        )
+        return pending_items, total_deuda

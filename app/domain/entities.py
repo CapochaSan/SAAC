@@ -430,6 +430,7 @@ class GroupAssignmentEntity:
     inscripcion_id: int
     tipo_grupo: TipoGrupo
     nombre_grupo: str
+    color: Optional[str] = None
     es_capitan: bool = False
     cupo_maximo: Optional[int] = None
     sexo_permitido: Optional[Sexo] = None
@@ -466,6 +467,7 @@ class SubgroupSummaryEntity:
     cantidad_masculino: int
     cantidad_femenino: int
     cantidad_otro: int
+    color: Optional[str] = None
     cupo_maximo: Optional[int] = None
     lugares_disponibles: Optional[int] = None
     sexo_permitido: Optional[Sexo] = None

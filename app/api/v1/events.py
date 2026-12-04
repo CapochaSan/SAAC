@@ -1,8 +1,11 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user, get_event_service
+from app.api.v1.endpoints.admin_import import ExcelImportReportResponse
+from app.core.database import get_db_session
 from app.domain.entities import UserEntity
 from app.domain.enums import EventStatus
 from app.schemas.event import (
@@ -16,6 +19,7 @@ from app.schemas.event import (
     EventUpdate,
 )
 from app.services.event_service import EventService
+from app.services.excel_importer import ExcelImporterService
 
 router = APIRouter(prefix="/events", tags=["Eventos / Campamentos"])
 
@@ -137,6 +141,33 @@ async def delete_event(
         actor=current_user,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{event_id}/import-excel",
+    response_model=ExcelImportReportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Importar masivamente planilla Excel (.xlsx / .csv) directamente en un campamento",
+)
+async def import_excel_for_event(
+    event_id: int,
+    file: UploadFile = File(
+        ..., description="Planilla oficial .xlsx o .csv del campamento."
+    ),
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> ExcelImportReportResponse:
+    await event_service.assert_can_manage_event(event_id, current_user)
+    content = await file.read()
+    importer = ExcelImporterService(session)
+    report = await importer.import_file(
+        file_bytes=content,
+        filename=file.filename or "planilla.xlsx",
+        evento_id=event_id,
+        actor_user_id=current_user.id,
+    )
+    return ExcelImportReportResponse(**report.to_dict())
 
 
 @router.get(

@@ -271,6 +271,7 @@ def group_assignment_model_to_entity(
         inscripcion_id=model.inscripcion_id,
         tipo_grupo=TipoGrupo(model.tipo_grupo),
         nombre_grupo=model.nombre_grupo,
+        color=getattr(model, "color", None),
         es_capitan=model.es_capitan,
         cupo_maximo=model.cupo_maximo,
         sexo_permitido=(

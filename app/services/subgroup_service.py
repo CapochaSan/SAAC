@@ -233,6 +233,7 @@ class SubgroupService:
                 inscripcion_id=item.inscripcion_id,
                 tipo_grupo=item.tipo_grupo,
                 nombre_grupo=item.nombre_grupo,
+                color=item.color.strip() if item.color else None,
                 es_capitan=(
                     item.es_capitan
                     if item.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION
@@ -274,6 +275,7 @@ class SubgroupService:
             count_m = 0
             count_f = 0
             count_o = 0
+            color: Optional[str] = None
             cupo_maximo: Optional[int] = None
             sexo_permitido: Optional[Sexo] = None
             profe_responsable_id: Optional[int] = None
@@ -284,6 +286,8 @@ class SubgroupService:
                 assert enrollment.persona is not None
                 person = enrollment.persona
 
+                if color is None and assignment.color is not None:
+                    color = assignment.color
                 if cupo_maximo is None and assignment.cupo_maximo is not None:
                     cupo_maximo = assignment.cupo_maximo
                 if (
@@ -339,6 +343,7 @@ class SubgroupService:
                 SubgroupSummaryEntity(
                     tipo_grupo=tipo_grupo,
                     nombre_grupo=nombre_grupo,
+                    color=color,
                     total_integrantes=total,
                     cantidad_masculino=count_m,
                     cantidad_femenino=count_f,
@@ -355,9 +360,14 @@ class SubgroupService:
         return summaries
 
     async def rename_team(
-        self, event_id: int, team_id: str, nuevo_nombre: str
-    ) -> Tuple[str, str, int]:
-        """Rename a competition team across all its members in an Event."""
+        self,
+        event_id: int,
+        team_id: str,
+        nuevo_nombre: str,
+        *,
+        color: Optional[str] = None,
+    ) -> Tuple[str, str, int, Optional[str]]:
+        """Rename and/or recolor a competition team across all its members in an Event."""
         event = await self._event_repo.get_by_id(event_id)
         if event is None:
             raise EntityNotFoundError(
@@ -369,12 +379,13 @@ class SubgroupService:
                 "El nuevo nombre del equipo debe tener al menos 2 caracteres."
             )
         await self._subgroup_repo.lock_event_for_update(event_id)
-        old_name, updated_count = await self._subgroup_repo.rename_team(
+        old_name, updated_count, resolved_color = await self._subgroup_repo.rename_team(
             evento_id=event_id,
             team_identifier=team_id,
             nuevo_nombre=cleaned_new,
+            color=color,
         )
-        return old_name, cleaned_new, updated_count
+        return old_name, cleaned_new, updated_count, resolved_color
 
     async def update_transport(
         self,

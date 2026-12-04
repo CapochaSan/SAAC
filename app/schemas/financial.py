@@ -336,3 +336,30 @@ class ExpenseListResponse(BaseModel):
     total_egresos: Decimal
     desglose_por_categoria: Dict[str, Decimal] = Field(default_factory=dict)
     items: List[ExpenseResponse] = Field(default_factory=list)
+
+
+class PendingBalanceItemResponse(BaseModel):
+    """Participant with unpaid camp balance (PARCIALMENTE_PAGO or SIN_SALDO_A_FAVOR)."""
+
+    inscripcion_id: int
+    persona_id: int
+    nombre_completo: str
+    dni: str
+    rol_evento: RolEvento
+    estado_pago: EstadoPago
+    tarifa_asignada: Decimal
+    total_pagos_directos: Decimal
+    total_credito_ventas: Decimal
+    total_subsidio_ofrendas: Decimal
+    total_acreditado: Decimal
+    saldo_faltante: Decimal
+    porcentaje_cubierto: Decimal
+
+
+class PendingBalancesResponse(BaseModel):
+    """Actionable pending accounts receivable report for an Event."""
+
+    evento_id: int
+    total_pendientes: int
+    total_deuda_acumulada: Decimal
+    items: List[PendingBalanceItemResponse] = Field(default_factory=list)
