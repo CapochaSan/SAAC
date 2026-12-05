@@ -25,7 +25,12 @@ import { formatDateAR, formatDNI } from "@/lib/format";
 import { canManageSubgroups, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
-import type { EnrollmentDTO, RolEvento, Sexo } from "@/types/saac";
+import type {
+  EnrollmentDTO,
+  RolEvento,
+  Sexo,
+  TransportRosterDTO,
+} from "@/types/saac";
 
 const ROLE_OPTIONS: RolEvento[] = [
   "Acampante",
@@ -181,6 +186,48 @@ export function CampersPage() {
         });
         queryClient.setQueryData(["enrollments", activeEventId], nextList);
       }
+
+      // Keep cached Transport roster immediately synchronized too
+      const transportKey = cacheKeys.transport(activeEventId);
+      const transportSnap = await offlineDb.transportRosters.get(transportKey);
+      if (transportSnap) {
+        const nextParticipants = transportSnap.data.participantes.map((item) =>
+          item.inscripcion_id === editing.id
+            ? {
+                ...item,
+                nombre_completo: updateData.nombre_completo,
+                dni: updateData.dni,
+                rol_evento: editRol,
+                tutor_nombre: updateData.tutor_nombre,
+                tutor_telefono: updateData.tutor_telefono,
+                viaja_ida: editIda,
+                viaja_vuelta: editVuelta,
+                check_in_ida: editIda && !editNoAsiste ? item.check_in_ida : false,
+                check_in_vuelta:
+                  editVuelta && !editNoAsiste ? item.check_in_vuelta : false,
+              }
+            : item
+        );
+        const nextRoster: TransportRosterDTO = {
+          ...transportSnap.data,
+          total_viaja_ida: nextParticipants.filter((p) => p.viaja_ida).length,
+          total_viaja_vuelta: nextParticipants.filter((p) => p.viaja_vuelta)
+            .length,
+          total_check_in_ida: nextParticipants.filter((p) => p.check_in_ida)
+            .length,
+          total_check_in_vuelta: nextParticipants.filter(
+            (p) => p.check_in_vuelta
+          ).length,
+          participantes: nextParticipants,
+        };
+        await offlineDb.transportRosters.put({
+          ...transportSnap,
+          updated_at: new Date().toISOString(),
+          data: nextRoster,
+        });
+        queryClient.setQueryData(["transport", activeEventId], nextRoster);
+      }
+
       setPendingMutationsCount(await getTotalPendingMutationsCount());
       setEditing(null);
       showSnackbar({
@@ -251,6 +298,37 @@ export function CampersPage() {
         });
         queryClient.setQueryData(["enrollments", activeEventId], nextList);
       }
+
+      // Keep cached Transport roster synchronized when marking "No asiste"
+      const transportKey = cacheKeys.transport(activeEventId);
+      const transportSnap = await offlineDb.transportRosters.get(transportKey);
+      if (transportSnap && !nextAsiste) {
+        const nextParticipants = transportSnap.data.participantes.map((item) =>
+          item.inscripcion_id === enr.id
+            ? {
+                ...item,
+                check_in_ida: false,
+                check_in_vuelta: false,
+              }
+            : item
+        );
+        const nextRoster: TransportRosterDTO = {
+          ...transportSnap.data,
+          total_check_in_ida: nextParticipants.filter((p) => p.check_in_ida)
+            .length,
+          total_check_in_vuelta: nextParticipants.filter(
+            (p) => p.check_in_vuelta
+          ).length,
+          participantes: nextParticipants,
+        };
+        await offlineDb.transportRosters.put({
+          ...transportSnap,
+          updated_at: new Date().toISOString(),
+          data: nextRoster,
+        });
+        queryClient.setQueryData(["transport", activeEventId], nextRoster);
+      }
+
       setPendingMutationsCount(await getTotalPendingMutationsCount());
       showSnackbar({
         message: `${enr.persona?.nombre_completo ?? "Participante"} actualizado sin conexión (se sincronizará al volver la señal).`,

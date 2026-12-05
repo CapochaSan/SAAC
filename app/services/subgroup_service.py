@@ -442,6 +442,8 @@ class SubgroupService:
             assert enrollment.id is not None
             assert enrollment.persona is not None
             person = enrollment.persona
+            viaja_ida = bool(enrollment.va_colectivo_ida)
+            viaja_vuelta = bool(enrollment.va_colectivo_vuelta)
             participants.append(
                 TransportParticipantEntity(
                     inscripcion_id=enrollment.id,
@@ -449,22 +451,16 @@ class SubgroupService:
                     nombre_completo=person.nombre_completo,
                     dni=person.dni,
                     rol_evento=enrollment.rol_evento,
-                    viaja_ida=(
-                        transport.viaja_ida
-                        if transport is not None
-                        else enrollment.va_colectivo_ida
-                    ),
-                    viaja_vuelta=(
-                        transport.viaja_vuelta
-                        if transport is not None
-                        else enrollment.va_colectivo_vuelta
-                    ),
+                    viaja_ida=viaja_ida,
+                    viaja_vuelta=viaja_vuelta,
                     check_in_ida=(
-                        transport.check_in_ida if transport is not None else False
+                        bool(transport.check_in_ida)
+                        if (transport is not None and viaja_ida)
+                        else False
                     ),
                     check_in_vuelta=(
-                        transport.check_in_vuelta
-                        if transport is not None
+                        bool(transport.check_in_vuelta)
+                        if (transport is not None and viaja_vuelta)
                         else False
                     ),
                     tutor_nombre=person.tutor_nombre,

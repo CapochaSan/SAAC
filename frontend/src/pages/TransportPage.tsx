@@ -94,8 +94,11 @@ function SwipeableBusCard({
     lastDx: 0,
   });
 
+  const canSwipeActiveLeg =
+    canEdit && (swipeLeg === "IDA" ? p.viaja_ida : p.viaja_vuelta);
+
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    if (!canEdit || e.touches.length !== 1) return;
+    if (!canSwipeActiveLeg || e.touches.length !== 1) return;
     const t = e.touches[0];
     touchRef.current = {
       startX: t.clientX,
@@ -107,7 +110,7 @@ function SwipeableBusCard({
   };
 
   const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
-    if (!canEdit || e.touches.length !== 1) return;
+    if (!canSwipeActiveLeg || e.touches.length !== 1) return;
     const t = e.touches[0];
     const dx = t.clientX - touchRef.current.startX;
     const dy = t.clientY - touchRef.current.startY;
@@ -259,44 +262,54 @@ function SwipeableBusCard({
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <button
               type="button"
-              disabled={!canEdit}
+              disabled={!canEdit || !p.viaja_ida}
+              title={
+                !p.viaja_ida
+                  ? "Marcado como No viaja en la ida (modificalo en su tarjeta de Campamentistas)"
+                  : undefined
+              }
               onClick={() => onToggleIda(p)}
               className={cn(
                 "inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition",
-                p.check_in_ida
+                !p.viaja_ida
+                  ? "cursor-not-allowed border-stone-200 bg-surface-subtle text-stone-400 opacity-65 dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  : p.check_in_ida
                   ? "border-emerald-600 bg-emerald-600 text-white"
-                  : p.viaja_ida
-                  ? "border-pine-200 bg-pine-50 text-pine-800 hover:bg-pine-100 dark:border-pine-900 dark:bg-pine-900/40 dark:text-pine-200"
-                  : "border-stone-200 bg-surface-subtle text-stone-400 dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  : "border-pine-200 bg-pine-50 text-pine-800 hover:bg-pine-100 dark:border-pine-900 dark:bg-pine-900/40 dark:text-pine-200"
               )}
             >
               <CheckCircle2 className="h-4 w-4" />
-              {p.check_in_ida
+              {!p.viaja_ida
+                ? "IDA · No viaja"
+                : p.check_in_ida
                 ? "IDA · Subió"
-                : p.viaja_ida
-                ? "IDA · No subió"
-                : "IDA · No viaja"}
+                : "IDA · No subió"}
             </button>
 
             <button
               type="button"
-              disabled={!canEdit}
+              disabled={!canEdit || !p.viaja_vuelta}
+              title={
+                !p.viaja_vuelta
+                  ? "Marcado como No viaja en la vuelta (modificalo en su tarjeta de Campamentistas)"
+                  : undefined
+              }
               onClick={() => onToggleVuelta(p)}
               className={cn(
                 "inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition",
-                p.check_in_vuelta
+                !p.viaja_vuelta
+                  ? "cursor-not-allowed border-stone-200 bg-surface-subtle text-stone-400 opacity-65 dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  : p.check_in_vuelta
                   ? "border-emerald-600 bg-emerald-600 text-white"
-                  : p.viaja_vuelta
-                  ? "border-terracotta-100 bg-terracotta-50 text-terracotta-600 hover:bg-terracotta-100 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300"
-                  : "border-stone-200 bg-surface-subtle text-stone-400 dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  : "border-terracotta-100 bg-terracotta-50 text-terracotta-600 hover:bg-terracotta-100 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300"
               )}
             >
               <CheckCircle2 className="h-4 w-4" />
-              {p.check_in_vuelta
+              {!p.viaja_vuelta
+                ? "VUELTA · No viaja"
+                : p.check_in_vuelta
                 ? "VUELTA · Subió"
-                : p.viaja_vuelta
-                ? "VUELTA · No subió"
-                : "VUELTA · No viaja"}
+                : "VUELTA · No subió"}
             </button>
           </div>
         </Card>
@@ -624,16 +637,18 @@ export function TransportPage() {
   const handleSwipeConfirm = useCallback(
     (p: TransportParticipantDTO) => {
       if (swipeLeg === "IDA") {
+        if (!p.viaja_ida) return;
         scheduleTransportUpdate(p, {
-          viaja_ida: true,
+          viaja_ida: p.viaja_ida,
           viaja_vuelta: p.viaja_vuelta,
           check_in_ida: true,
           check_in_vuelta: p.check_in_vuelta,
         });
       } else {
+        if (!p.viaja_vuelta) return;
         scheduleTransportUpdate(p, {
           viaja_ida: p.viaja_ida,
-          viaja_vuelta: true,
+          viaja_vuelta: p.viaja_vuelta,
           check_in_ida: p.check_in_ida,
           check_in_vuelta: true,
         });
@@ -645,6 +660,7 @@ export function TransportPage() {
   const handleSwipeNotBoarded = useCallback(
     (p: TransportParticipantDTO) => {
       if (swipeLeg === "IDA") {
+        if (!p.viaja_ida) return;
         scheduleTransportUpdate(p, {
           viaja_ida: p.viaja_ida,
           viaja_vuelta: p.viaja_vuelta,
@@ -652,6 +668,7 @@ export function TransportPage() {
           check_in_vuelta: p.check_in_vuelta,
         });
       } else {
+        if (!p.viaja_vuelta) return;
         scheduleTransportUpdate(p, {
           viaja_ida: p.viaja_ida,
           viaja_vuelta: p.viaja_vuelta,
@@ -665,9 +682,10 @@ export function TransportPage() {
 
   const handleToggleIda = useCallback(
     (p: TransportParticipantDTO) => {
+      if (!p.viaja_ida) return;
       const nextCheck = !p.check_in_ida;
       scheduleTransportUpdate(p, {
-        viaja_ida: nextCheck ? true : p.viaja_ida,
+        viaja_ida: p.viaja_ida,
         viaja_vuelta: p.viaja_vuelta,
         check_in_ida: nextCheck,
         check_in_vuelta: p.check_in_vuelta,
@@ -678,10 +696,11 @@ export function TransportPage() {
 
   const handleToggleVuelta = useCallback(
     (p: TransportParticipantDTO) => {
+      if (!p.viaja_vuelta) return;
       const nextCheck = !p.check_in_vuelta;
       scheduleTransportUpdate(p, {
         viaja_ida: p.viaja_ida,
-        viaja_vuelta: nextCheck ? true : p.viaja_vuelta,
+        viaja_vuelta: p.viaja_vuelta,
         check_in_ida: p.check_in_ida,
         check_in_vuelta: nextCheck,
       });

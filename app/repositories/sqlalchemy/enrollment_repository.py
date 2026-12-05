@@ -18,7 +18,11 @@ from app.domain.enums import (
 )
 from app.repositories.interfaces import EnrollmentRepositoryInterface
 from app.repositories.sqlalchemy.mappers import enrollment_model_to_entity
-from app.repositories.sqlalchemy.models import EnrollmentModel, PersonModel
+from app.repositories.sqlalchemy.models import (
+    EnrollmentModel,
+    PersonModel,
+    TransportLogisticsModel,
+)
 
 
 class SQLAlchemyEnrollmentRepository(EnrollmentRepositoryInterface):
@@ -255,9 +259,32 @@ class SQLAlchemyEnrollmentRepository(EnrollmentRepositoryInterface):
         model.alergias_condiciones = alergias_condiciones
         model.restriccion_alimentaria = restriccion_alimentaria
 
+        if (
+            va_colectivo_ida is not None
+            or va_colectivo_vuelta is not None
+            or estado_inscripcion is not None
+        ):
+            await self._sync_transport_flags(model)
+
         await self._session.flush()
         await self._session.refresh(model, attribute_names=["persona"])
         return enrollment_model_to_entity(model, include_persona=True)
+
+    async def _sync_transport_flags(self, model: EnrollmentModel) -> None:
+        """Keep TransportLogisticsModel in sync when EnrollmentModel transport/attendance changes."""
+        t_stmt = select(TransportLogisticsModel).where(
+            TransportLogisticsModel.inscripcion_id == model.id
+        )
+        transport = (await self._session.execute(t_stmt)).scalar_one_or_none()
+        if transport is None:
+            return
+        transport.viaja_ida = bool(model.va_colectivo_ida)
+        transport.viaja_vuelta = bool(model.va_colectivo_vuelta)
+        is_cancelled = model.estado_inscripcion == EstadoInscripcion.CANCELADA.value
+        if not transport.viaja_ida or is_cancelled:
+            transport.check_in_ida = False
+        if not transport.viaja_vuelta or is_cancelled:
+            transport.check_in_vuelta = False
 
     async def update_enrollment_details(
         self,
@@ -286,6 +313,8 @@ class SQLAlchemyEnrollmentRepository(EnrollmentRepositoryInterface):
             model.va_colectivo_ida = va_colectivo_ida
         if va_colectivo_vuelta is not None:
             model.va_colectivo_vuelta = va_colectivo_vuelta
+
+        await self._sync_transport_flags(model)
 
         await self._session.flush()
         await self._session.refresh(model, attribute_names=["persona"])
