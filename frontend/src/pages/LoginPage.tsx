@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, KeyRound, Lock, Mail, Tent, User, UserPlus } from "lucide-react";
+import {
+  ArrowLeft,
+  KeyRound,
+  Lock,
+  Mail,
+  Tent,
+  User,
+  UserPlus,
+  WifiOff,
+} from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { saacApi } from "@/lib/api";
+import { offlineDb } from "@/lib/db";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 
@@ -31,10 +41,33 @@ type AuthView = "login" | "register_form" | "register_verify";
 
 export function LoginPage() {
   const setSession = useAuthStore((s) => s.setSession);
+  const lastOfflineUser = useAuthStore((s) => s.lastOfflineUser);
+  const enterOfflineSession = useAuthStore((s) => s.enterOfflineSession);
+  const isOnline = useAppStore((s) => s.isOnline);
+  const setCampOfflineMode = useAppStore((s) => s.setCampOfflineMode);
   const setOnboardingDismissed = useAppStore((s) => s.setOnboardingDismissed);
   const setActiveEventId = useAppStore((s) => s.setActiveEventId);
 
   const [view, setView] = useState<AuthView>("login");
+  const [hasOfflineSnapshot, setHasOfflineSnapshot] = useState(false);
+
+  useEffect(() => {
+    if (!lastOfflineUser) {
+      setHasOfflineSnapshot(false);
+      return;
+    }
+    offlineDb.events
+      .count()
+      .then((count) => setHasOfflineSnapshot(count > 0))
+      .catch(() => setHasOfflineSnapshot(false));
+  }, [lastOfflineUser]);
+
+  const handleEnterOffline = () => {
+    setError(null);
+    if (enterOfflineSession()) {
+      setCampOfflineMode(true);
+    }
+  };
 
   // Login form
   const [username, setUsername] = useState("");
@@ -326,6 +359,36 @@ export function LoginPage() {
                   </svg>
                   Iniciar Sesión con Google
                 </button>
+              )}
+
+              {lastOfflineUser && hasOfflineSnapshot && (
+                <div
+                  className={
+                    !isOnline
+                      ? "mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 dark:border-amber-800 dark:bg-amber-950/40"
+                      : "mt-4 border-t border-stone-200 pt-3.5 dark:border-stone-800"
+                  }
+                >
+                  {!isOnline && (
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+                      <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                      Sin conexión — tenés datos de campamento guardados en este
+                      dispositivo
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleEnterOffline}
+                    className={
+                      !isOnline
+                        ? "flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-amber-700"
+                        : "flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-4 text-xs font-semibold text-stone-700 transition hover:border-pine-500/60 hover:text-pine-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                    }
+                  >
+                    <WifiOff className="h-4 w-4 shrink-0" />
+                    Entrar sin conexión como {lastOfflineUser.nombre_completo}
+                  </button>
+                </div>
               )}
             </>
           )}

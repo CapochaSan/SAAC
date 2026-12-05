@@ -41,7 +41,7 @@ class Settings(BaseSettings):
         description="Secret key for signing JWT tokens.",
     )
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 días (ideal para campamentos sin señal)
 
     # Webhooks
     GOOGLE_FORMS_WEBHOOK_SECRET: str = Field(

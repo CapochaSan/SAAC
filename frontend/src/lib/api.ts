@@ -1,4 +1,6 @@
-import { useAuthStore } from "@/store/useAuthStore";
+import { useAppStore } from "@/store/useAppStore";
+import { OFFLINE_SESSION_TOKEN, useAuthStore } from "@/store/useAuthStore";
+import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type {
   AccountStatementDTO,
   EnrollmentDTO,
@@ -48,12 +50,22 @@ async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = useAuthStore.getState().token;
+  const authState = useAuthStore.getState();
+  const token = authState.token;
+  const isAuthPublicPath =
+    path.startsWith("/auth/login") ||
+    path.startsWith("/auth/google") ||
+    path.startsWith("/auth/register");
+
+  if (token === OFFLINE_SESSION_TOKEN && !isAuthPublicPath) {
+    throw new TypeError("Offline session active");
+  }
+
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
+  if (token && token !== OFFLINE_SESSION_TOKEN) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
@@ -62,8 +74,22 @@ async function request<T>(
     headers,
   });
 
-  if (response.status === 401) {
-    useAuthStore.getState().logout();
+  if (response.status === 401 && !isAuthPublicPath) {
+    const appState = useAppStore.getState();
+    const keepOffline =
+      appState.campOfflineMode ||
+      appState.pendingMutationsCount > 0 ||
+      (typeof navigator !== "undefined" && !navigator.onLine);
+    if (keepOffline && authState.user) {
+      authState.markSessionExpiredOffline();
+      useSnackbarStore.getState().show({
+        message:
+          "Tu sesión venció, pero seguís trabajando con los datos guardados. Cuando tengas señal, volvé a iniciar sesión para sincronizar.",
+        tone: "warning",
+      });
+    } else {
+      authState.logout();
+    }
   }
 
   if (!response.ok) {

@@ -21,6 +21,7 @@ import {
   canAccessLogistics,
 } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
+import { OFFLINE_SESSION_TOKEN, useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { TipoGrupo } from "@/types/saac";
 
@@ -45,15 +46,25 @@ export function useOfflineSync() {
   const showSnackbar = useSnackbarStore((s) => s.show);
 
   const flushPendingMutations = useCallback(async () => {
+    const { isOfflineSession, token } = useAuthStore.getState();
+    const totalPending = await getTotalPendingMutationsCount();
+    setPendingMutationsCount(totalPending);
+    if (totalPending === 0) {
+      return 0;
+    }
+
+    if (isOfflineSession || !token || token === OFFLINE_SESSION_TOKEN) {
+      showSnackbar({
+        message: `Tenés ${totalPending} cambio(s) guardados sin conexión. Iniciá sesión cuando tengas señal para sincronizarlos.`,
+        tone: "info",
+      });
+      return 0;
+    }
+
     const [pendingTransport, pendingActions] = await Promise.all([
       offlineDb.pendingTransportMutations.toArray(),
       offlineDb.pendingOfflineActions.orderBy("id").toArray(),
     ]);
-
-    if (pendingTransport.length === 0 && pendingActions.length === 0) {
-      setPendingMutationsCount(0);
-      return 0;
-    }
 
     let synced = 0;
 

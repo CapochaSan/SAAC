@@ -22,7 +22,7 @@ import { ReportsAnalyticsPage } from "@/pages/ReportsAnalyticsPage";
 import { SubgroupsPage } from "@/pages/SubgroupsPage";
 import { TransportPage } from "@/pages/TransportPage";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
+import { OFFLINE_SESSION_TOKEN, useAuthStore } from "@/store/useAuthStore";
 
 export function App() {
   const { token, user } = useAuthStore();
@@ -135,6 +135,13 @@ export function App() {
       window.removeEventListener("offline", handleOffline);
     };
   }, [flushPendingMutations, setIsOnline, setPendingMutationsCount]);
+
+  // Auto-flush queued offline changes as soon as the user signs in online with a real JWT
+  useEffect(() => {
+    if (token && token !== OFFLINE_SESSION_TOKEN && navigator.onLine) {
+      flushPendingMutations().catch(() => {});
+    }
+  }, [flushPendingMutations, token]);
 
   // Auto-select an active event by default (filtering out archived unless viewing archive)
   useEffect(() => {

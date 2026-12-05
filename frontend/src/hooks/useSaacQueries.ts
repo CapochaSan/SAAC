@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { saacApi } from "@/lib/api";
 import { cacheKeys, offlineDb } from "@/lib/db";
 import { useAppStore } from "@/store/useAppStore";
+import { useAuthStore } from "@/store/useAuthStore";
 import type {
   AccountStatementDTO,
   EventFinancialSummaryDTO,
@@ -17,8 +18,14 @@ import type {
  * - Offline / network error: serves the cached IndexedDB snapshot seamlessly.
  */
 
-export function useEventsQuery(enabled = true) {
+function useCanFetchOnline(): boolean {
   const isOnline = useAppStore((s) => s.isOnline);
+  const isOfflineSession = useAuthStore((s) => s.isOfflineSession);
+  return isOnline && !isOfflineSession;
+}
+
+export function useEventsQuery(enabled = true) {
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["events"],
     enabled,
@@ -40,7 +47,7 @@ export function useEventsQuery(enabled = true) {
 }
 
 export function useEventEnrollmentsQuery(eventId: number | null) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["enrollments", eventId],
     enabled: Boolean(eventId),
@@ -75,7 +82,7 @@ export function useFinancialSummaryQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery<EventFinancialSummaryDTO>({
     queryKey: ["financial-summary", eventId],
     enabled: Boolean(eventId) && enabled,
@@ -132,7 +139,7 @@ export function useExpensesQuery(
   category: ExpenseCategory | "ALL",
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery<ExpenseListDTO>({
     queryKey: ["expenses", eventId, category],
     enabled: Boolean(eventId) && enabled,
@@ -203,7 +210,7 @@ export function usePendingBalancesQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery<PendingBalancesDTO>({
     queryKey: ["pending-balances", eventId],
     enabled: Boolean(eventId) && enabled,
@@ -242,7 +249,7 @@ export function useAccountStatementQuery(
   inscriptionId: number | null,
   enabled = true
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   const activeEventId = useAppStore((s) => s.activeEventId);
   return useQuery<AccountStatementDTO>({
     queryKey: ["statement", inscriptionId],
@@ -310,7 +317,7 @@ export function useMedicalRecordsQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["medical-records", eventId],
     enabled: Boolean(eventId) && enabled,
@@ -348,7 +355,7 @@ export function useKitchenSummaryQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["kitchen-summary", eventId],
     enabled: Boolean(eventId) && enabled,
@@ -389,7 +396,7 @@ export function useSubgroupsQuery(
   eventId: number | null,
   tipoGrupo: TipoGrupo
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["subgroups", eventId, tipoGrupo],
     enabled: Boolean(eventId),
@@ -429,7 +436,7 @@ export function useTransportRosterQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["transport", eventId],
     enabled: Boolean(eventId) && enabled,
@@ -471,7 +478,7 @@ export function useInsuranceRosterQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  const isOnline = useAppStore((s) => s.isOnline);
+  const isOnline = useCanFetchOnline();
   return useQuery({
     queryKey: ["insurance", eventId],
     enabled: Boolean(eventId) && enabled,

@@ -51,7 +51,7 @@ function isArchived(ev: EventDTO): boolean {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const { user, logout } = useAuthStore();
+  const { user, logout, isOfflineSession } = useAuthStore();
   const roles = useEffectiveRoles();
   const navItems = getNavItemsForRoles(roles);
 
@@ -472,6 +472,31 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Page Container */}
         <main className="pb-safe-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+          {isOfflineSession && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-100">
+              <div className="flex items-center gap-2">
+                <WifiOff className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                <span>
+                  <strong>Sesión sin conexión:</strong> estás viendo y guardando
+                  cambios localmente
+                  {pendingMutationsCount > 0
+                    ? ` (${pendingMutationsCount} pendiente${pendingMutationsCount === 1 ? "" : "s"} de sincronizar)`
+                    : ""}
+                  .
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={logout}
+                className="rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-amber-700 disabled:opacity-50"
+              >
+                {isOnline
+                  ? "Iniciar sesión y sincronizar"
+                  : "Esperando señal..."}
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>
