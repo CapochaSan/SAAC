@@ -394,6 +394,13 @@ export interface EventSubgroupsDTO {
   grupos: SubgroupSummaryDTO[];
 }
 
+export interface SubgroupUnassignResponseDTO {
+  evento_id: number;
+  tipo_grupo: TipoGrupo;
+  total_removidos: number;
+  inscripcion_ids: number[];
+}
+
 export interface TransportParticipantDTO {
   inscripcion_id: number;
   persona_id: number;

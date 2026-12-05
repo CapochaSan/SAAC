@@ -26,6 +26,7 @@ import type {
   RolEvento,
   RoleName,
   Sexo,
+  SubgroupUnassignResponseDTO,
   TeamRenameResponseDTO,
   TipoGrupo,
   TokenResponseDTO,
@@ -472,6 +473,19 @@ export const saacApi = {
       method: "POST",
       body: JSON.stringify({ asignaciones }),
     }),
+
+  unassignSubgroups: (
+    eventId: number,
+    tipo_grupo: TipoGrupo,
+    inscripcion_ids: number[]
+  ) =>
+    request<SubgroupUnassignResponseDTO>(
+      `/events/${eventId}/subgroups/unassign`,
+      {
+        method: "POST",
+        body: JSON.stringify({ tipo_grupo, inscripcion_ids }),
+      }
+    ),
 
   renameTeam: (
     eventId: number,

@@ -218,22 +218,47 @@ class SubgroupService:
                 requested_cupo_maximo=requested_cupo,
             )
 
+        # Preserve existing team color when moving/assigning without explicit color
+        team_color_cache: Dict[str, Optional[str]] = {}
+
         # Persist all validated assignments
         saved: List[GroupAssignmentEntity] = []
         for item in items:
             sexo_permitido = item.sexo_permitido
             cupo_maximo = item.cupo_maximo
+            resolved_color = item.color.strip() if item.color else None
             if item.tipo_grupo == TipoGrupo.HABITACION:
                 sexo_permitido, cupo_maximo = resolved_room_meta[
                     item.nombre_grupo
                 ]
+            elif (
+                item.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION
+                and resolved_color is None
+            ):
+                if item.nombre_grupo not in team_color_cache:
+                    existing_team_rows = (
+                        await self._subgroup_repo.list_by_event_type_and_name(
+                            event_id,
+                            TipoGrupo.EQUIPO_COMPETICION,
+                            item.nombre_grupo,
+                        )
+                    )
+                    team_color_cache[item.nombre_grupo] = next(
+                        (
+                            assign.color
+                            for assign, _ in existing_team_rows
+                            if assign.color
+                        ),
+                        None,
+                    )
+                resolved_color = team_color_cache[item.nombre_grupo]
 
             entity = GroupAssignmentEntity(
                 evento_id=event_id,
                 inscripcion_id=item.inscripcion_id,
                 tipo_grupo=item.tipo_grupo,
                 nombre_grupo=item.nombre_grupo,
-                color=item.color.strip() if item.color else None,
+                color=resolved_color,
                 es_capitan=(
                     item.es_capitan
                     if item.tipo_grupo == TipoGrupo.EQUIPO_COMPETICION
@@ -247,6 +272,30 @@ class SubgroupService:
             saved.append(await self._subgroup_repo.upsert_assignment(entity))
 
         return saved
+
+    async def unassign_subgroups(
+        self,
+        event_id: int,
+        tipo_grupo: TipoGrupo,
+        inscripcion_ids: Sequence[int],
+    ) -> List[int]:
+        """Atomically remove one or more participants from their group in a given dimension."""
+        event = await self._event_repo.get_by_id(event_id)
+        if event is None:
+            raise EntityNotFoundError(
+                f"No se encontró el evento con id={event_id}."
+            )
+
+        unique_ids = list(dict.fromkeys(inscripcion_ids))
+        if not unique_ids:
+            raise BusinessRuleViolationError(
+                "Debe indicar al menos un participante para quitar del grupo."
+            )
+
+        await self._subgroup_repo.lock_event_for_update(event_id)
+        return await self._subgroup_repo.delete_assignments(
+            event_id, tipo_grupo, unique_ids
+        )
 
     async def list_subgroups_by_type(
         self, event_id: int, tipo_grupo: TipoGrupo

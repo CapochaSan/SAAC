@@ -147,14 +147,20 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
             )
             self._session.add(model)
         else:
+            group_changed = model.nombre_grupo != assignment.nombre_grupo
             model.nombre_grupo = assignment.nombre_grupo
-            if assignment.color is not None:
-                model.color = assignment.color
             model.es_capitan = assignment.es_capitan
-            if assignment.cupo_maximo is not None:
+            if group_changed:
+                model.color = assignment.color
                 model.cupo_maximo = assignment.cupo_maximo
-            if sexo_val is not None:
                 model.sexo_permitido = sexo_val
+            else:
+                if assignment.color is not None:
+                    model.color = assignment.color
+                if assignment.cupo_maximo is not None:
+                    model.cupo_maximo = assignment.cupo_maximo
+                if sexo_val is not None:
+                    model.sexo_permitido = sexo_val
             if assignment.profe_responsable_id is not None:
                 model.profe_responsable_id = assignment.profe_responsable_id
             if assignment.notas is not None:
@@ -163,6 +169,27 @@ class SQLAlchemySubgroupRepository(SubgroupRepositoryInterface):
         await self._session.flush()
         await self._session.refresh(model)
         return group_assignment_model_to_entity(model)
+
+    async def delete_assignments(
+        self,
+        evento_id: int,
+        tipo_grupo: TipoGrupo,
+        inscripcion_ids: Sequence[int],
+    ) -> List[int]:
+        if not inscripcion_ids:
+            return []
+        stmt = select(GroupAssignmentModel).where(
+            GroupAssignmentModel.evento_id == evento_id,
+            GroupAssignmentModel.tipo_grupo == tipo_grupo.value,
+            GroupAssignmentModel.inscripcion_id.in_(list(inscripcion_ids)),
+        )
+        rows = list((await self._session.execute(stmt)).scalars().all())
+        removed_ids: List[int] = []
+        for row in rows:
+            removed_ids.append(row.inscripcion_id)
+            await self._session.delete(row)
+        await self._session.flush()
+        return removed_ids
 
     async def rename_team(
         self,

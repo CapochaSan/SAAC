@@ -500,6 +500,16 @@ class SubgroupRepositoryInterface(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def delete_assignments(
+        self,
+        evento_id: int,
+        tipo_grupo: TipoGrupo,
+        inscripcion_ids: Sequence[int],
+    ) -> List[int]:
+        """Remove assignments for the given inscriptions in one dimension and return removed IDs."""
+        raise NotImplementedError
+
+    @abstractmethod
     async def rename_team(
         self,
         evento_id: int,

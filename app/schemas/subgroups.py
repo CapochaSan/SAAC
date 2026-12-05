@@ -169,6 +169,34 @@ class SubgroupAssignResponse(BaseModel):
     asignaciones: List[GroupAssignmentResponse] = Field(default_factory=list)
 
 
+class SubgroupUnassignRequest(BaseModel):
+    """Bulk or single removal of participants from a subgroup dimension."""
+
+    tipo_grupo: TipoGrupo
+    inscripcion_ids: List[int] = Field(..., min_length=1)
+
+    @field_validator("tipo_grupo", mode="before")
+    @classmethod
+    def validate_tipo_grupo(cls, value: object) -> object:
+        return normalize_tipo_grupo(value)
+
+    @field_validator("inscripcion_ids")
+    @classmethod
+    def validate_positive_ids(cls, value: List[int]) -> List[int]:
+        if any(item <= 0 for item in value):
+            raise ValueError("Todos los inscripcion_ids deben ser positivos.")
+        return list(dict.fromkeys(value))
+
+
+class SubgroupUnassignResponse(BaseModel):
+    """Response returned after removing participants from a subgroup dimension."""
+
+    evento_id: int
+    tipo_grupo: TipoGrupo
+    total_removidos: int
+    inscripcion_ids: List[int] = Field(default_factory=list)
+
+
 class GroupMemberResponse(BaseModel):
     """Participant member inside a formed subgroup."""
 

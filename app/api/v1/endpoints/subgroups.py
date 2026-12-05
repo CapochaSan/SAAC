@@ -14,6 +14,8 @@ from app.schemas.subgroups import (
     SubgroupAssignRequest,
     SubgroupAssignResponse,
     SubgroupSummaryResponse,
+    SubgroupUnassignRequest,
+    SubgroupUnassignResponse,
     TeamRenameRequest,
     TeamRenameResponse,
     normalize_tipo_grupo,
@@ -45,6 +47,31 @@ async def assign_event_subgroups(
         asignaciones=[
             GroupAssignmentResponse.model_validate(item) for item in saved
         ],
+    )
+
+
+@router.post(
+    "/events/{event_id}/subgroups/unassign",
+    response_model=SubgroupUnassignResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Quitar uno o varios participantes de su sub-grupo en una dimensión (volver a Sin Asignar)",
+)
+async def unassign_event_subgroups(
+    event_id: int,
+    payload: SubgroupUnassignRequest,
+    subgroup_service: SubgroupService = Depends(get_subgroup_service),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> SubgroupUnassignResponse:
+    removed_ids = await subgroup_service.unassign_subgroups(
+        event_id=event_id,
+        tipo_grupo=payload.tipo_grupo,
+        inscripcion_ids=payload.inscripcion_ids,
+    )
+    return SubgroupUnassignResponse(
+        evento_id=event_id,
+        tipo_grupo=payload.tipo_grupo,
+        total_removidos=len(removed_ids),
+        inscripcion_ids=removed_ids,
     )
 
 

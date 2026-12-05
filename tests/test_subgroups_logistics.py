@@ -310,6 +310,70 @@ async def test_subgroups_rooms_captains_transport_and_insurance_workflow(
     assert eq1["integrantes"][0]["es_capitan"] is True
     assert eq2["capitanes"] == ["Benítez, Mateo"]
 
+    # 4b. Move & Unassign participants across teams without affecting rooms
+    move_resp = await client.post(
+        f"/api/v1/events/{event_id}/subgroups/assign",
+        headers=profe_headers,
+        json={
+            "asignaciones": [
+                {
+                    "inscripcion_id": insc_ids["Zapata, Lucas"],
+                    "tipo_grupo": "EQUIPO_COMPETICION",
+                    "nombre_grupo": "Equipo 2",
+                    "es_capitan": False,
+                }
+            ]
+        },
+    )
+    assert move_resp.status_code == 200
+
+    # Cocina cannot unassign participants (403)
+    forbidden_unassign = await client.post(
+        f"/api/v1/events/{event_id}/subgroups/unassign",
+        headers=cocina_headers,
+        json={
+            "tipo_grupo": "EQUIPO_COMPETICION",
+            "inscripcion_ids": [insc_ids["Zapata, Lucas"]],
+        },
+    )
+    assert forbidden_unassign.status_code == 403
+
+    # Profe unassigns two participants from EQUIPO_COMPETICION in bulk
+    unassign_resp = await client.post(
+        f"/api/v1/events/{event_id}/subgroups/unassign",
+        headers=profe_headers,
+        json={
+            "tipo_grupo": "EQUIPO_COMPETICION",
+            "inscripcion_ids": [
+                insc_ids["Zapata, Lucas"],
+                insc_ids["Gómez, Camila"],
+            ],
+        },
+    )
+    assert unassign_resp.status_code == 200
+    assert unassign_resp.json()["total_removidos"] == 2
+    assert set(unassign_resp.json()["inscripcion_ids"]) == {
+        insc_ids["Zapata, Lucas"],
+        insc_ids["Gómez, Camila"],
+    }
+
+    teams_after = (
+        await client.get(
+            f"/api/v1/events/{event_id}/subgroups/EQUIPO_COMPETICION",
+            headers=profe_headers,
+        )
+    ).json()
+    assert teams_after["total_integrantes"] == 2
+
+    # Rooms dimension must remain completely intact
+    rooms_after = (
+        await client.get(
+            f"/api/v1/events/{event_id}/subgroups/HABITACION",
+            headers=profe_headers,
+        )
+    ).json()
+    assert rooms_after["total_integrantes"] == 4
+
     # 5. TRANSPORT LOGISTICS (RF-5.1): Update Ida/Vuelta + check-in validation
     bad_checkin = await client.put(
         f"/api/v1/inscriptions/{insc_ids['Zapata, Lucas']}/transport",
