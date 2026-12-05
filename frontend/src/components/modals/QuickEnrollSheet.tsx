@@ -3,6 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { UserPlus } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { saacApi } from "@/lib/api";
+import {
+  cacheKeys,
+  getTotalPendingMutationsCount,
+  isLikelyNetworkError,
+  offlineDb,
+} from "@/lib/db";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { RolEvento, Sexo } from "@/types/saac";
@@ -18,7 +24,13 @@ const EVENT_ROLES: RolEvento[] = [
 ];
 
 export function QuickEnrollSheet() {
-  const { activeEventId, quickEnrollOpen, setQuickEnrollOpen } = useAppStore();
+  const {
+    activeEventId,
+    isOnline,
+    quickEnrollOpen,
+    setQuickEnrollOpen,
+    setPendingMutationsCount,
+  } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
@@ -38,21 +50,81 @@ export function QuickEnrollSheet() {
     if (!activeEventId) return;
 
     setSaving(true);
-    try {
-      await saacApi.createEnrollment({
+    const enrollPayload = {
+      evento_id: activeEventId,
+      persona: {
+        dni: dni.trim(),
+        nombre_completo: nombre.trim(),
+        fecha_nacimiento: fechaNac,
+        sexo,
+        tutor_nombre: tutorNombre.trim() || undefined,
+        tutor_telefono: tutorTelefono.trim() || undefined,
+      },
+      rol_evento: rolEvento,
+      va_colectivo_ida: vaIda,
+      va_colectivo_vuelta: vaVuelta,
+    };
+
+    const queueOfflineEnroll = async () => {
+      await offlineDb.pendingOfflineActions.add({
         evento_id: activeEventId,
+        type: "ENROLLMENT_CREATE",
+        payload: enrollPayload,
+        label: `Inscripción: ${enrollPayload.persona.nombre_completo}`,
+        queued_at: new Date().toISOString(),
+      });
+
+      const enrKey = cacheKeys.enrollments(activeEventId);
+      const enrSnap = await offlineDb.enrollments.get(enrKey);
+      const tempId = -Date.now();
+      const optimisticItem = {
+        id: tempId,
+        persona_id: tempId,
+        evento_id: activeEventId,
+        rol_evento: rolEvento,
+        estado_inscripcion: "Pendiente" as const,
+        estado_pago: "SIN_SALDO_A_FAVOR" as const,
+        tarifa_asignada: "0.00",
+        va_colectivo_ida: vaIda,
+        va_colectivo_vuelta: vaVuelta,
         persona: {
+          id: tempId,
           dni: dni.trim(),
           nombre_completo: nombre.trim(),
           fecha_nacimiento: fechaNac,
           sexo,
-          tutor_nombre: tutorNombre.trim() || undefined,
-          tutor_telefono: tutorTelefono.trim() || undefined,
+          tutor_nombre: tutorNombre.trim() || null,
+          tutor_telefono: tutorTelefono.trim() || null,
         },
-        rol_evento: rolEvento,
-        va_colectivo_ida: vaIda,
-        va_colectivo_vuelta: vaVuelta,
+      };
+      const nextList = [optimisticItem, ...(enrSnap?.data ?? [])];
+      await offlineDb.enrollments.put({
+        key: enrKey,
+        evento_id: activeEventId,
+        updated_at: new Date().toISOString(),
+        data: nextList,
       });
+      queryClient.setQueryData(["enrollments", activeEventId], nextList);
+
+      setPendingMutationsCount(await getTotalPendingMutationsCount());
+      showSnackbar({
+        message: `${nombre.trim()} guardado sin conexión (se sincronizará al volver la señal).`,
+        tone: "warning",
+      });
+      setNombre("");
+      setDni("");
+      setTutorNombre("");
+      setTutorTelefono("");
+      setQuickEnrollOpen(false);
+    };
+
+    try {
+      if (!isOnline) {
+        await queueOfflineEnroll();
+        return;
+      }
+
+      await saacApi.createEnrollment(enrollPayload);
 
       await Promise.all([
         queryClient.invalidateQueries({
@@ -79,6 +151,10 @@ export function QuickEnrollSheet() {
       setTutorTelefono("");
       setQuickEnrollOpen(false);
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await queueOfflineEnroll();
+        return;
+      }
       showSnackbar({
         message:
           err instanceof Error

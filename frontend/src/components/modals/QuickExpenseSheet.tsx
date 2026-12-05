@@ -3,6 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Calendar, DollarSign, Link2, Receipt, Tag } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { saacApi } from "@/lib/api";
+import {
+  cacheKeys,
+  getTotalPendingMutationsCount,
+  isLikelyNetworkError,
+  offlineDb,
+} from "@/lib/db";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { ExpenseCategory, MetodoPago } from "@/types/saac";
@@ -19,8 +25,13 @@ export const EXPENSE_CATEGORIES: Array<{
 ];
 
 export function QuickExpenseSheet() {
-  const { activeEventId, quickExpenseOpen, setQuickExpenseOpen } =
-    useAppStore();
+  const {
+    activeEventId,
+    isOnline,
+    quickExpenseOpen,
+    setQuickExpenseOpen,
+    setPendingMutationsCount,
+  } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
@@ -41,14 +52,124 @@ export function QuickExpenseSheet() {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) return;
 
     setSaving(true);
+    const expensePayload = {
+      event_id: activeEventId,
+      amount: numericAmount.toFixed(2),
+      concept: concept.trim(),
+      category,
+      payment_method: paymentMethod,
+      date: expenseDate,
+      receipt_url: receiptUrl.trim() || undefined,
+    };
+
+    const queueOfflineExpense = async () => {
+      await offlineDb.pendingOfflineActions.add({
+        evento_id: activeEventId,
+        type: "EXPENSE",
+        payload: expensePayload,
+        label: `Egreso: ${expensePayload.concept}`,
+        queued_at: new Date().toISOString(),
+      });
+
+      const expKey = cacheKeys.expenses(activeEventId);
+      const expSnap = await offlineDb.expenses.get(expKey);
+      const optimisticExpense = {
+        id: -Date.now(),
+        event_id: activeEventId,
+        amount: expensePayload.amount,
+        concept: `${expensePayload.concept} (pendiente sync)`,
+        category: expensePayload.category,
+        payment_method: expensePayload.payment_method,
+        date: expensePayload.date,
+        receipt_url: expensePayload.receipt_url ?? null,
+        created_by_id: null,
+        created_by_name: "Offline",
+        created_at: new Date().toISOString(),
+      };
+      const baseExp = expSnap?.data ?? {
+        evento_id: activeEventId,
+        total_count: 0,
+        total_egresos: "0.00",
+        desglose_por_categoria: {},
+        items: [],
+      };
+      const nextExp = {
+        ...baseExp,
+        total_count: baseExp.total_count + 1,
+        total_egresos: (
+          Number(baseExp.total_egresos || 0) + numericAmount
+        ).toFixed(2),
+        desglose_por_categoria: {
+          ...baseExp.desglose_por_categoria,
+          [category]: (
+            Number(baseExp.desglose_por_categoria[category] || 0) + numericAmount
+          ).toFixed(2),
+        },
+        items: [optimisticExpense, ...baseExp.items],
+      };
+      await offlineDb.expenses.put({
+        key: expKey,
+        evento_id: activeEventId,
+        updated_at: new Date().toISOString(),
+        data: nextExp,
+      });
+      queryClient.setQueryData(["expenses", activeEventId, "ALL"], nextExp);
+
+      const sumKey = cacheKeys.financialSummary(activeEventId);
+      const sumSnap = await offlineDb.financialSummaries.get(sumKey);
+      if (sumSnap) {
+        const d = sumSnap.data;
+        const currentByCat = d.egresos_por_categoria ?? {};
+        const nextSummary = {
+          ...d,
+          total_egresos: (
+            Number(d.total_egresos || 0) + numericAmount
+          ).toFixed(2),
+          balance_neto_caja: (
+            Number(d.balance_neto_caja || 0) - numericAmount
+          ).toFixed(2),
+          egresos_por_categoria: {
+            ...currentByCat,
+            [category]: (
+              Number(currentByCat[category] || 0) + numericAmount
+            ).toFixed(2),
+          },
+        };
+        await offlineDb.financialSummaries.put({
+          ...sumSnap,
+          updated_at: new Date().toISOString(),
+          data: nextSummary,
+        });
+        queryClient.setQueryData(
+          ["financial-summary", activeEventId],
+          nextSummary
+        );
+      }
+
+      setPendingMutationsCount(await getTotalPendingMutationsCount());
+      showSnackbar({
+        message: `Egreso "${concept.trim()}" guardado sin conexión (se sincronizará al volver la señal).`,
+        tone: "warning",
+      });
+      setAmount("");
+      setConcept("");
+      setReceiptUrl("");
+      setQuickExpenseOpen(false);
+    };
+
     try {
+      if (!isOnline) {
+        await queueOfflineExpense();
+        return;
+      }
+
       await saacApi.createExpense(activeEventId, {
-        amount: numericAmount.toFixed(2),
-        concept: concept.trim(),
-        category,
-        payment_method: paymentMethod,
-        date: expenseDate,
-        receipt_url: receiptUrl.trim() || undefined,
+        amount: expensePayload.amount,
+        concept: expensePayload.concept,
+        category: expensePayload.category,
+        payment_method: expensePayload.payment_method,
+        date: expensePayload.date,
+        receipt_url: expensePayload.receipt_url,
       });
 
       await Promise.all([
@@ -69,6 +190,10 @@ export function QuickExpenseSheet() {
       setReceiptUrl("");
       setQuickExpenseOpen(false);
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await queueOfflineExpense();
+        return;
+      }
       showSnackbar({
         message:
           err instanceof Error

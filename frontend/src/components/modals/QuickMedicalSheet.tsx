@@ -2,11 +2,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Phone, ShieldCheck } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useMedicalRecordsQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
+import {
+  cacheKeys,
+  getTotalPendingMutationsCount,
+  isLikelyNetworkError,
+  offlineDb,
+} from "@/lib/db";
 import { canAccessHealth, canEditHealth } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { GrupoSanguineo } from "@/types/saac";
 
@@ -23,11 +29,13 @@ const BLOOD_GROUPS: GrupoSanguineo[] = [
 ];
 
 export function QuickMedicalSheet() {
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const {
     activeEventId,
+    isOnline,
     quickMedicalInscriptionId,
     openQuickMedical,
+    setPendingMutationsCount,
   } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
@@ -70,21 +78,76 @@ export function QuickMedicalSheet() {
     event.preventDefault();
     if (!quickMedicalInscriptionId || !canWrite) return;
     setSaving(true);
-    try {
-      await saacApi.updateMedicalRecord(quickMedicalInscriptionId, {
-        obra_social: obraSocial || null,
-        numero_afiliado: numeroAfiliado || null,
-        grupo_sanguineo: (grupoSanguineo || null) as GrupoSanguineo | null,
-        alergias: alergias || null,
-        afecciones_cardiacas: afeccionesCardiacas || null,
-        afecciones_asmaticas: afeccionesAsmaticas || null,
-        restricciones_alimentarias: restriccionesAlimentarias || null,
-        menu_especial: menuEspecial || null,
-        tutor_nombre: tutorNombre || null,
-        tutor_telefono_emergencia: tutorTelefono || null,
-        dni_dorso_url: recordItem?.ficha_medica?.dni_dorso_url ?? null,
-        dni_reverso_url: recordItem?.ficha_medica?.dni_reverso_url ?? null,
+    const medicalPayload = {
+      obra_social: obraSocial || null,
+      numero_afiliado: numeroAfiliado || null,
+      grupo_sanguineo: (grupoSanguineo || null) as GrupoSanguineo | null,
+      alergias: alergias || null,
+      afecciones_cardiacas: afeccionesCardiacas || null,
+      afecciones_asmaticas: afeccionesAsmaticas || null,
+      restricciones_alimentarias: restriccionesAlimentarias || null,
+      menu_especial: menuEspecial || null,
+      tutor_nombre: tutorNombre || null,
+      tutor_telefono_emergencia: tutorTelefono || null,
+      dni_dorso_url: recordItem?.ficha_medica?.dni_dorso_url ?? null,
+      dni_reverso_url: recordItem?.ficha_medica?.dni_reverso_url ?? null,
+    };
+
+    const queueOfflineMedical = async () => {
+      if (!activeEventId) return;
+      await offlineDb.pendingOfflineActions.add({
+        evento_id: activeEventId,
+        type: "MEDICAL_UPDATE",
+        payload: {
+          inscription_id: quickMedicalInscriptionId,
+          data: medicalPayload,
+        },
+        label: `Ficha médica: ${recordItem?.nombre_completo ?? `#${quickMedicalInscriptionId}`}`,
+        queued_at: new Date().toISOString(),
       });
+      const key = cacheKeys.medical(activeEventId);
+      const snap = await offlineDb.medicalRecords.get(key);
+      if (snap) {
+        const nextItems = snap.data.items.map((item) =>
+          item.inscripcion_id === quickMedicalInscriptionId
+            ? {
+                ...item,
+                ficha_medica: {
+                  ...(item.ficha_medica ?? {
+                    id: -Date.now(),
+                    persona_id: item.persona_id,
+                  }),
+                  ...medicalPayload,
+                },
+              }
+            : item
+        );
+        const nextData = { ...snap.data, items: nextItems };
+        await offlineDb.medicalRecords.put({
+          ...snap,
+          updated_at: new Date().toISOString(),
+          data: nextData,
+        });
+        queryClient.setQueryData(["medical-records", activeEventId], nextData);
+      }
+      setPendingMutationsCount(await getTotalPendingMutationsCount());
+      showSnackbar({
+        message:
+          "Ficha médica guardada sin conexión (se sincronizará al volver la señal).",
+        tone: "warning",
+      });
+      openQuickMedical(null);
+    };
+
+    try {
+      if (!isOnline) {
+        await queueOfflineMedical();
+        return;
+      }
+      await saacApi.updateMedicalRecord(
+        quickMedicalInscriptionId,
+        medicalPayload
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["medical-records"] }),
         queryClient.invalidateQueries({ queryKey: ["kitchen-summary"] }),
@@ -95,6 +158,10 @@ export function QuickMedicalSheet() {
       });
       openQuickMedical(null);
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await queueOfflineMedical();
+        return;
+      }
       showSnackbar({
         message:
           err instanceof Error
@@ -115,7 +182,7 @@ export function QuickMedicalSheet() {
       subtitle={
         recordItem
           ? `DNI ${recordItem.dni} · ${recordItem.edad} años · ${recordItem.rol_evento}`
-          : "Información de salud protegida por RBAC"
+          : "Información de salud y alertas médicas"
       }
       maxWidthClass="md:max-w-2xl"
     >

@@ -5,6 +5,13 @@ import { BottomSheet } from "@/components/ui/BottomSheet";
 import { triggerPaymentCelebration } from "@/components/ui/CelebrationBurst";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
+import {
+  cacheKeys,
+  getTotalPendingMutationsCount,
+  isLikelyNetworkError,
+  offlineDb,
+  type OfflineActionType,
+} from "@/lib/db";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -15,8 +22,10 @@ type MovementTab = "payment" | "sales" | "offering";
 export function QuickPaymentSheet() {
   const {
     activeEventId,
+    isOnline,
     quickPaymentInscriptionId,
     openQuickPayment,
+    setPendingMutationsCount,
   } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
@@ -57,8 +66,163 @@ export function QuickPaymentSheet() {
     }
 
     setSubmitting(true);
+    const normalizedAmount = numericAmount.toFixed(2);
+    const queueOfflineMovement = async () => {
+      const actionType: OfflineActionType =
+        tab === "payment"
+          ? "PAYMENT"
+          : tab === "sales"
+          ? "SALES_CREDIT"
+          : "OFFERING";
+      const payload =
+        tab === "payment"
+          ? {
+              inscripcion_id: inscriptionId,
+              monto: normalizedAmount,
+              metodo_pago: metodoPago,
+              fecha_pago: fecha,
+              comprobante: comprobante.trim() || undefined,
+            }
+          : tab === "sales"
+          ? {
+              inscripcion_id: inscriptionId,
+              actividad: actividad.trim(),
+              monto: normalizedAmount,
+              fecha_acreditacion: fecha,
+            }
+          : {
+              inscripcion_id: inscriptionId,
+              monto: normalizedAmount,
+              motivo: motivo.trim(),
+              fecha_asignacion: fecha,
+            };
+
+      await offlineDb.pendingOfflineActions.add({
+        evento_id: activeEventId ?? 0,
+        type: actionType,
+        payload,
+        label: `Movimiento financiero ($${normalizedAmount})`,
+        queued_at: new Date().toISOString(),
+      });
+
+      // Optimistically reflect in cached financial summary & statement
+      if (activeEventId) {
+        const sumKey = cacheKeys.financialSummary(activeEventId);
+        const sumSnap = await offlineDb.financialSummaries.get(sumKey);
+        if (sumSnap) {
+          const d = sumSnap.data;
+          const nextSummary = {
+            ...d,
+            total_pagos_directos: (
+              Number(d.total_pagos_directos || 0) +
+              (tab === "payment" ? numericAmount : 0)
+            ).toFixed(2),
+            total_efectivo: (
+              Number(d.total_efectivo || 0) +
+              (tab === "payment" && metodoPago === "EFECTIVO"
+                ? numericAmount
+                : 0)
+            ).toFixed(2),
+            total_transferencias: (
+              Number(d.total_transferencias || 0) +
+              (tab === "payment" && metodoPago === "TRANSFERENCIA"
+                ? numericAmount
+                : 0)
+            ).toFixed(2),
+            total_ventas_autogestion: (
+              Number(d.total_ventas_autogestion || 0) +
+              (tab === "sales" ? numericAmount : 0)
+            ).toFixed(2),
+            total_ofrendas_asignadas: (
+              Number(d.total_ofrendas_asignadas || 0) +
+              (tab === "offering" ? numericAmount : 0)
+            ).toFixed(2),
+            total_recaudado_imputado: (
+              Number(d.total_recaudado_imputado || 0) + numericAmount
+            ).toFixed(2),
+            total_ingresos: (
+              Number(d.total_ingresos || 0) + numericAmount
+            ).toFixed(2),
+            balance_neto_caja: (
+              Number(d.balance_neto_caja || 0) + numericAmount
+            ).toFixed(2),
+            saldo_pendiente_global: Math.max(
+              0,
+              Number(d.saldo_pendiente_global || 0) - numericAmount
+            ).toFixed(2),
+          };
+          await offlineDb.financialSummaries.put({
+            ...sumSnap,
+            updated_at: new Date().toISOString(),
+            data: nextSummary,
+          });
+          queryClient.setQueryData(
+            ["financial-summary", activeEventId],
+            nextSummary
+          );
+        }
+      }
+
+      const stmtKey = cacheKeys.accountStatement(inscriptionId);
+      const stmtSnap = await offlineDb.accountStatements.get(stmtKey);
+      if (stmtSnap) {
+        const s = stmtSnap.data;
+        const nextAccredited = Number(s.total_acreditado || 0) + numericAmount;
+        const nextPending = Math.max(
+          0,
+          Number(s.saldo_faltante || 0) - numericAmount
+        );
+        const nextStmt = {
+          ...s,
+          total_acreditado: nextAccredited.toFixed(2),
+          saldo_faltante: nextPending.toFixed(2),
+          movimientos: [
+            {
+              movimiento_id: -Date.now(),
+              tipo:
+                tab === "payment"
+                  ? ("PAGO_DIRECTO" as const)
+                  : tab === "sales"
+                  ? ("CREDITO_VENTA" as const)
+                  : ("SUBSIDIO_OFRENDA" as const),
+              monto: normalizedAmount,
+              fecha,
+              descripcion:
+                tab === "payment"
+                  ? `${metodoPago} (pendiente sync)`
+                  : tab === "sales"
+                  ? `${actividad.trim()} (pendiente sync)`
+                  : `${motivo.trim()} (pendiente sync)`,
+              metodo_pago: tab === "payment" ? metodoPago : null,
+            },
+            ...s.movimientos,
+          ],
+        };
+        await offlineDb.accountStatements.put({
+          ...stmtSnap,
+          updated_at: new Date().toISOString(),
+          data: nextStmt,
+        });
+        queryClient.setQueryData(["statement", inscriptionId], nextStmt);
+      }
+
+      setPendingMutationsCount(await getTotalPendingMutationsCount());
+      showSnackbar({
+        message:
+          "Movimiento guardado sin conexión (se sincronizará automáticamente al volver la señal).",
+        tone: "warning",
+      });
+      setMonto("");
+      setComprobante("");
+      openQuickPayment(null);
+    };
+
     try {
-      const normalizedAmount = numericAmount.toFixed(2);
+      if (!isOnline) {
+        await queueOfflineMovement();
+        return;
+      }
+
       if (tab === "payment") {
         await saacApi.createPayment({
           inscripcion_id: inscriptionId,
@@ -116,6 +280,10 @@ export function QuickPaymentSheet() {
       setComprobante("");
       openQuickPayment(null);
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await queueOfflineMovement();
+        return;
+      }
       showSnackbar({
         message:
           err instanceof Error

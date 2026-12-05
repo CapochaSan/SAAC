@@ -10,7 +10,7 @@ import { InstallPWABanner } from "@/components/ui/InstallPWABanner";
 import { OnboardingWalkthrough } from "@/components/ui/OnboardingWalkthrough";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
-import { offlineDb } from "@/lib/db";
+import { getTotalPendingMutationsCount } from "@/lib/db";
 import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { CampersPage } from "@/pages/CampersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -126,8 +126,7 @@ export function App() {
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
-    offlineDb.pendingTransportMutations
-      .count()
+    getTotalPendingMutationsCount()
       .then(setPendingMutationsCount)
       .catch(() => {});
 

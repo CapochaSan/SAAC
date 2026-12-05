@@ -1,26 +1,40 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { saacApi } from "@/lib/api";
-import { cacheKeys, offlineDb } from "@/lib/db";
 import {
+  cacheKeys,
+  getTotalPendingMutationsCount,
+  offlineDb,
+  type OfflineEnrollmentAttendancePayload,
+  type OfflineEnrollmentCreatePayload,
+  type OfflineEnrollmentUpdatePayload,
+  type OfflineExpensePayload,
+  type OfflineMedicalUpdatePayload,
+  type OfflineOfferingPayload,
+  type OfflinePaymentPayload,
+  type OfflineSalesCreditPayload,
+} from "@/lib/db";
+import {
+  canAccessFinance,
   canAccessHealth,
   canAccessLogistics,
 } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
-import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { TipoGrupo } from "@/types/saac";
 
 /**
  * Hook managing "Modo Campamento Offline" (IndexedDB via Dexie.js):
- * - Snapshots critical camp rosters (Bus, Medical Records, Kitchen Summary,
- *   Insurance Roster, Subgroups, Enrollments) for 100% offline use in the field.
- * - Flushes queued offline bus check-in mutations automatically when reconnecting.
+ * - Snapshots ALL event data (Finances, Expenses, Pending Balances, Campers/Enrollments,
+ *   Bus Roster, Medical Records, Kitchen Summary, Insurance Roster, Subgroups).
+ * - Flushes queued offline mutations (Bus check-ins, Payments, Sales Credits, Offerings,
+ *   Expenses, Camper creates/edits/attendance, Medical updates) automatically on reconnect.
  */
 export function useOfflineSync() {
   const [isSyncing, setIsSyncing] = useState(false);
   const queryClient = useQueryClient();
-  const roles = useAuthStore((s) => s.roles);
+  const roles = useEffectiveRoles();
   const {
     activeEventId,
     campOfflineMode,
@@ -31,14 +45,37 @@ export function useOfflineSync() {
   const showSnackbar = useSnackbarStore((s) => s.show);
 
   const flushPendingMutations = useCallback(async () => {
-    const pending = await offlineDb.pendingTransportMutations.toArray();
-    if (pending.length === 0) {
+    const [pendingTransport, pendingActions] = await Promise.all([
+      offlineDb.pendingTransportMutations.toArray(),
+      offlineDb.pendingOfflineActions.orderBy("id").toArray(),
+    ]);
+
+    if (pendingTransport.length === 0 && pendingActions.length === 0) {
       setPendingMutationsCount(0);
       return 0;
     }
 
     let synced = 0;
-    for (const item of pending) {
+
+    // 1. Flush queued bus check-in mutations (coalesced per inscripcion_id)
+    const latestTransportByInscription = new Map<
+      number,
+      { ids: number[]; item: (typeof pendingTransport)[number] }
+    >();
+    for (const item of pendingTransport) {
+      const existing = latestTransportByInscription.get(item.inscripcion_id);
+      if (existing) {
+        if (item.id !== undefined) existing.ids.push(item.id);
+        existing.item = item;
+      } else {
+        latestTransportByInscription.set(item.inscripcion_id, {
+          ids: item.id !== undefined ? [item.id] : [],
+          item,
+        });
+      }
+    }
+
+    for (const { ids, item } of latestTransportByInscription.values()) {
       try {
         await saacApi.updateTransport(item.inscripcion_id, {
           viaja_ida: item.viaja_ida,
@@ -47,8 +84,8 @@ export function useOfflineSync() {
           check_in_vuelta: item.check_in_vuelta,
           observaciones: item.observaciones,
         });
-        if (item.id !== undefined) {
-          await offlineDb.pendingTransportMutations.delete(item.id);
+        if (ids.length > 0) {
+          await offlineDb.pendingTransportMutations.bulkDelete(ids);
         }
         synced += 1;
       } catch {
@@ -57,12 +94,83 @@ export function useOfflineSync() {
       }
     }
 
-    const remaining = await offlineDb.pendingTransportMutations.count();
+    // 2. Flush queued Finance / Campers / Medical mutations in FIFO order
+    for (const action of pendingActions) {
+      try {
+        switch (action.type) {
+          case "PAYMENT": {
+            const p = action.payload as OfflinePaymentPayload;
+            await saacApi.createPayment(p);
+            break;
+          }
+          case "SALES_CREDIT": {
+            const p = action.payload as OfflineSalesCreditPayload;
+            await saacApi.createSalesCredit(p);
+            break;
+          }
+          case "OFFERING": {
+            const p = action.payload as OfflineOfferingPayload;
+            await saacApi.assignOffering(p);
+            break;
+          }
+          case "EXPENSE": {
+            const p = action.payload as OfflineExpensePayload;
+            await saacApi.createExpense(p.event_id, {
+              amount: p.amount,
+              concept: p.concept,
+              category: p.category,
+              payment_method: p.payment_method,
+              date: p.date,
+              receipt_url: p.receipt_url,
+            });
+            break;
+          }
+          case "ENROLLMENT_CREATE": {
+            const p = action.payload as OfflineEnrollmentCreatePayload;
+            await saacApi.createEnrollment(p);
+            break;
+          }
+          case "ENROLLMENT_UPDATE": {
+            const p = action.payload as OfflineEnrollmentUpdatePayload;
+            await saacApi.updateEnrollment(p.enrollment_id, p.data);
+            break;
+          }
+          case "ENROLLMENT_ATTENDANCE": {
+            const p = action.payload as OfflineEnrollmentAttendancePayload;
+            await saacApi.toggleEnrollmentAttendance(p.enrollment_id, p.asiste);
+            break;
+          }
+          case "MEDICAL_UPDATE": {
+            const p = action.payload as OfflineMedicalUpdatePayload;
+            await saacApi.updateMedicalRecord(p.inscription_id, p.data);
+            break;
+          }
+        }
+        if (action.id !== undefined) {
+          await offlineDb.pendingOfflineActions.delete(action.id);
+        }
+        synced += 1;
+      } catch {
+        // Stop on network failure so order is preserved
+        break;
+      }
+    }
+
+    const remaining = await getTotalPendingMutationsCount();
     setPendingMutationsCount(remaining);
     if (synced > 0) {
-      queryClient.invalidateQueries({ queryKey: ["transport"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["transport"] }),
+        queryClient.invalidateQueries({ queryKey: ["enrollments"] }),
+        queryClient.invalidateQueries({ queryKey: ["financial-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["expenses"] }),
+        queryClient.invalidateQueries({ queryKey: ["pending-balances"] }),
+        queryClient.invalidateQueries({ queryKey: ["statement"] }),
+        queryClient.invalidateQueries({ queryKey: ["medical-records"] }),
+        queryClient.invalidateQueries({ queryKey: ["kitchen-summary"] }),
+      ]);
       showSnackbar({
-        message: `Se sincronizaron ${synced} pases de lista de colectivo pendientes.`,
+        message: `Se sincronizaron ${synced} cambios guardados sin conexión.`,
         tone: "success",
       });
     }
@@ -90,6 +198,35 @@ export function useOfflineSync() {
         });
 
         const tasks: Array<Promise<unknown>> = [];
+
+        if (canAccessFinance(roles)) {
+          tasks.push(
+            saacApi.getFinancialSummary(eventId).then((data) =>
+              offlineDb.financialSummaries.put({
+                key: cacheKeys.financialSummary(eventId),
+                evento_id: eventId,
+                updated_at: now,
+                data,
+              })
+            ),
+            saacApi.listExpenses(eventId, "ALL").then((data) =>
+              offlineDb.expenses.put({
+                key: cacheKeys.expenses(eventId),
+                evento_id: eventId,
+                updated_at: now,
+                data,
+              })
+            ),
+            saacApi.getPendingBalances(eventId).then((data) =>
+              offlineDb.pendingBalances.put({
+                key: cacheKeys.pendingBalances(eventId),
+                evento_id: eventId,
+                updated_at: now,
+                data,
+              })
+            )
+          );
+        }
 
         if (canAccessHealth(roles)) {
           tasks.push(
@@ -157,7 +294,7 @@ export function useOfflineSync() {
         setCampOfflineMode(true);
         showSnackbar({
           message:
-            "Modo Campamento Offline activado: colectivo, fichas médicas y seguro guardados localmente.",
+            "Modo Campamento Offline activado: finanzas, campamentistas, grupos, colectivo y salud guardados localmente.",
           tone: "success",
         });
       } catch (err) {

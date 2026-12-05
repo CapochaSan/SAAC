@@ -2,7 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { saacApi } from "@/lib/api";
 import { cacheKeys, offlineDb } from "@/lib/db";
 import { useAppStore } from "@/store/useAppStore";
-import type { ExpenseCategory, TipoGrupo } from "@/types/saac";
+import type {
+  AccountStatementDTO,
+  EventFinancialSummaryDTO,
+  ExpenseCategory,
+  ExpenseListDTO,
+  PendingBalancesDTO,
+  TipoGrupo,
+} from "@/types/saac";
 
 /**
  * Offline-resilient React Query hooks:
@@ -68,10 +75,55 @@ export function useFinancialSummaryQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  return useQuery({
+  const isOnline = useAppStore((s) => s.isOnline);
+  return useQuery<EventFinancialSummaryDTO>({
     queryKey: ["financial-summary", eventId],
     enabled: Boolean(eventId) && enabled,
-    queryFn: () => saacApi.getFinancialSummary(eventId!),
+    queryFn: async () => {
+      const key = cacheKeys.financialSummary(eventId!);
+      if (isOnline) {
+        try {
+          const data = await saacApi.getFinancialSummary(eventId!);
+          await offlineDb.financialSummaries.put({
+            key,
+            evento_id: eventId!,
+            updated_at: new Date().toISOString(),
+            data,
+          });
+          return data;
+        } catch (err) {
+          const cached = await offlineDb.financialSummaries.get(key);
+          if (cached) return cached.data;
+          throw err;
+        }
+      }
+      const cached = await offlineDb.financialSummaries.get(key);
+      if (cached) return cached.data;
+      return {
+        evento_id: eventId!,
+        evento_nombre: "Modo Offline",
+        costo_base: "0.00",
+        total_inscriptos: 0,
+        presupuesto_total_evento: "0.00",
+        total_efectivo: "0.00",
+        total_transferencias: "0.00",
+        total_pagos_directos: "0.00",
+        total_ventas_autogestion: "0.00",
+        total_ofrendas_pozo: "0.00",
+        total_ofrendas_asignadas: "0.00",
+        total_ofrendas_sin_asignar: "0.00",
+        total_recaudado_imputado: "0.00",
+        saldo_pendiente_global: "0.00",
+        porcentaje_ejecucion_presupuesto: "0.00",
+        distribucion_estados: {},
+        total_ingresos: "0.00",
+        total_egresos: "0.00",
+        balance_neto_caja: "0.00",
+        egresos_efectivo: "0.00",
+        egresos_transferencia: "0.00",
+        egresos_por_categoria: {},
+      };
+    },
   });
 }
 
@@ -80,10 +132,70 @@ export function useExpensesQuery(
   category: ExpenseCategory | "ALL",
   enabled: boolean
 ) {
-  return useQuery({
+  const isOnline = useAppStore((s) => s.isOnline);
+  return useQuery<ExpenseListDTO>({
     queryKey: ["expenses", eventId, category],
     enabled: Boolean(eventId) && enabled,
-    queryFn: () => saacApi.listExpenses(eventId!, category),
+    queryFn: async () => {
+      const key = cacheKeys.expenses(eventId!);
+      if (isOnline) {
+        try {
+          const data = await saacApi.listExpenses(eventId!, category);
+          if (category === "ALL") {
+            await offlineDb.expenses.put({
+              key,
+              evento_id: eventId!,
+              updated_at: new Date().toISOString(),
+              data,
+            });
+          }
+          return data;
+        } catch (err) {
+          const cached = await offlineDb.expenses.get(key);
+          if (cached) {
+            if (category === "ALL") return cached.data;
+            const filtered = cached.data.items.filter(
+              (item) => item.category === category
+            );
+            const sum = filtered.reduce(
+              (acc, item) => acc + Number(item.amount || 0),
+              0
+            );
+            return {
+              ...cached.data,
+              total_count: filtered.length,
+              total_egresos: sum.toFixed(2),
+              items: filtered,
+            };
+          }
+          throw err;
+        }
+      }
+      const cached = await offlineDb.expenses.get(key);
+      if (!cached) {
+        return {
+          evento_id: eventId!,
+          total_count: 0,
+          total_egresos: "0.00",
+          desglose_por_categoria: {},
+          items: [],
+        };
+      }
+      if (category === "ALL") return cached.data;
+      const filtered = cached.data.items.filter(
+        (item) => item.category === category
+      );
+      const sum = filtered.reduce(
+        (acc, item) => acc + Number(item.amount || 0),
+        0
+      );
+      return {
+        ...cached.data,
+        total_count: filtered.length,
+        total_egresos: sum.toFixed(2),
+        items: filtered,
+      };
+    },
   });
 }
 
@@ -91,10 +203,38 @@ export function usePendingBalancesQuery(
   eventId: number | null,
   enabled: boolean
 ) {
-  return useQuery({
+  const isOnline = useAppStore((s) => s.isOnline);
+  return useQuery<PendingBalancesDTO>({
     queryKey: ["pending-balances", eventId],
     enabled: Boolean(eventId) && enabled,
-    queryFn: () => saacApi.getPendingBalances(eventId!),
+    queryFn: async () => {
+      const key = cacheKeys.pendingBalances(eventId!);
+      if (isOnline) {
+        try {
+          const data = await saacApi.getPendingBalances(eventId!);
+          await offlineDb.pendingBalances.put({
+            key,
+            evento_id: eventId!,
+            updated_at: new Date().toISOString(),
+            data,
+          });
+          return data;
+        } catch (err) {
+          const cached = await offlineDb.pendingBalances.get(key);
+          if (cached) return cached.data;
+          throw err;
+        }
+      }
+      const cached = await offlineDb.pendingBalances.get(key);
+      return (
+        cached?.data ?? {
+          evento_id: eventId!,
+          total_pendientes: 0,
+          total_deuda_acumulada: "0.00",
+          items: [],
+        }
+      );
+    },
   });
 }
 
@@ -102,10 +242,67 @@ export function useAccountStatementQuery(
   inscriptionId: number | null,
   enabled = true
 ) {
-  return useQuery({
+  const isOnline = useAppStore((s) => s.isOnline);
+  const activeEventId = useAppStore((s) => s.activeEventId);
+  return useQuery<AccountStatementDTO>({
     queryKey: ["statement", inscriptionId],
     enabled: Boolean(inscriptionId) && enabled,
-    queryFn: () => saacApi.getInscriptionStatement(inscriptionId!),
+    queryFn: async () => {
+      const key = cacheKeys.accountStatement(inscriptionId!);
+      if (isOnline) {
+        try {
+          const data = await saacApi.getInscriptionStatement(inscriptionId!);
+          await offlineDb.accountStatements.put({
+            key,
+            evento_id: activeEventId ?? 0,
+            updated_at: new Date().toISOString(),
+            data,
+          });
+          return data;
+        } catch (err) {
+          const cached = await offlineDb.accountStatements.get(key);
+          if (cached) return cached.data;
+          throw err;
+        }
+      }
+      const cached = await offlineDb.accountStatements.get(key);
+      if (cached) return cached.data;
+
+      // Fallback lightweight statement from cached enrollments / pending balances
+      if (activeEventId) {
+        const [enrSnap, pendSnap] = await Promise.all([
+          offlineDb.enrollments.get(cacheKeys.enrollments(activeEventId)),
+          offlineDb.pendingBalances.get(
+            cacheKeys.pendingBalances(activeEventId)
+          ),
+        ]);
+        const enr = enrSnap?.data.find((item) => item.id === inscriptionId);
+        const pend = pendSnap?.data.items.find(
+          (item) => item.inscripcion_id === inscriptionId
+        );
+        if (enr) {
+          return {
+            inscripcion_id: enr.id,
+            evento_id: enr.evento_id,
+            persona_id: enr.persona_id,
+            persona_nombre:
+              enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`,
+            persona_dni: enr.persona?.dni ?? "-",
+            rol_evento: enr.rol_evento,
+            tarifa_asignada: pend?.tarifa_asignada ?? enr.tarifa_asignada ?? "0.00",
+            total_pagos_directos: pend?.total_pagos_directos ?? "0.00",
+            total_credito_ventas: pend?.total_credito_ventas ?? "0.00",
+            total_subsidio_ofrendas: pend?.total_subsidio_ofrendas ?? "0.00",
+            total_acreditado: pend?.total_acreditado ?? "0.00",
+            saldo_faltante: pend?.saldo_faltante ?? "0.00",
+            porcentaje_cubierto: pend?.porcentaje_cubierto ?? "0.00",
+            estado_pago: enr.estado_pago,
+            movimientos: [],
+          };
+        }
+      }
+      throw new Error("Estado de cuenta no disponible offline todavía.");
+    },
   });
 }
 

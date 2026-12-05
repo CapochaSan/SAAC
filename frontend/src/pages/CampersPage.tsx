@@ -15,6 +15,12 @@ import { PaymentStatusBadge, StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
+import {
+  cacheKeys,
+  getTotalPendingMutationsCount,
+  isLikelyNetworkError,
+  offlineDb,
+} from "@/lib/db";
 import { formatDateAR, formatDNI } from "@/lib/format";
 import { canManageSubgroups, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
@@ -49,7 +55,12 @@ function calcAge(birthISO?: string | null): number | null {
 export function CampersPage() {
   const effectiveRoles = useEffectiveRoles();
   const canEdit = canManageSubgroups(effectiveRoles);
-  const { activeEventId, setQuickEnrollOpen } = useAppStore();
+  const {
+    activeEventId,
+    isOnline,
+    setQuickEnrollOpen,
+    setPendingMutationsCount,
+  } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
@@ -110,20 +121,80 @@ export function CampersPage() {
     e.preventDefault();
     if (!editing) return;
     setSaving(true);
-    try {
-      await saacApi.updateEnrollment(editing.id, {
-        nombre_completo: editNombre.trim(),
-        dni: editDni.trim(),
-        fecha_nacimiento: editFechaNac || undefined,
-        sexo: editSexo,
-        direccion: editDireccion.trim(),
-        tutor_nombre: editTutorNombre.trim(),
-        tutor_telefono: editTutorTel.trim(),
-        rol_evento: editRol,
-        va_colectivo_ida: editIda,
-        va_colectivo_vuelta: editVuelta,
-        estado_inscripcion: editNoAsiste ? "Cancelada" : "Pendiente",
+    const updateData = {
+      nombre_completo: editNombre.trim(),
+      dni: editDni.trim(),
+      fecha_nacimiento: editFechaNac || undefined,
+      sexo: editSexo,
+      direccion: editDireccion.trim(),
+      tutor_nombre: editTutorNombre.trim(),
+      tutor_telefono: editTutorTel.trim(),
+      rol_evento: editRol,
+      va_colectivo_ida: editIda,
+      va_colectivo_vuelta: editVuelta,
+      estado_inscripcion: (editNoAsiste ? "Cancelada" : "Pendiente") as
+        | "Cancelada"
+        | "Pendiente",
+    };
+
+    const queueOfflineEdit = async () => {
+      if (!activeEventId) return;
+      await offlineDb.pendingOfflineActions.add({
+        evento_id: activeEventId,
+        type: "ENROLLMENT_UPDATE",
+        payload: { enrollment_id: editing.id, data: updateData },
+        label: `Editar datos: ${updateData.nombre_completo}`,
+        queued_at: new Date().toISOString(),
       });
+      const key = cacheKeys.enrollments(activeEventId);
+      const snap = await offlineDb.enrollments.get(key);
+      if (snap) {
+        const nextList = snap.data.map((item) =>
+          item.id === editing.id
+            ? {
+                ...item,
+                rol_evento: editRol,
+                va_colectivo_ida: editIda,
+                va_colectivo_vuelta: editVuelta,
+                estado_inscripcion: updateData.estado_inscripcion,
+                persona: item.persona
+                  ? {
+                      ...item.persona,
+                      nombre_completo: updateData.nombre_completo,
+                      dni: updateData.dni,
+                      fecha_nacimiento:
+                        updateData.fecha_nacimiento ??
+                        item.persona.fecha_nacimiento,
+                      sexo: editSexo,
+                      direccion: updateData.direccion,
+                      tutor_nombre: updateData.tutor_nombre,
+                      tutor_telefono: updateData.tutor_telefono,
+                    }
+                  : item.persona,
+              }
+            : item
+        );
+        await offlineDb.enrollments.put({
+          ...snap,
+          updated_at: new Date().toISOString(),
+          data: nextList,
+        });
+        queryClient.setQueryData(["enrollments", activeEventId], nextList);
+      }
+      setPendingMutationsCount(await getTotalPendingMutationsCount());
+      setEditing(null);
+      showSnackbar({
+        message: `Cambios de ${updateData.nombre_completo} guardados sin conexión (se sincronizarán al volver la señal).`,
+        tone: "warning",
+      });
+    };
+
+    try {
+      if (!isOnline) {
+        await queueOfflineEdit();
+        return;
+      }
+      await saacApi.updateEnrollment(editing.id, updateData);
       await invalidateAll();
       setEditing(null);
       showSnackbar({
@@ -131,6 +202,10 @@ export function CampersPage() {
         tone: "success",
       });
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await queueOfflineEdit();
+        return;
+      }
       showSnackbar({
         message:
           err instanceof Error
@@ -146,7 +221,48 @@ export function CampersPage() {
   const handleToggleAttendance = async (enr: EnrollmentDTO) => {
     const isCurrentlyAbsent = enr.estado_inscripcion === "Cancelada";
     const nextAsiste = isCurrentlyAbsent;
+
+    const queueOfflineAttendance = async () => {
+      if (!activeEventId) return;
+      await offlineDb.pendingOfflineActions.add({
+        evento_id: activeEventId,
+        type: "ENROLLMENT_ATTENDANCE",
+        payload: { enrollment_id: enr.id, asiste: nextAsiste },
+        label: `Asistencia: ${enr.persona?.nombre_completo ?? `#${enr.id}`}`,
+        queued_at: new Date().toISOString(),
+      });
+      const key = cacheKeys.enrollments(activeEventId);
+      const snap = await offlineDb.enrollments.get(key);
+      if (snap) {
+        const nextList = snap.data.map((item) =>
+          item.id === enr.id
+            ? {
+                ...item,
+                estado_inscripcion: nextAsiste
+                  ? ("Pendiente" as const)
+                  : ("Cancelada" as const),
+              }
+            : item
+        );
+        await offlineDb.enrollments.put({
+          ...snap,
+          updated_at: new Date().toISOString(),
+          data: nextList,
+        });
+        queryClient.setQueryData(["enrollments", activeEventId], nextList);
+      }
+      setPendingMutationsCount(await getTotalPendingMutationsCount());
+      showSnackbar({
+        message: `${enr.persona?.nombre_completo ?? "Participante"} actualizado sin conexión (se sincronizará al volver la señal).`,
+        tone: "warning",
+      });
+    };
+
     try {
+      if (!isOnline) {
+        await queueOfflineAttendance();
+        return;
+      }
       await saacApi.toggleEnrollmentAttendance(enr.id, nextAsiste);
       await invalidateAll();
       showSnackbar({
@@ -156,6 +272,10 @@ export function CampersPage() {
         tone: "info",
       });
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        await queueOfflineAttendance();
+        return;
+      }
       showSnackbar({
         message:
           err instanceof Error
