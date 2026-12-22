@@ -5,6 +5,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import inspect, text
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +23,32 @@ from app.core.exceptions import (
 )
 
 
+def _ensure_schema_columns(sync_conn) -> None:
+    """Idempotently add new nullable columns to existing tables when missing."""
+    inspector = inspect(sync_conn)
+    if "persons" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("persons")}
+        if "sami_persona_id" not in cols:
+            sync_conn.execute(
+                text("ALTER TABLE persons ADD COLUMN sami_persona_id VARCHAR(64)")
+            )
+        indexes = {idx["name"] for idx in inspector.get_indexes("persons")}
+        if "ix_persons_sami_persona_id" not in indexes:
+            sync_conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_persons_sami_persona_id "
+                    "ON persons (sami_persona_id)"
+                )
+            )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup (ensure new ORM tables exist) and graceful shutdown."""
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_ensure_schema_columns)
     except Exception as exc:
         logger.warning("No se pudo ejecutar create_all al iniciar: %s", exc)
     yield

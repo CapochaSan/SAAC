@@ -68,9 +68,34 @@ export function EventSettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const [samiModalOpen, setSamiModalOpen] = useState(false);
   const [sendSamiModalOpen, setSendSamiModalOpen] = useState(false);
+  const [registeringParticipations, setRegisteringParticipations] =
+    useState(false);
   const [settingsTab, setSettingsTab] = useState<
     "general" | "importacion" | "peligro"
   >("general");
+
+  const handleRegisterSamiParticipations = async () => {
+    if (!currentEvent || registeringParticipations) return;
+    setRegisteringParticipations(true);
+    try {
+      const res = await saacApi.registerSamiParticipations(currentEvent.id);
+      const totalRegistrados = res.registrados + res.yaRegistrados;
+      showSnackbar({
+        message: `Se registró la participación de ${totalRegistrados} personas en SAMI (${res.omitidosSinVinculo} omitidas por no estar vinculadas)`,
+        tone: "success",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo registrar la participación en SAMI.",
+        tone: "error",
+      });
+    } finally {
+      setRegisteringParticipations(false);
+    }
+  };
 
   // Excel Dropzone Import state (Phase 9)
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -526,6 +551,17 @@ export function EventSettingsPage() {
                   >
                     <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
                     Sincronizar con SAMI
+                  </button>
+                  <button
+                    type="button"
+                    disabled={registeringParticipations}
+                    onClick={handleRegisterSamiParticipations}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                    {registeringParticipations
+                      ? "Registrando en SAMI..."
+                      : "Registrar participación en SAMI"}
                   </button>
                 </div>
               )}

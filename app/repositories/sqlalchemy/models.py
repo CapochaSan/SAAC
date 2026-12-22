@@ -172,6 +172,9 @@ class PersonModel(Base):
     __tablename__ = "persons"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sami_persona_id: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, index=True
+    )
     dni: Mapped[str] = mapped_column(
         String(20), unique=True, nullable=False, index=True
     )

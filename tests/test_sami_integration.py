@@ -278,11 +278,28 @@ async def test_sami_candidates_proxy_and_import_from_sami(
                 ],
             }
 
+    class MockSamiParticipacionesResponse:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {
+                "registrados": 2,
+                "yaRegistrados": 0,
+                "noEncontrados": 0,
+                "datosCompletados": 1,
+                "detalle": [],
+            }
+
+    captured_participaciones_payload: dict = {}
     orig_post = httpx.AsyncClient.post
 
     async def mock_post(self, url, *args, **kwargs):
-        if str(url).startswith("http://sami.local"):
+        url_str = str(url)
+        if url_str.startswith("http://sami.local") and url_str.endswith("/visitantes"):
             return MockSamiVisitantesResponse()
+        if url_str.startswith("http://sami.local") and url_str.endswith("/participaciones"):
+            captured_participaciones_payload.update(kwargs.get("json") or {})
+            return MockSamiParticipacionesResponse()
         return await orig_post(self, url, *args, **kwargs)
 
     monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
@@ -297,3 +314,33 @@ async def test_sami_candidates_proxy_and_import_from_sami(
     assert sync_data["creadosComoVisitante"] == 1
     assert sync_data["yaExistianPorDni"] == 0
     assert sync_data["detalle"][0]["accion"] == "CREADO"
+
+    # 10. Enroll a 4th person without SAMI link and register post-camp participations
+    unlinked_enroll = await client.post(
+        "/api/v1/enrollments/",
+        headers=admin_headers,
+        json={
+            "evento_id": event_id,
+            "persona": {
+                "dni": "54000111",
+                "nombre_completo": "Sin Vinculo",
+                "fecha_nacimiento": "2012-02-20",
+                "sexo": "F",
+            },
+            "rol_evento": "Acampante",
+        },
+    )
+    assert unlinked_enroll.status_code == 201, unlinked_enroll.text
+
+    part_resp = await client.post(
+        f"/api/v1/events/{event_id}/register-sami-participations",
+        headers=admin_headers,
+    )
+    assert part_resp.status_code == 200, part_resp.text
+    part_data = part_resp.json()
+    assert part_data["registrados"] == 2
+    assert part_data["yaRegistrados"] == 0
+    assert part_data["omitidosSinVinculo"] == 1
+    assert part_data["totalEnviados"] == 3
+    sent_ids = {p["samiPersonaId"] for p in captured_participaciones_payload.get("participantes", [])}
+    assert sent_ids == {"sami-1", "sami-2", "uuid-sami-new"}

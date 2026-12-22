@@ -570,6 +570,14 @@ export interface SyncVisitantesToSamiResponseDTO {
   }>;
 }
 
+export interface RegisterSamiParticipationsResponseDTO {
+  registrados: number;
+  yaRegistrados: number;
+  omitidosSinVinculo: number;
+  totalEnviados: number;
+  datosCompletados?: number;
+}
+
 export interface SamiHealthResponseDTO {
   configured: boolean;
   reachable: boolean;

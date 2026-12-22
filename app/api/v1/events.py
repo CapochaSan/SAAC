@@ -516,28 +516,42 @@ async def list_sami_candidates_for_event(
     sami_data = resp.json()
     enrolled_rows = (
         await session.execute(
-            select(PersonModel.dni, PersonModel.nombre_completo)
+            select(
+                PersonModel.sami_persona_id,
+                PersonModel.dni,
+                PersonModel.nombre_completo,
+            )
             .join(EnrollmentModel, EnrollmentModel.persona_id == PersonModel.id)
-            .where(EnrollmentModel.evento_id == event_id)
+            .where(
+                EnrollmentModel.evento_id == event_id,
+                EnrollmentModel.estado_inscripcion
+                != EstadoInscripcion.CANCELADA.value,
+            )
         )
     ).all()
+    enrolled_sami_ids = {
+        str(row[0]).strip() for row in enrolled_rows if row[0]
+    }
     enrolled_dnis = {
-        re.sub(r"\D", "", row[0]) for row in enrolled_rows if row[0]
+        re.sub(r"\D", "", row[1]) for row in enrolled_rows if row[1]
     }
     enrolled_names = {
-        _normalize_name_tokens(row[1]) for row in enrolled_rows if row[1]
+        _normalize_name_tokens(row[2]) for row in enrolled_rows if row[2]
     }
 
     items: List[SamiCandidateItemResponse] = []
     for raw_item in sami_data.get("items", []):
+        sami_persona_id = str(raw_item.get("samiPersonaId") or "").strip()
         dni_clean = re.sub(r"\D", "", str(raw_item.get("dni") or "")) or None
         nombre_completo = str(raw_item.get("nombreCompleto") or "").strip()
         if not nombre_completo:
             continue
         name_key = _normalize_name_tokens(nombre_completo)
         ya_inscripto = (
-            (dni_clean in enrolled_dnis) if dni_clean else False
-        ) or (bool(name_key) and name_key in enrolled_names)
+            (bool(sami_persona_id) and sami_persona_id in enrolled_sami_ids)
+            or (bool(dni_clean) and dni_clean in enrolled_dnis)
+            or (bool(name_key) and name_key in enrolled_names)
+        )
         items.append(
             SamiCandidateItemResponse(
                 samiPersonaId=str(raw_item.get("samiPersonaId") or ""),
@@ -647,10 +661,11 @@ async def import_from_sami(
     errores: List[ImportFromSamiErrorItem] = []
 
     for item in payload.personas:
+        sami_id_clean = (item.samiPersonaId or "").strip() or None
         dni_clean = re.sub(r"\D", "", item.dni or "")
         if not dni_clean:
-            if item.samiPersonaId:
-                dni_clean = f"SAMI-{re.sub(r'[^a-zA-Z0-9]', '', item.samiPersonaId)[:14]}"
+            if sami_id_clean:
+                dni_clean = f"SAMI-{re.sub(r'[^a-zA-Z0-9]', '', sami_id_clean)[:14]}"
             else:
                 errores.append(
                     ImportFromSamiErrorItem(
@@ -660,11 +675,21 @@ async def import_from_sami(
                 )
                 continue
 
-        person = (
-            await session.execute(
-                select(PersonModel).where(PersonModel.dni == dni_clean)
-            )
-        ).scalar_one_or_none()
+        person: Optional[PersonModel] = None
+        if sami_id_clean:
+            person = (
+                await session.execute(
+                    select(PersonModel).where(
+                        PersonModel.sami_persona_id == sami_id_clean
+                    )
+                )
+            ).scalar_one_or_none()
+        if person is None:
+            person = (
+                await session.execute(
+                    select(PersonModel).where(PersonModel.dni == dni_clean)
+                )
+            ).scalar_one_or_none()
 
         if person is None:
             parsed_dob = date(2000, 1, 1)
@@ -678,6 +703,7 @@ async def import_from_sami(
             tutor_tel = item.tutorTelefono or item.telefono
 
             person = PersonModel(
+                sami_persona_id=sami_id_clean,
                 dni=dni_clean,
                 nombre_completo=item.nombreCompleto.strip()[:200],
                 fecha_nacimiento=parsed_dob,
@@ -689,6 +715,8 @@ async def import_from_sami(
             )
             session.add(person)
             await session.flush()
+        elif sami_id_clean and person.sami_persona_id != sami_id_clean:
+            person.sami_persona_id = sami_id_clean
 
         existing_enrollment = (
             await session.execute(
@@ -828,6 +856,11 @@ async def preview_sami_visitantes(
 
     sami_data = resp.json()
     sami_items = sami_data.get("items", [])
+    sami_ids = {
+        str(item.get("samiPersonaId") or "").strip()
+        for item in sami_items
+        if item.get("samiPersonaId")
+    }
     sami_dnis = {
         re.sub(r"\D", "", str(item.get("dni") or ""))
         for item in sami_items
@@ -870,7 +903,10 @@ async def preview_sami_visitantes(
             continue
         seen_dnis.add(dni_clean)
 
-        ya_existe = dni_clean in sami_dnis
+        person_sami_id = (person.sami_persona_id or "").strip()
+        ya_existe = (bool(person_sami_id) and person_sami_id in sami_ids) or (
+            dni_clean in sami_dnis
+        )
         estado_sami = "NUEVO"
         sami_id_sug: Optional[str] = None
         sami_nombre_sug: Optional[str] = None
@@ -987,6 +1023,7 @@ async def sync_visitantes_to_sami(
     ).scalars().all()
 
     personas_payload: List[Dict[str, Any]] = []
+    persons_by_dni: Dict[str, PersonModel] = {}
     seen_dnis: set[str] = set()
     for enr in enrollments:
         person = enr.persona
@@ -1005,6 +1042,7 @@ async def sync_visitantes_to_sami(
             continue
 
         seen_dnis.add(dni_clean)
+        persons_by_dni[dni_clean] = person
         sexo_raw = (person.sexo or "").strip().upper()
         sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
         sel = seleccion_by_dni.get(dni_clean)
@@ -1021,6 +1059,8 @@ async def sync_visitantes_to_sami(
             "tutorNombre": person.tutor_nombre or None,
             "tutorTelefono": person.tutor_telefono or None,
         }
+        if person.sami_persona_id:
+            entry["samiPersonaId"] = person.sami_persona_id
         if sel is not None:
             if sel.accion:
                 entry["accion"] = sel.accion
@@ -1061,17 +1101,159 @@ async def sync_visitantes_to_sami(
         )
 
     data = resp.json()
+    detalle_items: List[SyncVisitantesDetalleItem] = []
+    updated_sami_ids = False
+    for d in data.get("detalle", []):
+        d_dni = re.sub(r"\D", "", str(d.get("dni") or ""))
+        sami_pid = str(d.get("samiPersonaId") or "").strip() or None
+        if sami_pid and d_dni in persons_by_dni:
+            target_person = persons_by_dni[d_dni]
+            if target_person.sami_persona_id != sami_pid:
+                target_person.sami_persona_id = sami_pid
+                updated_sami_ids = True
+        detalle_items.append(
+            SyncVisitantesDetalleItem(
+                dni=str(d.get("dni") or ""),
+                accion=str(d.get("accion") or ""),
+                samiPersonaId=sami_pid,
+            )
+        )
+
+    if updated_sami_ids:
+        await session.commit()
+
     return SyncVisitantesToSamiResponse(
         creadosComoVisitante=int(data.get("creadosComoVisitante") or 0),
         yaExistianPorDni=int(data.get("yaExistianPorDni") or 0),
         vinculados=int(data.get("vinculados") or 0),
         omitidos=int(data.get("omitidos") or 0),
-        detalle=[
-            SyncVisitantesDetalleItem(
-                dni=str(d.get("dni") or ""),
-                accion=str(d.get("accion") or ""),
-                samiPersonaId=d.get("samiPersonaId"),
+        detalle=detalle_items,
+    )
+
+
+class RegisterSamiParticipationsResponse(BaseModel):
+    registrados: int
+    yaRegistrados: int
+    omitidosSinVinculo: int
+    totalEnviados: int
+    datosCompletados: int = 0
+
+
+@router.post(
+    "/{event_id}/register-sami-participations",
+    response_model=RegisterSamiParticipationsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Registrar participación post-campamento de inscriptos vinculados en SAMI",
+)
+async def register_sami_participations(
+    event_id: int,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> RegisterSamiParticipationsResponse:
+    await event_service.assert_can_manage_event(event_id, current_user)
+
+    event = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise EntityNotFoundError(f"No se encontró el evento con id={event_id}.")
+
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    if not sami_url or not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Integración con SAMI no configurada en el servidor "
+                "(falta SAMI_API_URL o ECOSISTEMA_API_KEY)."
+            ),
+        )
+
+    enrollments = (
+        await session.execute(
+            select(EnrollmentModel)
+            .options(selectinload(EnrollmentModel.persona))
+            .where(
+                EnrollmentModel.evento_id == event_id,
+                EnrollmentModel.estado_inscripcion
+                != EstadoInscripcion.CANCELADA.value,
             )
-            for d in data.get("detalle", [])
-        ],
+        )
+    ).scalars().all()
+
+    participantes_payload: List[Dict[str, Any]] = []
+    omitidos_sin_vinculo = 0
+    seen_sami_ids: set[str] = set()
+    for enr in enrollments:
+        person = enr.persona
+        if person is None:
+            continue
+        sami_pid = (person.sami_persona_id or "").strip()
+        if not sami_pid:
+            omitidos_sin_vinculo += 1
+            continue
+        if sami_pid in seen_sami_ids:
+            continue
+        seen_sami_ids.add(sami_pid)
+        participantes_payload.append(
+            {
+                "samiPersonaId": sami_pid,
+                "rolEnEvento": enr.rol_evento,
+                "telefono": person.tutor_telefono or None,
+                "fechaNacimiento": (
+                    person.fecha_nacimiento.isoformat()
+                    if person.fecha_nacimiento
+                    else None
+                ),
+            }
+        )
+
+    if not participantes_payload:
+        return RegisterSamiParticipationsResponse(
+            registrados=0,
+            yaRegistrados=0,
+            omitidosSinVinculo=omitidos_sin_vinculo,
+            totalEnviados=0,
+            datosCompletados=0,
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                f"{sami_url}/api/v1/integracion/saac/participaciones",
+                json={
+                    "eventoNombre": event.nombre,
+                    "fechaInicio": event.fecha_inicio.isoformat(),
+                    "fechaFin": event.fecha_fin.isoformat(),
+                    "participantes": participantes_payload,
+                },
+                headers={"X-Ecosistema-Key": api_key},
+            )
+    except httpx.ReadTimeout as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=(
+                "SAMI tardó más de 60 segundos en responder al registrar participaciones."
+            ),
+        ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo conectar con SAMI ({sami_url}). Verificá que el servicio esté activo.",
+        ) from exc
+
+    if resp.status_code not in (status.HTTP_200_OK, status.HTTP_201_CREATED):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"SAMI respondió con error HTTP {resp.status_code} al registrar participaciones.",
+        )
+
+    data = resp.json()
+    return RegisterSamiParticipationsResponse(
+        registrados=int(data.get("registrados") or 0),
+        yaRegistrados=int(data.get("yaRegistrados") or 0),
+        omitidosSinVinculo=omitidos_sin_vinculo,
+        totalEnviados=len(participantes_payload),
+        datosCompletados=int(data.get("datosCompletados") or 0),
     )

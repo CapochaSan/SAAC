@@ -25,6 +25,7 @@ import type {
   MetodoPago,
   PendingBalancesDTO,
   RegisterRequestCodeResponseDTO,
+  RegisterSamiParticipationsResponseDTO,
   RolEvento,
   RoleName,
   SamiCandidatesResponseDTO,
@@ -328,6 +329,14 @@ export const saacApi = {
       {
         method: "POST",
         body: JSON.stringify(payload),
+      }
+    ),
+
+  registerSamiParticipations: (eventId: number) =>
+    request<RegisterSamiParticipationsResponseDTO>(
+      `/events/${eventId}/register-sami-participations`,
+      {
+        method: "POST",
       }
     ),
 
