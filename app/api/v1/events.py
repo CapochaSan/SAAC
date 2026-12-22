@@ -861,11 +861,13 @@ async def preview_sami_visitantes(
         for item in sami_items
         if item.get("samiPersonaId")
     }
-    sami_dnis = {
-        re.sub(r"\D", "", str(item.get("dni") or ""))
-        for item in sami_items
-        if item.get("dni")
-    }
+    sami_id_by_dni: Dict[str, str] = {}
+    for item in sami_items:
+        s_dni = re.sub(r"\D", "", str(item.get("dni") or ""))
+        s_pid = str(item.get("samiPersonaId") or "").strip()
+        if s_dni and s_pid and s_dni not in sami_id_by_dni:
+            sami_id_by_dni[s_dni] = s_pid
+    sami_dnis = set(sami_id_by_dni.keys())
     sami_by_name: Dict[str, Dict[str, Any]] = {}
     for s_item in sami_items:
         n_key = _normalize_name_tokens(str(s_item.get("nombreCompleto") or ""))
@@ -889,6 +891,7 @@ async def preview_sami_visitantes(
     nuevos = 0
     posibles = 0
     existentes = 0
+    backfilled_sami_ids = False
     items: List[SamiVisitantePreviewItem] = []
 
     for enr in enrollments:
@@ -907,6 +910,9 @@ async def preview_sami_visitantes(
         ya_existe = (bool(person_sami_id) and person_sami_id in sami_ids) or (
             dni_clean in sami_dnis
         )
+        if not person_sami_id and dni_clean in sami_id_by_dni:
+            person.sami_persona_id = sami_id_by_dni[dni_clean]
+            backfilled_sami_ids = True
         estado_sami = "NUEVO"
         sami_id_sug: Optional[str] = None
         sami_nombre_sug: Optional[str] = None
@@ -950,6 +956,9 @@ async def preview_sami_visitantes(
                 samiNombreSugerido=sami_nombre_sug,
             )
         )
+
+    if backfilled_sami_ids:
+        await session.commit()
 
     return SamiVisitantesPreviewResponse(
         eventId=str(event.id),

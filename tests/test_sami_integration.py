@@ -344,3 +344,45 @@ async def test_sami_candidates_proxy_and_import_from_sami(
     assert part_data["totalEnviados"] == 3
     sent_ids = {p["samiPersonaId"] for p in captured_participaciones_payload.get("participantes", [])}
     assert sent_ids == {"sami-1", "sami-2", "uuid-sami-new"}
+
+
+@pytest.mark.asyncio
+async def test_sami_sso_login_creates_or_links_user(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    monkeypatch.setattr(settings, "SAMI_API_URL", "http://sami.local:3001")
+    monkeypatch.setattr(settings, "ECOSISTEMA_API_KEY", "test-ecosistema-secret")
+
+    class MockSsoValidateResponse:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {
+                "valid": True,
+                "email": "sso_user@rdv.org",
+                "nombre": "Usuario SSO",
+                "samiPersonaId": "p-sso-1",
+                "rol": "ADMIN_PASTOR",
+            }
+
+    orig_post = httpx.AsyncClient.post
+
+    async def mock_post(self, url, *args, **kwargs):
+        if str(url) == "http://sami.local:3001/api/v1/integracion/saac/sso-validate":
+            return MockSsoValidateResponse()
+        return await orig_post(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    resp = await client.post(
+        "/api/v1/auth/sso-sami",
+        json={"ticket": "valid-one-time-ticket-123"},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["access_token"]
+    assert data["user"]["email"] == "sso_user@rdv.org"
+    assert data["is_new_user"] is True

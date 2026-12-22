@@ -4,14 +4,17 @@ import {
   ArrowRightLeft,
   Check,
   CheckSquare,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Crown,
   GripVertical,
+  Pencil,
   Search,
+  Settings2,
   Square,
   UserMinus,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -119,6 +122,10 @@ export function DragDropBoard({
   const [sheetGroupFilter, setSheetGroupFilter] = useState("");
   const [unassignedPage, setUnassignedPage] = useState(1);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [managingGroupName, setManagingGroupName] = useState<string | null>(
+    null
+  );
+  const [manageAddSearch, setManageAddSearch] = useState("");
 
   const UNASSIGNED_PAGE_SIZE = 20;
 
@@ -132,6 +139,7 @@ export function DragDropBoard({
     setMoveSheetParticipants(null);
     setUnassignedPage(1);
     setExpandedGroups(new Set());
+    setManagingGroupName(null);
   }, [tipoGrupo]);
 
   useEffect(() => {
@@ -875,7 +883,7 @@ export function DragDropBoard({
         {/* Formed group columns */}
         <div
           className={cn(
-            "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-8",
+            "grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:col-span-8",
             mobileView === "unassigned" && "hidden lg:grid"
           )}
         >
@@ -919,6 +927,23 @@ export function DragDropBoard({
                 const teamColor = isTeam
                   ? resolveTeamColor(col.color, idx)
                   : undefined;
+                const ruleLabel = roomSex
+                  ? `Solo ${roomSex}`
+                  : col.sexo_permitido
+                  ? `Solo ${col.sexo_permitido}`
+                  : "Mixto";
+                const acampantesCount = col.members.filter((m) =>
+                  m.rol_evento.toLowerCase().includes("acamp")
+                ).length;
+                const profesCount = col.members.filter((m) =>
+                  m.rol_evento.toLowerCase().includes("prof")
+                ).length;
+                const cocinaCount = col.members.filter((m) =>
+                  m.rol_evento.toLowerCase().includes("cocin")
+                ).length;
+                const captain = col.members.find((m) => m.es_capitan);
+                const previewMembers = col.members.slice(0, 4);
+                const extraCount = Math.max(0, col.members.length - 4);
 
                 return (
                   <div
@@ -939,7 +964,7 @@ export function DragDropBoard({
                       handleDropOnGroup(col);
                     }}
                     className={cn(
-                      "flex flex-col justify-between rounded-2xl border bg-surface-light p-4 transition dark:bg-surface-dark",
+                      "flex h-auto flex-col gap-2.5 rounded-2xl border bg-surface-light p-4 transition dark:bg-surface-dark",
                       dragOverTarget === col.nombre_grupo
                         ? "border-dashed border-pine-500 ring-2 ring-pine-500/20"
                         : "border-stone-200 hover:border-pine-500/60 dark:border-stone-800"
@@ -951,18 +976,8 @@ export function DragDropBoard({
                     }
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedGroups((prev) => {
-                            const next = new Set(prev);
-                            next.add(col.nombre_grupo);
-                            return next;
-                          })
-                        }
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {teamColor && (
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -972,38 +987,44 @@ export function DragDropBoard({
                           <h4 className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
                             {col.nombre_grupo}
                           </h4>
+                          <StatusBadge
+                            label={ruleLabel}
+                            variant={
+                              ruleLabel === "Solo F"
+                                ? "terracotta"
+                                : ruleLabel === "Solo M"
+                                ? "pine"
+                                : "neutral"
+                            }
+                          />
                         </div>
-                        <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                        <p className="mt-1 text-xs font-semibold text-stone-600 dark:text-stone-300">
                           {col.cupo_maximo != null
                             ? `${col.members.length} / ${col.cupo_maximo} lugares`
                             : `${col.members.length} integrantes`}
-                          {roomSex ? ` · Solo ${roomSex}` : ""}
                         </p>
-                      </button>
+                      </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         {isFull && (
                           <StatusBadge label="Lleno" variant="terracotta" />
                         )}
                         <button
                           type="button"
-                          onClick={() =>
-                            setExpandedGroups((prev) => {
-                              const next = new Set(prev);
-                              next.add(col.nombre_grupo);
-                              return next;
-                            })
-                          }
+                          onClick={() => {
+                            setManageAddSearch("");
+                            setManagingGroupName(col.nombre_grupo);
+                          }}
                           className="inline-flex h-8 items-center gap-1 rounded-xl border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
                         >
-                          <ChevronDown className="h-3.5 w-3.5" />
+                          <Settings2 className="h-3.5 w-3.5" />
                           Gestionar
                         </button>
                       </div>
                     </div>
 
                     {occupancyPct !== null && (
-                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
                         <div
                           className={cn(
                             "h-full rounded-full transition-all",
@@ -1014,6 +1035,45 @@ export function DragDropBoard({
                       </div>
                     )}
 
+                    {col.members.length > 0 ? (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          {[
+                            acampantesCount > 0
+                              ? `${acampantesCount} Acamp.`
+                              : null,
+                            profesCount > 0 ? `${profesCount} Prof.` : null,
+                            cocinaCount > 0 ? `${cocinaCount} Coc.` : null,
+                            captain ? `Cap: ${captain.nombre_completo}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || `${col.members.length} asignados`}
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {previewMembers.map((m) => (
+                            <span
+                              key={m.inscripcion_id}
+                              className="inline-flex max-w-[140px] items-center gap-1 truncate rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+                            >
+                              {m.es_capitan && (
+                                <Crown className="h-2.5 w-2.5 shrink-0 text-amber-500" />
+                              )}
+                              <span className="truncate">{m.nombre_completo}</span>
+                            </span>
+                          ))}
+                          {extraCount > 0 && (
+                            <span className="inline-flex items-center rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400">
+                              +{extraCount} más
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] italic text-stone-400">
+                        Sin integrantes todavía
+                      </p>
+                    )}
+
                     {targetAction && !targetAction.alreadyHere && (
                       <button
                         type="button"
@@ -1021,7 +1081,7 @@ export function DragDropBoard({
                         onClick={() =>
                           executeAssignBatch(selectedParticipants, col, true)
                         }
-                        className="mt-3 w-full rounded-xl bg-pine-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
+                        className="w-full rounded-xl bg-pine-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
                       >
                         {targetAction.disabled
                           ? targetAction.reason || "No disponible"
@@ -1348,6 +1408,178 @@ export function DragDropBoard({
           </div>
         )}
       </BottomSheet>
+
+      {/* Group Management Drawer / Modal */}
+      {(() => {
+        const managingCol = managingGroupName
+          ? columns.find((c) => c.nombre_grupo === managingGroupName) ?? null
+          : null;
+        const mQuery = normalizeSearch(manageAddSearch);
+        const availableToAdd = managingCol
+          ? unassigned
+              .filter(
+                (p) =>
+                  !mQuery ||
+                  normalizeSearch(p.nombre_completo).includes(mQuery) ||
+                  p.dni.includes(mQuery)
+              )
+              .slice(0, 20)
+          : [];
+
+        return (
+          <BottomSheet
+            open={Boolean(managingCol)}
+            onClose={() => setManagingGroupName(null)}
+            title={managingCol ? managingCol.nombre_grupo : "Gestionar grupo"}
+            subtitle={
+              managingCol
+                ? managingCol.cupo_maximo != null
+                  ? `${managingCol.members.length} / ${managingCol.cupo_maximo} lugares ocupados`
+                  : `${managingCol.members.length} integrantes`
+                : undefined
+            }
+            maxWidthClass="md:max-w-xl"
+          >
+            {managingCol && (
+              <div className="space-y-4">
+                {canEdit && onRenameTeam && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingGroupName(null);
+                        onRenameTeam(
+                          managingCol.nombre_grupo,
+                          managingCol.color
+                        );
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar nombre / color
+                    </button>
+                  </div>
+                )}
+
+                <div>
+                  <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-stone-500">
+                    Integrantes ({managingCol.members.length})
+                  </h4>
+                  {managingCol.members.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-xs text-stone-400 dark:border-stone-800">
+                      Todavía no hay integrantes en este grupo.
+                    </p>
+                  ) : (
+                    <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                      {managingCol.members.map((m) => (
+                        <div
+                          key={m.inscripcion_id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-surface-subtle/50 px-3 py-2 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-stone-900 dark:text-stone-100">
+                              {m.nombre_completo}
+                            </p>
+                            <p className="text-[11px] text-stone-500">
+                              {m.rol_evento} · {m.sexo} · DNI {m.dni}
+                            </p>
+                          </div>
+                          {canEdit && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {isTeam && onToggleCaptain && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onToggleCaptain(m, managingCol.nombre_grupo)
+                                  }
+                                  title={
+                                    m.es_capitan
+                                      ? "Quitar capitanía"
+                                      : "Designar capitán"
+                                  }
+                                  className={cn(
+                                    "flex h-7 w-7 items-center justify-center rounded-lg border transition",
+                                    m.es_capitan
+                                      ? "border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-700 dark:bg-amber-950/40"
+                                      : "border-stone-200 text-stone-400 hover:text-amber-600 dark:border-stone-700"
+                                  )}
+                                >
+                                  <Crown className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => executeRemoveBatch([m], false)}
+                                title="Quitar del grupo"
+                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 text-stone-400 hover:border-red-300 hover:text-red-600 dark:border-stone-700"
+                              >
+                                <UserMinus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {canEdit && (
+                  <div className="border-t border-stone-200/80 pt-3 dark:border-stone-800">
+                    <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-stone-500">
+                      Agregar desde Sin Asignar ({unassigned.length})
+                    </h4>
+                    <div className="relative mb-2">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
+                      <input
+                        type="text"
+                        value={manageAddSearch}
+                        onChange={(e) => setManageAddSearch(e.target.value)}
+                        placeholder="Buscar participante sin asignar..."
+                        className="h-9 w-full rounded-xl border border-stone-200 bg-surface-light pl-8 pr-3 text-xs focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle"
+                      />
+                    </div>
+                    {availableToAdd.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-stone-400">
+                        No hay participantes disponibles con ese criterio.
+                      </p>
+                    ) : (
+                      <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                        {availableToAdd.map((p) => (
+                          <div
+                            key={p.inscripcion_id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 px-3 py-2 text-xs dark:border-stone-800"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-stone-900 dark:text-stone-100">
+                                {p.nombre_completo}
+                              </p>
+                              <p className="text-[11px] text-stone-500">
+                                {p.rol_evento} · {p.sexo}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                executeAssignBatch([p], managingCol, false)
+                              }
+                              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+                            >
+                              <UserPlus className="h-3 w-3" />
+                              Agregar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </BottomSheet>
+        );
+      })()}
     </div>
   );
 }

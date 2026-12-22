@@ -172,6 +172,80 @@ class AuthService:
         access_token, expires_in = self._issue_jwt_for_user(user)
         return access_token, expires_in, user, is_new_user
 
+    async def authenticate_with_sami_sso(
+        self, ticket: str
+    ) -> Tuple[str, int, UserEntity, bool]:
+        """Validate a one-time SAMI SSO ticket, find/create user by email, and issue SAAC JWT."""
+        sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+        api_key = settings.ECOSISTEMA_API_KEY.strip()
+        if not sami_url or not api_key:
+            raise AuthenticationError(
+                "Integración SSO con SAMI no configurada en el servidor."
+            )
+
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    f"{sami_url}/api/v1/integracion/saac/sso-validate",
+                    json={"ticket": ticket.strip()},
+                    headers={"X-Ecosistema-Key": api_key},
+                )
+        except httpx.RequestError as exc:
+            raise AuthenticationError(
+                "No se pudo validar el ticket SSO con SAMI."
+            ) from exc
+
+        if resp.status_code not in (200, 201):
+            raise AuthenticationError("Ticket SSO inválido o expirado.")
+
+        data = resp.json()
+        if not data.get("valid") or not data.get("email"):
+            raise AuthenticationError("Ticket SSO inválido o expirado.")
+
+        email = str(data["email"]).strip().lower()
+        full_name = str(data.get("nombre") or email.split("@")[0]).strip()[:200]
+        sami_rol = str(data.get("rol") or "").strip().upper()
+
+        user = await self._user_repo.get_by_email(email)
+        is_new_user = False
+        if user is not None:
+            if not user.activo:
+                raise AuthenticationError(
+                    "La cuenta de usuario se encuentra inactiva."
+                )
+        else:
+            is_new_user = True
+            base = _derive_username_from_email(email)
+            username = base
+            suffix = 1
+            while await self._user_repo.get_by_username(username) is not None:
+                suffix += 1
+                username = f"{base}{suffix}"
+
+            await self._user_repo.ensure_default_roles()
+            target_role = (
+                RoleName.ADMIN if sami_rol == "ADMIN_PASTOR" else RoleName.PROFE
+            )
+            default_roles = await self._user_repo.get_roles_by_names([target_role])
+            random_secret = secrets.token_urlsafe(32)
+            new_entity = UserEntity(
+                username=username,
+                email=email,
+                nombre_completo=full_name,
+                hashed_password=hash_password(random_secret),
+                activo=True,
+                roles=default_roles,
+            )
+            user = await self._user_repo.create(new_entity)
+
+        if self._event_repo is not None and user.id is not None:
+            await self._event_repo.claim_pending_invitations_for_user(
+                user.id, user.email
+            )
+
+        access_token, expires_in = self._issue_jwt_for_user(user)
+        return access_token, expires_in, user, is_new_user
+
     async def create_verified_user_and_issue_token(
         self,
         *,

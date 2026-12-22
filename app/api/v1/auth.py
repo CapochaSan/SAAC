@@ -3,6 +3,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +70,34 @@ async def login_with_google(
         user,
         is_new_user,
     ) = await auth_service.authenticate_with_google(payload.id_token)
+    return TokenResponse(
+        access_token=access_token,
+        expires_in=expires_in,
+        is_new_user=is_new_user,
+        user=UserResponse.model_validate(user),
+    )
+
+
+class SamiSsoLoginRequest(BaseModel):
+    ticket: str = Field(..., min_length=8)
+
+
+@router.post(
+    "/sso-sami",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Iniciar sesión mediante ticket SSO de un solo uso emitido por SAMI",
+)
+async def login_with_sami_sso(
+    payload: SamiSsoLoginRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> TokenResponse:
+    (
+        access_token,
+        expires_in,
+        user,
+        is_new_user,
+    ) = await auth_service.authenticate_with_sami_sso(payload.ticket)
     return TokenResponse(
         access_token=access_token,
         expires_in=expires_in,

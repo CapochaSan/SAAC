@@ -53,6 +53,8 @@ export function EnviarASamiModal({
   const [filterMode, setFilterMode] = useState<ActionFilterMode>("ALL");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [registerParticipations, setRegisterParticipations] = useState(true);
+  const [registeringOnly, setRegisteringOnly] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [items, setItems] = useState<SamiVisitantePreviewItemDTO[]>([]);
   const [omitidosSinDni, setOmitidosSinDni] = useState(0);
@@ -214,6 +216,17 @@ export function EnviarASamiModal({
       }
       if (res.yaExistianPorDni > 0) {
         parts.push(`${res.yaExistianPorDni} ya existían`);
+      }
+      if (registerParticipations) {
+        try {
+          const partRes = await saacApi.registerSamiParticipations(eventId);
+          const totalPart = partRes.registrados + partRes.yaRegistrados;
+          if (totalPart > 0) {
+            parts.push(`participación registrada para ${totalPart}`);
+          }
+        } catch {
+          // Participaciones se pueden reintentar desde el botón dedicado
+        }
       }
       showSnackbar({
         message:
@@ -522,28 +535,78 @@ export function EnviarASamiModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-stone-200/80 pt-3 dark:border-stone-800">
-          <button
-            type="button"
-            disabled={sending}
-            onClick={onClose}
-            className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={sending || selectedDnis.size === 0 || !eventId}
-            onClick={() => void handleSend()}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {sending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+        <div className="space-y-3 border-t border-stone-200/80 pt-3 dark:border-stone-800">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-300">
+            <input
+              type="checkbox"
+              checked={registerParticipations}
+              onChange={(e) => setRegisterParticipations(e.target.checked)}
+              className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+            />
+            Registrar también su participación en este campamento
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {items.some((i) => i.estadoSami === "YA_EXISTE") ? (
+              <button
+                type="button"
+                disabled={sending || registeringOnly || !eventId}
+                onClick={async () => {
+                  if (!eventId) return;
+                  setRegisteringOnly(true);
+                  try {
+                    const partRes =
+                      await saacApi.registerSamiParticipations(eventId);
+                    const totalPart =
+                      partRes.registrados + partRes.yaRegistrados;
+                    showSnackbar({
+                      message: `Se registró la participación de ${totalPart} personas en SAMI (${partRes.omitidosSinVinculo} omitidas por no estar vinculadas)`,
+                      tone: "success",
+                    });
+                  } catch (err) {
+                    showSnackbar({
+                      message:
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo registrar la participación en SAMI.",
+                      tone: "error",
+                    });
+                  } finally {
+                    setRegisteringOnly(false);
+                  }
+                }}
+                className="h-10 rounded-xl border border-pine-200 bg-pine-50/70 px-3 text-xs font-semibold text-pine-700 transition hover:bg-pine-100 disabled:opacity-50 dark:border-pine-800 dark:bg-pine-950/40 dark:text-pine-300"
+              >
+                {registeringOnly
+                  ? "Registrando..."
+                  : "Registrar participación de ya sincronizados"}
+              </button>
             ) : (
-              <Send className="h-3.5 w-3.5" />
+              <span />
             )}
-            {primaryButtonLabel}
-          </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={sending || registeringOnly}
+                onClick={onClose}
+                className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={sending || registeringOnly || selectedDnis.size === 0 || !eventId}
+                onClick={() => void handleSend()}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {sending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {primaryButtonLabel}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </BottomSheet>

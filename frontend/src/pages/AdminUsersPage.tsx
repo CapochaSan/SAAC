@@ -1,8 +1,11 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   KeyRound,
   ShieldCheck,
@@ -175,6 +178,23 @@ export function AdminUsersPage() {
   });
 
   const users = useMemo(() => usersData?.items ?? [], [usersData]);
+  const [openMenuUserId, setOpenMenuUserId] = useState<number | null>(null);
+  const [pageSize, setPageSize] = useState<number>(15);
+  const [page, setPage] = useState<number>(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [roleFilter, statusFilter, debouncedSearch, pageSize]);
+
+  const totalUsers = users.length;
+  const totalPages = Math.max(1, Math.ceil(totalUsers / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = totalUsers === 0 ? 0 : (safePage - 1) * pageSize;
+  const endIdx = Math.min(totalUsers, startIdx + pageSize);
+  const paginatedUsers = useMemo(
+    () => users.slice(startIdx, endIdx),
+    [users, startIdx, endIdx]
+  );
 
   const openCreateModal = () => {
     setEditingUser(null);
@@ -443,7 +463,7 @@ export function AdminUsersPage() {
                       </td>
                     </tr>
                   ) : (
-                    users.map((u) => {
+                    paginatedUsers.map((u) => {
                       const isSelf = currentUser?.id === u.id;
                       return (
                         <tr
@@ -499,55 +519,72 @@ export function AdminUsersPage() {
                             />
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="relative inline-block text-left">
                               <button
                                 type="button"
-                                onClick={() => openEditModal(u)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:text-stone-200"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isSelf}
-                                onClick={() => setToggleTarget(u)}
-                                title={
-                                  u.activo
-                                    ? "Desactivar acceso"
-                                    : "Activar acceso"
+                                onClick={() =>
+                                  setOpenMenuUserId((prev) =>
+                                    prev === u.id ? null : u.id
+                                  )
                                 }
-                                className={cn(
-                                  "inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
-                                  u.activo
-                                    ? "border-stone-200 text-stone-700 hover:border-red-300 hover:text-red-700 dark:border-stone-700 dark:text-stone-300"
-                                    : "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                )}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 transition hover:border-pine-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
                               >
-                                {u.activo ? (
-                                  <>
-                                    <UserX className="h-3.5 w-3.5" />
-                                    Desactivar
-                                  </>
-                                ) : (
-                                  <>
-                                    <UserCheck className="h-3.5 w-3.5" />
-                                    Activar
-                                  </>
-                                )}
+                                Gestionar
+                                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setResetTarget(u);
-                                  setNewPassword("");
-                                }}
-                                title="Restablecer contraseña"
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-amber-700 hover:border-amber-500 dark:border-stone-700 dark:text-amber-300"
-                              >
-                                <KeyRound className="h-3.5 w-3.5" />
-                                Clave
-                              </button>
+                              {openMenuUserId === u.id && (
+                                <div className="absolute right-0 z-30 mt-1 w-48 rounded-xl border border-stone-200 bg-white p-1 text-left shadow-lg dark:border-stone-700 dark:bg-stone-900">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuUserId(null);
+                                      openEditModal(u);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800"
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5 text-pine-600" />
+                                    Editar / Cambiar Rol
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuUserId(null);
+                                      setResetTarget(u);
+                                      setNewPassword("");
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-amber-700 transition hover:bg-stone-100 dark:text-amber-300 dark:hover:bg-stone-800"
+                                  >
+                                    <KeyRound className="h-3.5 w-3.5" />
+                                    Resetear Clave
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSelf}
+                                    onClick={() => {
+                                      setOpenMenuUserId(null);
+                                      setToggleTarget(u);
+                                    }}
+                                    className={cn(
+                                      "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
+                                      u.activo
+                                        ? "text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
+                                        : "text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                                    )}
+                                  >
+                                    {u.activo ? (
+                                      <>
+                                        <UserX className="h-3.5 w-3.5" />
+                                        Desactivar cuenta
+                                      </>
+                                    ) : (
+                                      <>
+                                        <UserCheck className="h-3.5 w-3.5" />
+                                        Activar cuenta
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -557,6 +594,52 @@ export function AdminUsersPage() {
                 </tbody>
               </table>
             </div>
+            {totalUsers > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 px-4 py-3 text-xs dark:border-stone-800">
+                <div className="flex items-center gap-2 text-stone-600 dark:text-stone-400">
+                  <span>
+                    Mostrando <strong>{startIdx + 1}</strong>–
+                    <strong>{endIdx}</strong> de <strong>{totalUsers}</strong>{" "}
+                    usuarios
+                  </span>
+                  <select
+                    aria-label="Usuarios por página"
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+                  >
+                    {[15, 25, 50].map((sz) => (
+                      <option key={sz} value={sz}>
+                        {sz} / pág
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Anterior
+                  </button>
+                  <span className="tabular-nums text-stone-500">
+                    Pág. {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    Siguiente
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </Card>
         </div>
       )}

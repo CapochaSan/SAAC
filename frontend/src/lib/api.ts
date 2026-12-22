@@ -144,6 +144,12 @@ export const saacApi = {
       body: JSON.stringify({ id_token }),
     }),
 
+  ssoSamiLogin: (ticket: string) =>
+    request<TokenResponseDTO>("/auth/sso-sami", {
+      method: "POST",
+      body: JSON.stringify({ ticket }),
+    }),
+
   requestRegisterCode: (payload: {
     nombre_completo: string;
     email: string;
