@@ -49,6 +49,16 @@ class Settings(BaseSettings):
         description="Optional shared secret validated against X-Webhook-Secret header.",
     )
 
+    # Integración Ecosistema SAMI <-> SAAC
+    SAMI_API_URL: str = Field(
+        default="http://localhost:3001",
+        description="Base URL of SAMI API for ecosystem integration.",
+    )
+    ECOSISTEMA_API_KEY: str = Field(
+        default="",
+        description="Shared S2S secret validated against X-Ecosistema-Key header.",
+    )
+
     # Google OAuth 2.0 Sign-In
     GOOGLE_CLIENT_ID: str = Field(
         default="",

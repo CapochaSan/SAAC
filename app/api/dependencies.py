@@ -1,6 +1,7 @@
+import hmac
 from typing import Callable, Optional, Sequence
 
-from fastapi import Depends
+from fastapi import Depends, Header
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -51,6 +52,10 @@ from app.services.subgroup_service import SubgroupService
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_PREFIX}/auth/token"
+)
+oauth2_scheme_optional = OAuth2PasswordBearer(
+    tokenUrl=f"{settings.API_V1_PREFIX}/auth/token",
+    auto_error=False,
 )
 
 
@@ -245,3 +250,42 @@ async def assert_event_access_roles(
     raise AuthorizationError(
         f"Acceso denegado a {resource_name}. Se requiere uno de los roles: {allowed_str}."
     )
+
+
+async def require_sami_integration_access(
+    x_ecosistema_key: Optional[str] = Header(
+        default=None, alias="X-Ecosistema-Key"
+    ),
+    token: Optional[str] = Depends(oauth2_scheme_optional),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> Optional[UserEntity]:
+    """Allow access via valid X-Ecosistema-Key header or Bearer JWT with Admin (Administrador General) role."""
+    if x_ecosistema_key is not None and x_ecosistema_key.strip():
+        expected = settings.ECOSISTEMA_API_KEY.strip()
+        if not expected or not hmac.compare_digest(
+            x_ecosistema_key.strip(), expected
+        ):
+            raise AuthenticationError(
+                "La clave de integración X-Ecosistema-Key no es válida."
+            )
+        return None
+
+    if not token:
+        raise AuthenticationError(
+            "Se requiere header X-Ecosistema-Key o sesión Bearer de Administrador General."
+        )
+
+    payload = decode_access_token(token)
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise AuthenticationError(
+            "Identificador de usuario inválido en el token."
+        ) from exc
+
+    user = await auth_service.get_active_user_by_id(user_id)
+    if not user.has_role(RoleName.ADMIN):
+        raise AuthorizationError(
+            "Acceso denegado. Se requiere el rol Administrador General o X-Ecosistema-Key."
+        )
+    return user

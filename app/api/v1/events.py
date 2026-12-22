@@ -1,13 +1,23 @@
+import re
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.api.dependencies import get_current_user, get_event_service
+from app.api.dependencies import (
+    get_current_user,
+    get_event_service,
+    require_sami_integration_access,
+)
 from app.api.v1.endpoints.admin_import import ExcelImportReportResponse
 from app.core.database import get_db_session
+from app.core.exceptions import EntityNotFoundError
 from app.domain.entities import UserEntity
-from app.domain.enums import EventStatus
+from app.domain.enums import EstadoInscripcion, EventStatus
+from app.repositories.sqlalchemy.models import EnrollmentModel, EventModel
 from app.schemas.event import (
     EventCollaboratorResponse,
     EventCollaboratorsListResponse,
@@ -265,3 +275,86 @@ async def revoke_event_invitation(
         actor=current_user,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class SamiCandidatePersonaResponse(BaseModel):
+    dni: str
+    nombreCompleto: str
+    fechaNacimiento: Optional[str] = None
+    sexo: Optional[str] = None
+    telefono: Optional[str] = None
+    tutorNombre: Optional[str] = None
+    tutorTelefono: Optional[str] = None
+
+
+class SamiCandidatesExportResponse(BaseModel):
+    eventId: str
+    eventName: str
+    personas: List[SamiCandidatePersonaResponse]
+
+
+@router.get(
+    "/{event_id}/export-sami-candidates",
+    response_model=SamiCandidatesExportResponse,
+    summary="Exportar candidatos inscriptos de un campamento hacia SAMI (Fase 1)",
+)
+async def export_sami_candidates(
+    event_id: int,
+    _: Optional[UserEntity] = Depends(require_sami_integration_access),
+    session: AsyncSession = Depends(get_db_session),
+) -> SamiCandidatesExportResponse:
+    event = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise EntityNotFoundError(
+            f"No se encontró el evento con id={event_id}."
+        )
+
+    enrollments = (
+        await session.execute(
+            select(EnrollmentModel)
+            .options(selectinload(EnrollmentModel.persona))
+            .where(
+                EnrollmentModel.evento_id == event_id,
+                EnrollmentModel.estado_inscripcion
+                != EstadoInscripcion.CANCELADA.value,
+            )
+        )
+    ).scalars().all()
+
+    seen_dnis: set[str] = set()
+    personas: List[SamiCandidatePersonaResponse] = []
+    for enrollment in enrollments:
+        person = enrollment.persona
+        if person is None:
+            continue
+        dni_clean = re.sub(r"\D", "", person.dni or "")
+        if not dni_clean or dni_clean in seen_dnis:
+            continue
+        seen_dnis.add(dni_clean)
+
+        sexo_raw = (person.sexo or "").strip().upper()
+        sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
+
+        personas.append(
+            SamiCandidatePersonaResponse(
+                dni=dni_clean,
+                nombreCompleto=person.nombre_completo.strip(),
+                fechaNacimiento=(
+                    person.fecha_nacimiento.isoformat()
+                    if person.fecha_nacimiento
+                    else None
+                ),
+                sexo=sexo_norm,
+                telefono=person.tutor_telefono or None,
+                tutorNombre=person.tutor_nombre or None,
+                tutorTelefono=person.tutor_telefono or None,
+            )
+        )
+
+    return SamiCandidatesExportResponse(
+        eventId=str(event.id),
+        eventName=event.nombre,
+        personas=personas,
+    )
