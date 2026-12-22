@@ -1,8 +1,11 @@
+from datetime import date
+from decimal import Decimal
 import re
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
-from pydantic import BaseModel
+import httpx
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,11 +16,22 @@ from app.api.dependencies import (
     require_sami_integration_access,
 )
 from app.api.v1.endpoints.admin_import import ExcelImportReportResponse
+from app.core.config import settings
 from app.core.database import get_db_session
 from app.core.exceptions import EntityNotFoundError
 from app.domain.entities import UserEntity
-from app.domain.enums import EstadoInscripcion, EventStatus
-from app.repositories.sqlalchemy.models import EnrollmentModel, EventModel
+from app.domain.enums import (
+    EstadoInscripcion,
+    EstadoPago,
+    EventStatus,
+    RolEvento,
+)
+from app.domain.financial_rules import ZERO, calculate_role_tariff
+from app.repositories.sqlalchemy.models import (
+    EnrollmentModel,
+    EventModel,
+    PersonModel,
+)
 from app.schemas.event import (
     EventCollaboratorResponse,
     EventCollaboratorsListResponse,
@@ -357,4 +371,565 @@ async def export_sami_candidates(
         eventId=str(event.id),
         eventName=event.nombre,
         personas=personas,
+    )
+
+
+class SamiCandidateItemResponse(BaseModel):
+    samiPersonaId: str
+    dni: str
+    nombreCompleto: str
+    fechaNacimiento: Optional[str] = None
+    sexo: Optional[str] = None
+    telefono: Optional[str] = None
+    email: Optional[str] = None
+    tutorNombre: Optional[str] = None
+    tutorTelefono: Optional[str] = None
+    estadoEclesiastico: str
+    yaInscriptoEnEvento: bool = False
+
+
+class SamiCandidatesProxyResponse(BaseModel):
+    iglesiaId: Optional[str] = None
+    generadoEn: str
+    total: int
+    omitidosSinDni: int
+    items: List[SamiCandidateItemResponse]
+
+
+class SamiImportCandidateInput(BaseModel):
+    samiPersonaId: Optional[str] = None
+    dni: str
+    nombreCompleto: str
+    fechaNacimiento: Optional[str] = None
+    sexo: Optional[str] = None
+    telefono: Optional[str] = None
+    tutorNombre: Optional[str] = None
+    tutorTelefono: Optional[str] = None
+
+
+class ImportFromSamiRequest(BaseModel):
+    role: str = Field(default="Acampante")
+    tarifa_asignada: Optional[Decimal] = Field(default=None, ge=0)
+    personas: List[SamiImportCandidateInput] = Field(..., min_length=1, max_length=2000)
+
+
+class ImportFromSamiErrorItem(BaseModel):
+    dni: str
+    motivo: str
+
+
+class ImportFromSamiResponse(BaseModel):
+    creados: int
+    yaInscriptos: int
+    errores: List[ImportFromSamiErrorItem]
+
+
+def _resolve_sami_import_role(raw_role: str) -> RolEvento:
+    normalized = raw_role.strip().upper()
+    if normalized == "PROFE":
+        return RolEvento.PROFE
+    return RolEvento.ACAMPANTE
+
+
+@router.get(
+    "/{event_id}/sami-candidates",
+    response_model=SamiCandidatesProxyResponse,
+    summary="Consultar candidatos en SAMI y cruzarlos con inscriptos del campamento",
+)
+async def list_sami_candidates_for_event(
+    event_id: int,
+    ministerioId: Optional[str] = Query(default=None),
+    edadMin: Optional[int] = Query(default=None, ge=0, le=120),
+    edadMax: Optional[int] = Query(default=None, ge=0, le=120),
+    q: Optional[str] = Query(default=None, max_length=120),
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> SamiCandidatesProxyResponse:
+    await event_service.assert_can_manage_event(event_id, current_user)
+
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    if not sami_url or not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Integración con SAMI no configurada en el servidor "
+                "(falta SAMI_API_URL o ECOSISTEMA_API_KEY)."
+            ),
+        )
+
+    params: Dict[str, Any] = {}
+    if ministerioId:
+        params["ministerioId"] = ministerioId
+    if edadMin is not None:
+        params["edadMin"] = edadMin
+    if edadMax is not None:
+        params["edadMax"] = edadMax
+    if q:
+        params["q"] = q
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{sami_url}/api/v1/integracion/saac/personas",
+                params=params,
+                headers={"X-Ecosistema-Key": api_key},
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo conectar con SAMI ({sami_url}). Verificá que el servicio esté activo.",
+        ) from exc
+
+    if resp.status_code != status.HTTP_200_OK:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"SAMI respondió con error HTTP {resp.status_code} al consultar candidatos.",
+        )
+
+    sami_data = resp.json()
+    enrolled_dnis_rows = (
+        await session.execute(
+            select(PersonModel.dni)
+            .join(EnrollmentModel, EnrollmentModel.persona_id == PersonModel.id)
+            .where(EnrollmentModel.evento_id == event_id)
+        )
+    ).scalars().all()
+    enrolled_dnis = {
+        re.sub(r"\D", "", d) for d in enrolled_dnis_rows if d
+    }
+
+    items: List[SamiCandidateItemResponse] = []
+    for raw_item in sami_data.get("items", []):
+        dni_clean = re.sub(r"\D", "", str(raw_item.get("dni") or ""))
+        if not dni_clean:
+            continue
+        items.append(
+            SamiCandidateItemResponse(
+                samiPersonaId=str(raw_item.get("samiPersonaId") or ""),
+                dni=dni_clean,
+                nombreCompleto=str(raw_item.get("nombreCompleto") or "").strip(),
+                fechaNacimiento=raw_item.get("fechaNacimiento"),
+                sexo=raw_item.get("sexo"),
+                telefono=raw_item.get("telefono"),
+                email=raw_item.get("email"),
+                tutorNombre=raw_item.get("tutorNombre"),
+                tutorTelefono=raw_item.get("tutorTelefono"),
+                estadoEclesiastico=str(raw_item.get("estadoEclesiastico") or ""),
+                yaInscriptoEnEvento=dni_clean in enrolled_dnis,
+            )
+        )
+
+    return SamiCandidatesProxyResponse(
+        iglesiaId=sami_data.get("iglesiaId"),
+        generadoEn=str(sami_data.get("generadoEn") or ""),
+        total=len(items),
+        omitidosSinDni=int(sami_data.get("omitidosSinDni") or 0),
+        items=items,
+    )
+
+
+@router.post(
+    "/{event_id}/import-from-sami",
+    response_model=ImportFromSamiResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Importar candidatos seleccionados desde SAMI hacia el campamento (idempotente por DNI)",
+)
+async def import_from_sami(
+    event_id: int,
+    payload: ImportFromSamiRequest,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> ImportFromSamiResponse:
+    await event_service.assert_can_manage_event(event_id, current_user)
+
+    event = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise EntityNotFoundError(f"No se encontró el evento con id={event_id}.")
+
+    rol_evento = _resolve_sami_import_role(payload.role)
+    tarifa = (
+        payload.tarifa_asignada
+        if payload.tarifa_asignada is not None
+        else calculate_role_tariff(rol_evento, event.costo_base, event.costo_profe)
+    )
+    estado_pago = (
+        EstadoPago.COMPLETAMENTE_PAGO.value
+        if tarifa <= ZERO
+        else EstadoPago.SIN_SALDO_A_FAVOR.value
+    )
+
+    creados = 0
+    ya_inscriptos = 0
+    errores: List[ImportFromSamiErrorItem] = []
+
+    for item in payload.personas:
+        dni_clean = re.sub(r"\D", "", item.dni or "")
+        if not dni_clean:
+            errores.append(
+                ImportFromSamiErrorItem(
+                    dni=item.dni or "",
+                    motivo="DNI vacío o inválido.",
+                )
+            )
+            continue
+
+        person = (
+            await session.execute(
+                select(PersonModel).where(PersonModel.dni == dni_clean)
+            )
+        ).scalar_one_or_none()
+
+        if person is None:
+            parsed_dob = date(2000, 1, 1)
+            if item.fechaNacimiento:
+                try:
+                    parsed_dob = date.fromisoformat(item.fechaNacimiento.strip())
+                except ValueError:
+                    pass
+            sexo_raw = (item.sexo or "").strip().upper()
+            sexo_val = sexo_raw if sexo_raw in ("M", "F") else "M"
+            tutor_tel = item.tutorTelefono or item.telefono
+
+            person = PersonModel(
+                dni=dni_clean,
+                nombre_completo=item.nombreCompleto.strip()[:200],
+                fecha_nacimiento=parsed_dob,
+                sexo=sexo_val,
+                tutor_nombre=(
+                    item.tutorNombre.strip()[:200] if item.tutorNombre else None
+                ),
+                tutor_telefono=tutor_tel.strip()[:50] if tutor_tel else None,
+            )
+            session.add(person)
+            await session.flush()
+
+        existing_enrollment = (
+            await session.execute(
+                select(EnrollmentModel.id).where(
+                    EnrollmentModel.evento_id == event_id,
+                    EnrollmentModel.persona_id == person.id,
+                )
+            )
+        ).scalar_one_or_none()
+
+        if existing_enrollment is not None:
+            ya_inscriptos += 1
+            continue
+
+        enrollment = EnrollmentModel(
+            evento_id=event_id,
+            persona_id=person.id,
+            rol_evento=rol_evento.value,
+            estado_inscripcion=EstadoInscripcion.PENDIENTE.value,
+            estado_pago=estado_pago,
+            tarifa_asignada=tarifa,
+        )
+        session.add(enrollment)
+        creados += 1
+
+    await session.commit()
+    return ImportFromSamiResponse(
+        creados=creados,
+        yaInscriptos=ya_inscriptos,
+        errores=errores,
+    )
+
+
+class SamiVisitantePreviewItem(BaseModel):
+    inscripcionId: int
+    personaId: int
+    dni: str
+    nombreCompleto: str
+    fechaNacimiento: Optional[str] = None
+    sexo: Optional[str] = None
+    telefono: Optional[str] = None
+    tutorNombre: Optional[str] = None
+    tutorTelefono: Optional[str] = None
+    rolEvento: str
+    yaExisteEnSami: bool = False
+
+
+class SamiVisitantesPreviewResponse(BaseModel):
+    eventId: str
+    eventName: str
+    totalInscriptos: int
+    nuevosEnSami: int
+    yaExistenEnSami: int
+    omitidosSinDni: int
+    items: List[SamiVisitantePreviewItem]
+
+
+class SyncVisitantesToSamiRequest(BaseModel):
+    dnis: List[str] = Field(default_factory=list, max_length=2000)
+    inscripcionIds: List[int] = Field(default_factory=list, max_length=2000)
+
+
+class SyncVisitantesDetalleItem(BaseModel):
+    dni: str
+    accion: str
+    samiPersonaId: Optional[str] = None
+
+
+class SyncVisitantesToSamiResponse(BaseModel):
+    creadosComoVisitante: int
+    yaExistianPorDni: int
+    omitidos: int
+    detalle: List[SyncVisitantesDetalleItem] = Field(default_factory=list)
+
+
+@router.get(
+    "/{event_id}/sami-visitantes-preview",
+    response_model=SamiVisitantesPreviewResponse,
+    summary="Previsualizar inscriptos del campamento cruzados contra SAMI (nuevos vs existentes)",
+)
+async def preview_sami_visitantes(
+    event_id: int,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> SamiVisitantesPreviewResponse:
+    await event_service.assert_can_manage_event(event_id, current_user)
+
+    event = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise EntityNotFoundError(f"No se encontró el evento con id={event_id}.")
+
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    if not sami_url or not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Integración con SAMI no configurada en el servidor "
+                "(falta SAMI_API_URL o ECOSISTEMA_API_KEY)."
+            ),
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{sami_url}/api/v1/integracion/saac/personas",
+                headers={"X-Ecosistema-Key": api_key},
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo conectar con SAMI ({sami_url}). Verificá que el servicio esté activo.",
+        ) from exc
+
+    if resp.status_code != status.HTTP_200_OK:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"SAMI respondió con error HTTP {resp.status_code} al consultar el padrón.",
+        )
+
+    sami_data = resp.json()
+    sami_dnis = {
+        re.sub(r"\D", "", str(item.get("dni") or ""))
+        for item in sami_data.get("items", [])
+        if item.get("dni")
+    }
+
+    enrollments = (
+        await session.execute(
+            select(EnrollmentModel)
+            .options(selectinload(EnrollmentModel.persona))
+            .where(
+                EnrollmentModel.evento_id == event_id,
+                EnrollmentModel.estado_inscripcion
+                != EstadoInscripcion.CANCELADA.value,
+            )
+        )
+    ).scalars().all()
+
+    seen_dnis: set[str] = set()
+    omitidos_sin_dni = 0
+    nuevos = 0
+    existentes = 0
+    items: List[SamiVisitantePreviewItem] = []
+
+    for enr in enrollments:
+        person = enr.persona
+        if person is None:
+            continue
+        dni_clean = re.sub(r"\D", "", person.dni or "")
+        if not dni_clean:
+            omitidos_sin_dni += 1
+            continue
+        if dni_clean in seen_dnis:
+            continue
+        seen_dnis.add(dni_clean)
+
+        ya_existe = dni_clean in sami_dnis
+        if ya_existe:
+            existentes += 1
+        else:
+            nuevos += 1
+
+        sexo_raw = (person.sexo or "").strip().upper()
+        sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
+
+        items.append(
+            SamiVisitantePreviewItem(
+                inscripcionId=enr.id,
+                personaId=person.id,
+                dni=dni_clean,
+                nombreCompleto=person.nombre_completo.strip(),
+                fechaNacimiento=(
+                    person.fecha_nacimiento.isoformat()
+                    if person.fecha_nacimiento
+                    else None
+                ),
+                sexo=sexo_norm,
+                telefono=person.tutor_telefono or None,
+                tutorNombre=person.tutor_nombre or None,
+                tutorTelefono=person.tutor_telefono or None,
+                rolEvento=enr.rol_evento,
+                yaExisteEnSami=ya_existe,
+            )
+        )
+
+    return SamiVisitantesPreviewResponse(
+        eventId=str(event.id),
+        eventName=event.nombre,
+        totalInscriptos=len(items),
+        nuevosEnSami=nuevos,
+        yaExistenEnSami=existentes,
+        omitidosSinDni=omitidos_sin_dni,
+        items=items,
+    )
+
+
+@router.post(
+    "/{event_id}/sync-visitantes-to-sami",
+    response_model=SyncVisitantesToSamiResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Enviar inscriptos seleccionados hacia SAMI como Visitantes",
+)
+async def sync_visitantes_to_sami(
+    event_id: int,
+    payload: SyncVisitantesToSamiRequest,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> SyncVisitantesToSamiResponse:
+    await event_service.assert_can_manage_event(event_id, current_user)
+
+    event = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise EntityNotFoundError(f"No se encontró el evento con id={event_id}.")
+
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    if not sami_url or not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Integración con SAMI no configurada en el servidor "
+                "(falta SAMI_API_URL o ECOSISTEMA_API_KEY)."
+            ),
+        )
+
+    target_dnis = {re.sub(r"\D", "", d) for d in payload.dnis if re.sub(r"\D", "", d)}
+    target_ids = set(payload.inscripcionIds)
+    if not target_dnis and not target_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Debés seleccionar al menos un participante para enviar a SAMI.",
+        )
+
+    enrollments = (
+        await session.execute(
+            select(EnrollmentModel)
+            .options(selectinload(EnrollmentModel.persona))
+            .where(
+                EnrollmentModel.evento_id == event_id,
+                EnrollmentModel.estado_inscripcion
+                != EstadoInscripcion.CANCELADA.value,
+            )
+        )
+    ).scalars().all()
+
+    personas_payload: List[Dict[str, Any]] = []
+    seen_dnis: set[str] = set()
+    for enr in enrollments:
+        person = enr.persona
+        if person is None:
+            continue
+        dni_clean = re.sub(r"\D", "", person.dni or "")
+        if not dni_clean or dni_clean in seen_dnis:
+            continue
+        if (target_dnis and dni_clean not in target_dnis) and (
+            target_ids and enr.id not in target_ids
+        ):
+            continue
+        if target_dnis and not target_ids and dni_clean not in target_dnis:
+            continue
+        if target_ids and not target_dnis and enr.id not in target_ids:
+            continue
+
+        seen_dnis.add(dni_clean)
+        sexo_raw = (person.sexo or "").strip().upper()
+        sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
+        personas_payload.append(
+            {
+                "dni": dni_clean,
+                "nombreCompleto": person.nombre_completo.strip(),
+                "fechaNacimiento": (
+                    person.fecha_nacimiento.isoformat()
+                    if person.fecha_nacimiento
+                    else None
+                ),
+                "sexo": sexo_norm,
+                "telefono": person.tutor_telefono or None,
+                "tutorNombre": person.tutor_nombre or None,
+                "tutorTelefono": person.tutor_telefono or None,
+            }
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{sami_url}/api/v1/integracion/saac/visitantes",
+                json={
+                    "eventId": str(event.id),
+                    "eventName": event.nombre,
+                    "personas": personas_payload,
+                },
+                headers={"X-Ecosistema-Key": api_key},
+            )
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo conectar con SAMI ({sami_url}). Verificá que el servicio esté activo.",
+        ) from exc
+
+    if resp.status_code not in (status.HTTP_200_OK, status.HTTP_201_CREATED):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"SAMI respondió con error HTTP {resp.status_code} al sincronizar visitantes.",
+        )
+
+    data = resp.json()
+    return SyncVisitantesToSamiResponse(
+        creadosComoVisitante=int(data.get("creadosComoVisitante") or 0),
+        yaExistianPorDni=int(data.get("yaExistianPorDni") or 0),
+        omitidos=int(data.get("omitidos") or 0),
+        detalle=[
+            SyncVisitantesDetalleItem(
+                dni=str(d.get("dni") or ""),
+                accion=str(d.get("accion") or ""),
+                samiPersonaId=d.get("samiPersonaId"),
+            )
+            for d in data.get("detalle", [])
+        ],
     )

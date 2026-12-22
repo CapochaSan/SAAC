@@ -8,21 +8,26 @@ import {
   Calendar,
   CheckCircle2,
   DollarSign,
+  Download,
   FileSpreadsheet,
   MapPin,
   Save,
+  Send,
   Tent,
   Trash2,
   Upload,
   Users,
 } from "lucide-react";
+import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
+import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
 import { formatARS, formatDateAR } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { canManageUsers, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { EventDTO, ExcelImportReportDTO } from "@/types/saac";
@@ -41,6 +46,8 @@ export function EventSettingsPage() {
   } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
+  const effectiveRoles = useEffectiveRoles();
+  const canManageSami = canManageUsers(effectiveRoles);
 
   const { data: events = [] } = useEventsQuery(true);
   const currentEvent = events.find((e) => e.id === activeEventId) ?? null;
@@ -59,6 +66,8 @@ export function EventSettingsPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [confirmName, setConfirmName] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [samiModalOpen, setSamiModalOpen] = useState(false);
+  const [sendSamiModalOpen, setSendSamiModalOpen] = useState(false);
 
   // Excel Dropzone Import state (Phase 9)
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -287,14 +296,36 @@ export function EventSettingsPage() {
         </div>
 
         {currentEvent && (
-          <button
-            type="button"
-            onClick={() => setCollaboratorsOpen(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
-          >
-            <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-            Gestionar Equipo
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageSami && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSamiModalOpen(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+                >
+                  <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Importar desde SAMI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSendSamiModalOpen(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+                >
+                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                  Enviar nuevos a SAMI
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setCollaboratorsOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+            >
+              <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              Gestionar Equipo
+            </button>
+          </div>
         )}
       </div>
 
@@ -444,6 +475,26 @@ export function EventSettingsPage() {
                   Ida/Vuelta, Equipos con Capitanes y Fichas Médicas.
                 </p>
               </div>
+              {canManageSami && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSamiModalOpen(true)}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    <Download className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                    Importar desde SAMI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSendSamiModalOpen(true)}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                    Enviar nuevos a SAMI
+                  </button>
+                </div>
+              )}
             </div>
 
             <div
@@ -825,6 +876,20 @@ export function EventSettingsPage() {
           </form>
         )}
       </BottomSheet>
+
+      <ImportarDesdeSamiModal
+        open={samiModalOpen}
+        onClose={() => setSamiModalOpen(false)}
+        eventId={currentEvent?.id ?? null}
+        eventName={currentEvent?.nombre}
+      />
+
+      <EnviarASamiModal
+        open={sendSamiModalOpen}
+        onClose={() => setSendSamiModalOpen(false)}
+        eventId={currentEvent?.id ?? null}
+        eventName={currentEvent?.nombre}
+      />
     </div>
   );
 }

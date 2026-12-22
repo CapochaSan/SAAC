@@ -1,13 +1,17 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Download,
   Pencil,
+  Send,
   Trash2,
   UserCheck,
   UserPlus,
   Users,
   UserX,
 } from "lucide-react";
+import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
+import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -22,7 +26,7 @@ import {
   offlineDb,
 } from "@/lib/db";
 import { formatDateAR, formatDNI } from "@/lib/format";
-import { canManageSubgroups, cn } from "@/lib/utils";
+import { canManageSubgroups, canManageUsers, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type {
@@ -60,6 +64,7 @@ function calcAge(birthISO?: string | null): number | null {
 export function CampersPage() {
   const effectiveRoles = useEffectiveRoles();
   const canEdit = canManageSubgroups(effectiveRoles);
+  const canManageSami = canManageUsers(effectiveRoles);
   const {
     activeEventId,
     isOnline,
@@ -94,6 +99,8 @@ export function CampersPage() {
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<EnrollmentDTO | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [samiModalOpen, setSamiModalOpen] = useState(false);
+  const [sendSamiModalOpen, setSendSamiModalOpen] = useState(false);
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -424,16 +431,42 @@ export function CampersPage() {
           </p>
         </div>
 
-        {canEdit && (
-          <button
-            type="button"
-            disabled={!activeEventId}
-            onClick={() => setQuickEnrollOpen(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
-          >
-            <UserPlus className="h-4 w-4" />
-            Inscribir Persona
-          </button>
+        {(canEdit || canManageSami) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageSami && (
+              <>
+                <button
+                  type="button"
+                  disabled={!activeEventId}
+                  onClick={() => setSamiModalOpen(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                >
+                  <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Importar desde SAMI
+                </button>
+                <button
+                  type="button"
+                  disabled={!activeEventId}
+                  onClick={() => setSendSamiModalOpen(true)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                >
+                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                  Enviar nuevos a SAMI
+                </button>
+              </>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                disabled={!activeEventId}
+                onClick={() => setQuickEnrollOpen(true)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" />
+                Inscribir Persona
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -812,6 +845,18 @@ export function CampersPage() {
           </div>
         )}
       </BottomSheet>
+
+      <ImportarDesdeSamiModal
+        open={samiModalOpen}
+        onClose={() => setSamiModalOpen(false)}
+        eventId={activeEventId}
+      />
+
+      <EnviarASamiModal
+        open={sendSamiModalOpen}
+        onClose={() => setSendSamiModalOpen(false)}
+        eventId={activeEventId}
+      />
     </div>
   );
 }

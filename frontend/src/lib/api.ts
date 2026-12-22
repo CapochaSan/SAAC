@@ -16,6 +16,8 @@ import type {
   ExpenseCategory,
   ExpenseDTO,
   ExpenseListDTO,
+  ImportFromSamiRequestDTO,
+  ImportFromSamiResponseDTO,
   InsuranceRosterDTO,
   KitchenSummaryDTO,
   EstadoInscripcion,
@@ -25,8 +27,12 @@ import type {
   RegisterRequestCodeResponseDTO,
   RolEvento,
   RoleName,
+  SamiCandidatesResponseDTO,
+  SamiVisitantesPreviewResponseDTO,
   Sexo,
   SubgroupUnassignResponseDTO,
+  SyncVisitantesToSamiRequestDTO,
+  SyncVisitantesToSamiResponseDTO,
   TeamRenameResponseDTO,
   TipoGrupo,
   TokenResponseDTO,
@@ -278,6 +284,49 @@ export const saacApi = {
       body: formData,
     });
   },
+
+  listSamiCandidates: (
+    eventId: number,
+    params?: {
+      ministerioId?: string;
+      edadMin?: string;
+      edadMax?: string;
+      q?: string;
+    }
+  ) => {
+    const qsObj: Record<string, string> = {};
+    if (params?.ministerioId) qsObj.ministerioId = params.ministerioId;
+    if (params?.edadMin) qsObj.edadMin = params.edadMin;
+    if (params?.edadMax) qsObj.edadMax = params.edadMax;
+    if (params?.q) qsObj.q = params.q;
+    const qs = new URLSearchParams(qsObj).toString();
+    return request<SamiCandidatesResponseDTO>(
+      `/events/${eventId}/sami-candidates${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  importFromSami: (eventId: number, payload: ImportFromSamiRequestDTO) =>
+    request<ImportFromSamiResponseDTO>(`/events/${eventId}/import-from-sami`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getSamiVisitantesPreview: (eventId: number) =>
+    request<SamiVisitantesPreviewResponseDTO>(
+      `/events/${eventId}/sami-visitantes-preview`
+    ),
+
+  syncVisitantesToSami: (
+    eventId: number,
+    payload: SyncVisitantesToSamiRequestDTO
+  ) =>
+    request<SyncVisitantesToSamiResponseDTO>(
+      `/events/${eventId}/sync-visitantes-to-sami`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
 
   // --- Enrollments ---
   listEventEnrollments: (eventId: number, params?: Record<string, string>) => {

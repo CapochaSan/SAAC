@@ -461,3 +461,84 @@ export interface ExcelImportReportDTO {
   registros_transporte_cargados: number;
   errores: string[];
 }
+
+export interface SamiCandidateDTO {
+  samiPersonaId: string;
+  dni: string;
+  nombreCompleto: string;
+  fechaNacimiento?: string | null;
+  sexo?: "M" | "F" | string | null;
+  telefono?: string | null;
+  email?: string | null;
+  tutorNombre?: string | null;
+  tutorTelefono?: string | null;
+  estadoEclesiastico: string;
+  yaInscriptoEnEvento: boolean;
+}
+
+export interface SamiCandidatesResponseDTO {
+  iglesiaId?: string | null;
+  generadoEn: string;
+  total: number;
+  omitidosSinDni: number;
+  items: SamiCandidateDTO[];
+}
+
+export interface ImportFromSamiRequestDTO {
+  role: "Acampante" | "Profe";
+  personas: Array<{
+    samiPersonaId?: string;
+    dni: string;
+    nombreCompleto: string;
+    fechaNacimiento?: string | null;
+    sexo?: string | null;
+    telefono?: string | null;
+    tutorNombre?: string | null;
+    tutorTelefono?: string | null;
+  }>;
+}
+
+export interface ImportFromSamiResponseDTO {
+  creados: number;
+  yaInscriptos: number;
+  errores: Array<{ dni: string; motivo: string }>;
+}
+
+export interface SamiVisitantePreviewItemDTO {
+  inscripcionId: number;
+  personaId: number;
+  dni: string;
+  nombreCompleto: string;
+  fechaNacimiento?: string | null;
+  sexo?: "M" | "F" | string | null;
+  telefono?: string | null;
+  tutorNombre?: string | null;
+  tutorTelefono?: string | null;
+  rolEvento: string;
+  yaExisteEnSami: boolean;
+}
+
+export interface SamiVisitantesPreviewResponseDTO {
+  eventId: string;
+  eventName: string;
+  totalInscriptos: number;
+  nuevosEnSami: number;
+  yaExistenEnSami: number;
+  omitidosSinDni: number;
+  items: SamiVisitantePreviewItemDTO[];
+}
+
+export interface SyncVisitantesToSamiRequestDTO {
+  dnis: string[];
+}
+
+export interface SyncVisitantesToSamiResponseDTO {
+  creadosComoVisitante: number;
+  yaExistianPorDni: number;
+  omitidos: number;
+  detalle: Array<{
+    dni: string;
+    accion: string;
+    samiPersonaId?: string | null;
+  }>;
+}
