@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 
 from app.api.v1.router import api_v1_router
 from app.core.config import settings
-from app.core.database import engine
+from app.core.database import Base, engine
+import app.repositories.sqlalchemy.models  # noqa: F401  (register all ORM models before create_all)
 from app.core.exceptions import (
     AuthenticationError,
     AuthorizationError,
@@ -23,7 +24,12 @@ from app.core.exceptions import (
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    """Manage application startup and graceful shutdown of DB connections."""
+    """Manage application startup (ensure new ORM tables exist) and graceful shutdown."""
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    except Exception as exc:
+        logger.warning("No se pudo ejecutar create_all al iniciar: %s", exc)
     yield
     await engine.dispose()
 

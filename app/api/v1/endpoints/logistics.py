@@ -416,9 +416,11 @@ async def list_transport_vehicles(
 
         for enr in enrollments:
             log = logistics_by_insc.get(enr.id)
-            viaja_ida = log.viaja_ida if log is not None else enr.va_colectivo_ida
-            viaja_vuelta = (
-                log.viaja_vuelta if log is not None else enr.va_colectivo_vuelta
+            viaja_ida = bool(enr.va_colectivo_ida) or (
+                bool(log.viaja_ida) if log is not None else False
+            )
+            viaja_vuelta = bool(enr.va_colectivo_vuelta) or (
+                bool(log.viaja_vuelta) if log is not None else False
             )
             subio_ida = bool(log.check_in_ida) if log is not None else False
             subio_vuelta = bool(log.check_in_vuelta) if log is not None else False
