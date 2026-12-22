@@ -37,6 +37,10 @@ function calcAge(birthISO?: string | null): number | null {
   return age;
 }
 
+function candidateKey(c: SamiCandidateDTO): string {
+  return c.samiPersonaId || c.dni || c.nombreCompleto;
+}
+
 export function ImportarDesdeSamiModal({
   open,
   onClose,
@@ -57,7 +61,7 @@ export function ImportarDesdeSamiModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<SamiCandidateDTO[]>([]);
   const [omitidosSinDni, setOmitidosSinDni] = useState(0);
-  const [selectedDnis, setSelectedDnis] = useState<Set<string>>(new Set());
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -79,13 +83,15 @@ export function ImportarDesdeSamiModal({
       setCandidates(res.items);
       setOmitidosSinDni(res.omitidosSinDni);
       // Keep only selections that are still available and not already enrolled
-      const availableDnis = new Set(
-        res.items.filter((i) => !i.yaInscriptoEnEvento).map((i) => i.dni)
+      const availableKeys = new Set(
+        res.items
+          .filter((i) => !i.yaInscriptoEnEvento)
+          .map((i) => candidateKey(i))
       );
-      setSelectedDnis((prev) => {
+      setSelectedKeys((prev) => {
         const next = new Set<string>();
-        prev.forEach((dni) => {
-          if (availableDnis.has(dni)) next.add(dni);
+        prev.forEach((key) => {
+          if (availableKeys.has(key)) next.add(key);
         });
         return next;
       });
@@ -108,7 +114,7 @@ export function ImportarDesdeSamiModal({
 
   useEffect(() => {
     if (!open) {
-      setSelectedDnis(new Set());
+      setSelectedKeys(new Set());
       setErrorMsg(null);
     }
   }, [open]);
@@ -120,32 +126,32 @@ export function ImportarDesdeSamiModal({
 
   const allAvailableSelected =
     availableCandidates.length > 0 &&
-    availableCandidates.every((c) => selectedDnis.has(c.dni));
+    availableCandidates.every((c) => selectedKeys.has(candidateKey(c)));
 
   const toggleSelectAllAvailable = () => {
     if (allAvailableSelected) {
-      setSelectedDnis(new Set());
+      setSelectedKeys(new Set());
       return;
     }
-    setSelectedDnis(new Set(availableCandidates.map((c) => c.dni)));
+    setSelectedKeys(new Set(availableCandidates.map((c) => candidateKey(c))));
   };
 
-  const toggleCandidate = (dni: string) => {
-    setSelectedDnis((prev) => {
+  const toggleCandidate = (key: string) => {
+    setSelectedKeys((prev) => {
       const next = new Set(prev);
-      if (next.has(dni)) {
-        next.delete(dni);
+      if (next.has(key)) {
+        next.delete(key);
       } else {
-        next.add(dni);
+        next.add(key);
       }
       return next;
     });
   };
 
   const handleImport = async () => {
-    if (!eventId || selectedDnis.size === 0) return;
+    if (!eventId || selectedKeys.size === 0) return;
     const selectedPersonas = availableCandidates.filter((c) =>
-      selectedDnis.has(c.dni)
+      selectedKeys.has(candidateKey(c))
     );
     if (selectedPersonas.length === 0) return;
 
@@ -343,12 +349,13 @@ export function ImportarDesdeSamiModal({
           ) : (
             candidates.map((c) => {
               const disabled = c.yaInscriptoEnEvento;
-              const checked = selectedDnis.has(c.dni);
+              const key = candidateKey(c);
+              const checked = selectedKeys.has(key);
               const age = calcAge(c.fechaNacimiento);
 
               return (
                 <label
-                  key={c.samiPersonaId || c.dni}
+                  key={key}
                   className={cn(
                     "flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition",
                     disabled
@@ -363,7 +370,7 @@ export function ImportarDesdeSamiModal({
                       type="checkbox"
                       disabled={disabled}
                       checked={checked}
-                      onChange={() => toggleCandidate(c.dni)}
+                      onChange={() => toggleCandidate(key)}
                       className="mt-0.5 h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500 disabled:cursor-not-allowed"
                     />
                     <div className="min-w-0">
@@ -376,9 +383,14 @@ export function ImportarDesdeSamiModal({
                             {c.sexo}
                           </span>
                         )}
+                        {!c.dni && (
+                          <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+                            Sin DNI
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-500 dark:text-stone-400">
-                        <span>DNI {formatDNI(c.dni)}</span>
+                        <span>{c.dni ? `DNI ${formatDNI(c.dni)}` : "DNI pendiente"}</span>
                         {c.fechaNacimiento && (
                           <span>
                             {age !== null ? `${age} años · ` : ""}
@@ -419,13 +431,13 @@ export function ImportarDesdeSamiModal({
           </button>
           <button
             type="button"
-            disabled={importing || selectedDnis.size === 0 || !eventId}
+            disabled={importing || selectedKeys.size === 0 || !eventId}
             onClick={() => void handleImport()}
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {importing && <Loader2 className="h-4 w-4 animate-spin" />}
-            Importar {selectedDnis.size} seleccionado
-            {selectedDnis.size === 1 ? "" : "s"}
+            Importar {selectedKeys.size} seleccionado
+            {selectedKeys.size === 1 ? "" : "s"}
           </button>
         </div>
       </div>

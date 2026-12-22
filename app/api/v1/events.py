@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 import re
 from typing import Any, Dict, List, Optional
+import unicodedata
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -376,7 +377,7 @@ async def export_sami_candidates(
 
 class SamiCandidateItemResponse(BaseModel):
     samiPersonaId: str
-    dni: str
+    dni: Optional[str] = None
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
     sexo: Optional[str] = None
@@ -398,7 +399,7 @@ class SamiCandidatesProxyResponse(BaseModel):
 
 class SamiImportCandidateInput(BaseModel):
     samiPersonaId: Optional[str] = None
-    dni: str
+    dni: Optional[str] = None
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
     sexo: Optional[str] = None
@@ -422,6 +423,14 @@ class ImportFromSamiResponse(BaseModel):
     creados: int
     yaInscriptos: int
     errores: List[ImportFromSamiErrorItem]
+
+
+def _normalize_name_tokens(raw: str) -> str:
+    nfd = unicodedata.normalize("NFD", raw or "")
+    no_accents = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+    cleaned = re.sub(r"[,.;:]+", " ", no_accents.lower())
+    tokens = sorted(t for t in cleaned.split() if t)
+    return " ".join(tokens)
 
 
 def _resolve_sami_import_role(raw_role: str) -> RolEvento:
@@ -489,27 +498,35 @@ async def list_sami_candidates_for_event(
         )
 
     sami_data = resp.json()
-    enrolled_dnis_rows = (
+    enrolled_rows = (
         await session.execute(
-            select(PersonModel.dni)
+            select(PersonModel.dni, PersonModel.nombre_completo)
             .join(EnrollmentModel, EnrollmentModel.persona_id == PersonModel.id)
             .where(EnrollmentModel.evento_id == event_id)
         )
-    ).scalars().all()
+    ).all()
     enrolled_dnis = {
-        re.sub(r"\D", "", d) for d in enrolled_dnis_rows if d
+        re.sub(r"\D", "", row[0]) for row in enrolled_rows if row[0]
+    }
+    enrolled_names = {
+        _normalize_name_tokens(row[1]) for row in enrolled_rows if row[1]
     }
 
     items: List[SamiCandidateItemResponse] = []
     for raw_item in sami_data.get("items", []):
-        dni_clean = re.sub(r"\D", "", str(raw_item.get("dni") or ""))
-        if not dni_clean:
+        dni_clean = re.sub(r"\D", "", str(raw_item.get("dni") or "")) or None
+        nombre_completo = str(raw_item.get("nombreCompleto") or "").strip()
+        if not nombre_completo:
             continue
+        name_key = _normalize_name_tokens(nombre_completo)
+        ya_inscripto = (
+            (dni_clean in enrolled_dnis) if dni_clean else False
+        ) or (bool(name_key) and name_key in enrolled_names)
         items.append(
             SamiCandidateItemResponse(
                 samiPersonaId=str(raw_item.get("samiPersonaId") or ""),
                 dni=dni_clean,
-                nombreCompleto=str(raw_item.get("nombreCompleto") or "").strip(),
+                nombreCompleto=nombre_completo,
                 fechaNacimiento=raw_item.get("fechaNacimiento"),
                 sexo=raw_item.get("sexo"),
                 telefono=raw_item.get("telefono"),
@@ -517,7 +534,7 @@ async def list_sami_candidates_for_event(
                 tutorNombre=raw_item.get("tutorNombre"),
                 tutorTelefono=raw_item.get("tutorTelefono"),
                 estadoEclesiastico=str(raw_item.get("estadoEclesiastico") or ""),
-                yaInscriptoEnEvento=dni_clean in enrolled_dnis,
+                yaInscriptoEnEvento=ya_inscripto,
             )
         )
 
@@ -570,13 +587,16 @@ async def import_from_sami(
     for item in payload.personas:
         dni_clean = re.sub(r"\D", "", item.dni or "")
         if not dni_clean:
-            errores.append(
-                ImportFromSamiErrorItem(
-                    dni=item.dni or "",
-                    motivo="DNI vacío o inválido.",
+            if item.samiPersonaId:
+                dni_clean = f"SAMI-{re.sub(r'[^a-zA-Z0-9]', '', item.samiPersonaId)[:14]}"
+            else:
+                errores.append(
+                    ImportFromSamiErrorItem(
+                        dni=item.dni or "",
+                        motivo="Sin DNI ni identificador de SAMI.",
+                    )
                 )
-            )
-            continue
+                continue
 
         person = (
             await session.execute(
@@ -652,6 +672,9 @@ class SamiVisitantePreviewItem(BaseModel):
     tutorTelefono: Optional[str] = None
     rolEvento: str
     yaExisteEnSami: bool = False
+    estadoSami: str = "NUEVO"
+    samiPersonaIdSugerido: Optional[str] = None
+    samiNombreSugerido: Optional[str] = None
 
 
 class SamiVisitantesPreviewResponse(BaseModel):
@@ -659,14 +682,24 @@ class SamiVisitantesPreviewResponse(BaseModel):
     eventName: str
     totalInscriptos: int
     nuevosEnSami: int
+    posiblesCoincidencias: int = 0
     yaExistenEnSami: int
     omitidosSinDni: int
     items: List[SamiVisitantePreviewItem]
 
 
+class SyncVisitanteSeleccionInput(BaseModel):
+    dni: str
+    accion: Optional[str] = None
+    samiPersonaId: Optional[str] = None
+
+
 class SyncVisitantesToSamiRequest(BaseModel):
     dnis: List[str] = Field(default_factory=list, max_length=2000)
     inscripcionIds: List[int] = Field(default_factory=list, max_length=2000)
+    selecciones: List[SyncVisitanteSeleccionInput] = Field(
+        default_factory=list, max_length=2000
+    )
 
 
 class SyncVisitantesDetalleItem(BaseModel):
@@ -678,6 +711,7 @@ class SyncVisitantesDetalleItem(BaseModel):
 class SyncVisitantesToSamiResponse(BaseModel):
     creadosComoVisitante: int
     yaExistianPorDni: int
+    vinculados: int = 0
     omitidos: int
     detalle: List[SyncVisitantesDetalleItem] = Field(default_factory=list)
 
@@ -731,11 +765,17 @@ async def preview_sami_visitantes(
         )
 
     sami_data = resp.json()
+    sami_items = sami_data.get("items", [])
     sami_dnis = {
         re.sub(r"\D", "", str(item.get("dni") or ""))
-        for item in sami_data.get("items", [])
+        for item in sami_items
         if item.get("dni")
     }
+    sami_by_name: Dict[str, Dict[str, Any]] = {}
+    for s_item in sami_items:
+        n_key = _normalize_name_tokens(str(s_item.get("nombreCompleto") or ""))
+        if n_key and n_key not in sami_by_name:
+            sami_by_name[n_key] = s_item
 
     enrollments = (
         await session.execute(
@@ -752,6 +792,7 @@ async def preview_sami_visitantes(
     seen_dnis: set[str] = set()
     omitidos_sin_dni = 0
     nuevos = 0
+    posibles = 0
     existentes = 0
     items: List[SamiVisitantePreviewItem] = []
 
@@ -768,10 +809,23 @@ async def preview_sami_visitantes(
         seen_dnis.add(dni_clean)
 
         ya_existe = dni_clean in sami_dnis
+        estado_sami = "NUEVO"
+        sami_id_sug: Optional[str] = None
+        sami_nombre_sug: Optional[str] = None
+
         if ya_existe:
+            estado_sami = "YA_EXISTE"
             existentes += 1
         else:
-            nuevos += 1
+            name_key = _normalize_name_tokens(person.nombre_completo)
+            match_sami = sami_by_name.get(name_key) if name_key else None
+            if match_sami is not None:
+                estado_sami = "POSIBLE_COINCIDENCIA"
+                sami_id_sug = str(match_sami.get("samiPersonaId") or "") or None
+                sami_nombre_sug = str(match_sami.get("nombreCompleto") or "") or None
+                posibles += 1
+            else:
+                nuevos += 1
 
         sexo_raw = (person.sexo or "").strip().upper()
         sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
@@ -793,6 +847,9 @@ async def preview_sami_visitantes(
                 tutorTelefono=person.tutor_telefono or None,
                 rolEvento=enr.rol_evento,
                 yaExisteEnSami=ya_existe,
+                estadoSami=estado_sami,
+                samiPersonaIdSugerido=sami_id_sug,
+                samiNombreSugerido=sami_nombre_sug,
             )
         )
 
@@ -801,6 +858,7 @@ async def preview_sami_visitantes(
         eventName=event.nombre,
         totalInscriptos=len(items),
         nuevosEnSami=nuevos,
+        posiblesCoincidencias=posibles,
         yaExistenEnSami=existentes,
         omitidosSinDni=omitidos_sin_dni,
         items=items,
@@ -839,7 +897,14 @@ async def sync_visitantes_to_sami(
             ),
         )
 
-    target_dnis = {re.sub(r"\D", "", d) for d in payload.dnis if re.sub(r"\D", "", d)}
+    seleccion_by_dni: Dict[str, SyncVisitanteSeleccionInput] = {
+        re.sub(r"\D", "", s.dni): s
+        for s in payload.selecciones
+        if re.sub(r"\D", "", s.dni)
+    }
+    target_dnis = {
+        re.sub(r"\D", "", d) for d in payload.dnis if re.sub(r"\D", "", d)
+    } | set(seleccion_by_dni.keys())
     target_ids = set(payload.inscripcionIds)
     if not target_dnis and not target_ids:
         raise HTTPException(
@@ -880,21 +945,26 @@ async def sync_visitantes_to_sami(
         seen_dnis.add(dni_clean)
         sexo_raw = (person.sexo or "").strip().upper()
         sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
-        personas_payload.append(
-            {
-                "dni": dni_clean,
-                "nombreCompleto": person.nombre_completo.strip(),
-                "fechaNacimiento": (
-                    person.fecha_nacimiento.isoformat()
-                    if person.fecha_nacimiento
-                    else None
-                ),
-                "sexo": sexo_norm,
-                "telefono": person.tutor_telefono or None,
-                "tutorNombre": person.tutor_nombre or None,
-                "tutorTelefono": person.tutor_telefono or None,
-            }
-        )
+        sel = seleccion_by_dni.get(dni_clean)
+        entry: Dict[str, Any] = {
+            "dni": dni_clean,
+            "nombreCompleto": person.nombre_completo.strip(),
+            "fechaNacimiento": (
+                person.fecha_nacimiento.isoformat()
+                if person.fecha_nacimiento
+                else None
+            ),
+            "sexo": sexo_norm,
+            "telefono": person.tutor_telefono or None,
+            "tutorNombre": person.tutor_nombre or None,
+            "tutorTelefono": person.tutor_telefono or None,
+        }
+        if sel is not None:
+            if sel.accion:
+                entry["accion"] = sel.accion
+            if sel.samiPersonaId:
+                entry["samiPersonaId"] = sel.samiPersonaId
+        personas_payload.append(entry)
 
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -923,6 +993,7 @@ async def sync_visitantes_to_sami(
     return SyncVisitantesToSamiResponse(
         creadosComoVisitante=int(data.get("creadosComoVisitante") or 0),
         yaExistianPorDni=int(data.get("yaExistianPorDni") or 0),
+        vinculados=int(data.get("vinculados") or 0),
         omitidos=int(data.get("omitidos") or 0),
         detalle=[
             SyncVisitantesDetalleItem(

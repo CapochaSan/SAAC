@@ -3,11 +3,13 @@ import {
   AlertCircle,
   AlertTriangle,
   Check,
+  Link2,
   Loader2,
   RefreshCw,
   Search,
   Send,
   UserCheck,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -55,6 +57,9 @@ export function EnviarASamiModal({
   const [items, setItems] = useState<SamiVisitantePreviewItemDTO[]>([]);
   const [omitidosSinDni, setOmitidosSinDni] = useState(0);
   const [selectedDnis, setSelectedDnis] = useState<Set<string>>(new Set());
+  const [matchActions, setMatchActions] = useState<
+    Record<string, "VINCULAR" | "CREAR">
+  >({});
 
   const fetchPreview = useCallback(async () => {
     if (!open || !eventId) return;
@@ -64,14 +69,20 @@ export function EnviarASamiModal({
       const res = await saacApi.getSamiVisitantesPreview(eventId);
       setItems(res.items);
       setOmitidosSinDni(res.omitidosSinDni);
-      const newDnis = new Set(
-        res.items.filter((i) => !i.yaExisteEnSami).map((i) => i.dni)
-      );
-      setSelectedDnis(newDnis);
+      const selectable = res.items.filter((i) => i.estadoSami !== "YA_EXISTE");
+      setSelectedDnis(new Set(selectable.map((i) => i.dni)));
+      const defaultActions: Record<string, "VINCULAR" | "CREAR"> = {};
+      for (const item of res.items) {
+        if (item.estadoSami === "POSIBLE_COINCIDENCIA") {
+          defaultActions[item.dni] = "VINCULAR";
+        }
+      }
+      setMatchActions(defaultActions);
     } catch (err) {
       setItems([]);
       setOmitidosSinDni(0);
       setSelectedDnis(new Set());
+      setMatchActions({});
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -91,20 +102,25 @@ export function EnviarASamiModal({
       setSearch("");
       setFilterMode("ALL");
       setSelectedDnis(new Set());
+      setMatchActions({});
       setErrorMsg(null);
     }
   }, [open]);
 
-  const newCandidates = useMemo(
-    () => items.filter((i) => !i.yaExisteEnSami),
+  const selectableItems = useMemo(
+    () => items.filter((i) => i.estadoSami !== "YA_EXISTE"),
     [items]
   );
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
-      if (filterMode === "NEW_ONLY" && item.yaExisteEnSami) return false;
-      if (filterMode === "EXISTING_ONLY" && !item.yaExisteEnSami) return false;
+      if (filterMode === "NEW_ONLY" && item.estadoSami === "YA_EXISTE") {
+        return false;
+      }
+      if (filterMode === "EXISTING_ONLY" && item.estadoSami !== "YA_EXISTE") {
+        return false;
+      }
       if (!q) return true;
       return (
         item.nombreCompleto.toLowerCase().includes(q) ||
@@ -113,16 +129,16 @@ export function EnviarASamiModal({
     });
   }, [items, filterMode, search]);
 
-  const allNewSelected =
-    newCandidates.length > 0 &&
-    newCandidates.every((c) => selectedDnis.has(c.dni));
+  const allSelectableSelected =
+    selectableItems.length > 0 &&
+    selectableItems.every((c) => selectedDnis.has(c.dni));
 
   const toggleSelectAllNew = () => {
-    if (allNewSelected) {
+    if (allSelectableSelected) {
       setSelectedDnis(new Set());
       return;
     }
-    setSelectedDnis(new Set(newCandidates.map((c) => c.dni)));
+    setSelectedDnis(new Set(selectableItems.map((c) => c.dni)));
   };
 
   const toggleItem = (dni: string) => {
@@ -141,11 +157,32 @@ export function EnviarASamiModal({
     if (!eventId || selectedDnis.size === 0) return;
     setSending(true);
     try {
-      const res = await saacApi.syncVisitantesToSami(eventId, {
-        dnis: Array.from(selectedDnis),
-      });
+      const selecciones = selectableItems
+        .filter((item) => selectedDnis.has(item.dni))
+        .map((item) => {
+          if (item.estadoSami === "POSIBLE_COINCIDENCIA") {
+            const accion = matchActions[item.dni] ?? "VINCULAR";
+            return {
+              dni: item.dni,
+              accion,
+              samiPersonaId:
+                accion === "VINCULAR" ? item.samiPersonaIdSugerido : null,
+            };
+          }
+          return { dni: item.dni, accion: "CREAR" as const };
+        });
+
+      const res = await saacApi.syncVisitantesToSami(eventId, { selecciones });
+      const parts: string[] = [];
+      parts.push(`Se crearon ${res.creadosComoVisitante} visitantes`);
+      if ((res.vinculados ?? 0) > 0) {
+        parts.push(`se vincularon ${res.vinculados} con DNI`);
+      }
+      if (res.yaExistianPorDni > 0) {
+        parts.push(`${res.yaExistianPorDni} ya existían`);
+      }
       showSnackbar({
-        message: `Se crearon ${res.creadosComoVisitante} visitantes en SAMI (${res.yaExistianPorDni} ya existían).`,
+        message: `${parts.join(", ")} en SAMI.`,
         tone: res.omitidos > 0 ? "warning" : "success",
       });
       onClose();
@@ -169,7 +206,7 @@ export function EnviarASamiModal({
       title="Enviar nuevos a SAMI (Visitantes)"
       subtitle={
         eventName
-          ? `Sincronizar acampantes de "${eventName}" que aún no están en SAMI`
+          ? `Sincronizar acampantes de "${eventName}" con el padrón de SAMI`
           : "Sincronizar acampantes nuevos como Visitantes en SAMI"
       }
       maxWidthClass="md:max-w-3xl"
@@ -219,8 +256,8 @@ export function EnviarASamiModal({
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
               Hay <strong>{omitidosSinDni}</strong> acampante
-              {omitidosSinDni === 1 ? "" : "s"} sin DNI cargado que no pueden
-              sincronizarse con SAMI.
+              {omitidosSinDni === 1 ? "" : "s"} sin DNI cargado en SAAC que no
+              pueden sincronizarse con SAMI.
             </span>
           </div>
         )}
@@ -230,17 +267,17 @@ export function EnviarASamiModal({
           <span className="text-xs font-semibold text-stone-600 dark:text-stone-400">
             {loading
               ? "Comparando padrón con SAMI..."
-              : `${newCandidates.length} nuevo${newCandidates.length === 1 ? "" : "s"} para crear · ${items.length - newCandidates.length} ya en SAMI`}
+              : `${selectableItems.length} por sincronizar · ${items.length - selectableItems.length} ya en SAMI`}
           </span>
 
           <button
             type="button"
-            disabled={loading || newCandidates.length === 0}
+            disabled={loading || selectableItems.length === 0}
             onClick={toggleSelectAllNew}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
           >
             <Check className="h-3.5 w-3.5" />
-            {allNewSelected
+            {allSelectableSelected
               ? "Deseleccionar todos"
               : "Seleccionar todos los nuevos"}
           </button>
@@ -292,69 +329,126 @@ export function EnviarASamiModal({
             </div>
           ) : (
             filteredItems.map((item) => {
-              const disabled = item.yaExisteEnSami;
+              const disabled = item.estadoSami === "YA_EXISTE";
+              const isPossible = item.estadoSami === "POSIBLE_COINCIDENCIA";
               const checked = selectedDnis.has(item.dni);
               const age = calcAge(item.fechaNacimiento);
+              const currentAction = matchActions[item.dni] ?? "VINCULAR";
 
               return (
-                <label
+                <div
                   key={item.inscripcionId}
                   className={cn(
-                    "flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition",
+                    "rounded-xl border px-3.5 py-2.5 transition",
                     disabled
-                      ? "cursor-not-allowed border-stone-200/70 bg-stone-50/70 opacity-65 dark:border-stone-800/70 dark:bg-stone-900/40"
+                      ? "border-stone-200/70 bg-stone-50/70 opacity-65 dark:border-stone-800/70 dark:bg-stone-900/40"
                       : checked
                         ? "border-pine-500 bg-pine-50/60 dark:border-pine-700 dark:bg-pine-950/30"
                         : "border-stone-200 bg-white hover:border-stone-300 dark:border-stone-800 dark:bg-stone-900/60 dark:hover:border-stone-700"
                   )}
                 >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={checked}
-                      onChange={() => toggleItem(item.dni)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500 disabled:cursor-not-allowed"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                          {item.nombreCompleto}
-                        </span>
-                        {item.sexo && (
-                          <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                            {item.sexo}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label
+                      className={cn(
+                        "flex min-w-0 flex-1 items-start gap-3",
+                        disabled ? "cursor-not-allowed" : "cursor-pointer"
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={checked}
+                        onChange={() => toggleItem(item.dni)}
+                        className="mt-0.5 h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500 disabled:cursor-not-allowed"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                            {item.nombreCompleto}
                           </span>
-                        )}
+                          {item.sexo && (
+                            <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
+                              {item.sexo}
+                            </span>
+                          )}
+                          {isPossible && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+                              Posible coincidencia: {item.samiNombreSugerido}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                          <span>DNI {formatDNI(item.dni)}</span>
+                          {item.fechaNacimiento && (
+                            <span>
+                              {age !== null ? `${age} años · ` : ""}
+                              {formatDateAR(item.fechaNacimiento)}
+                            </span>
+                          )}
+                          {item.tutorNombre && (
+                            <span className="truncate">
+                              Tutor: {item.tutorNombre}
+                              {item.tutorTelefono
+                                ? ` (${item.tutorTelefono})`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-500 dark:text-stone-400">
-                        <span>DNI {formatDNI(item.dni)}</span>
-                        {item.fechaNacimiento && (
-                          <span>
-                            {age !== null ? `${age} años · ` : ""}
-                            {formatDateAR(item.fechaNacimiento)}
-                          </span>
-                        )}
-                        {item.tutorNombre && (
-                          <span className="truncate">
-                            Tutor: {item.tutorNombre}
-                            {item.tutorTelefono ? ` (${item.tutorTelefono})` : ""}
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                    </label>
+
+                    {disabled && (
+                      <span
+                        title="Ya existe en SAMI; no se modificará ni degradará su estado actual en la iglesia."
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300"
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        Ya en SAMI (sin cambios)
+                      </span>
+                    )}
                   </div>
 
-                  {disabled && (
-                    <span
-                      title="Ya existe en SAMI; no se modificará ni degradará su estado actual en la iglesia."
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300"
-                    >
-                      <UserCheck className="h-3 w-3" />
-                      Ya en SAMI (sin cambios)
-                    </span>
+                  {isPossible && checked && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMatchActions((prev) => ({
+                            ...prev,
+                            [item.dni]: "VINCULAR",
+                          }))
+                        }
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                          currentAction === "VINCULAR"
+                            ? "border-pine-600 bg-pine-600 text-white"
+                            : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+                        )}
+                      >
+                        <Link2 className="h-3 w-3" />
+                        Vincular y completar DNI
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMatchActions((prev) => ({
+                            ...prev,
+                            [item.dni]: "CREAR",
+                          }))
+                        }
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                          currentAction === "CREAR"
+                            ? "border-pine-600 bg-pine-600 text-white"
+                            : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+                        )}
+                      >
+                        <UserPlus className="h-3 w-3" />
+                        Crear como nuevo
+                      </button>
+                    </div>
                   )}
-                </label>
+                </div>
               );
             })
           )}

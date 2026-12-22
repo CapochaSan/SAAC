@@ -464,7 +464,7 @@ export interface ExcelImportReportDTO {
 
 export interface SamiCandidateDTO {
   samiPersonaId: string;
-  dni: string;
+  dni?: string | null;
   nombreCompleto: string;
   fechaNacimiento?: string | null;
   sexo?: "M" | "F" | string | null;
@@ -488,7 +488,7 @@ export interface ImportFromSamiRequestDTO {
   role: "Acampante" | "Profe";
   personas: Array<{
     samiPersonaId?: string;
-    dni: string;
+    dni?: string | null;
     nombreCompleto: string;
     fechaNacimiento?: string | null;
     sexo?: string | null;
@@ -516,6 +516,9 @@ export interface SamiVisitantePreviewItemDTO {
   tutorTelefono?: string | null;
   rolEvento: string;
   yaExisteEnSami: boolean;
+  estadoSami: "YA_EXISTE" | "POSIBLE_COINCIDENCIA" | "NUEVO";
+  samiPersonaIdSugerido?: string | null;
+  samiNombreSugerido?: string | null;
 }
 
 export interface SamiVisitantesPreviewResponseDTO {
@@ -523,18 +526,25 @@ export interface SamiVisitantesPreviewResponseDTO {
   eventName: string;
   totalInscriptos: number;
   nuevosEnSami: number;
+  posiblesCoincidencias?: number;
   yaExistenEnSami: number;
   omitidosSinDni: number;
   items: SamiVisitantePreviewItemDTO[];
 }
 
 export interface SyncVisitantesToSamiRequestDTO {
-  dnis: string[];
+  dnis?: string[];
+  selecciones?: Array<{
+    dni: string;
+    accion?: "VINCULAR" | "CREAR";
+    samiPersonaId?: string | null;
+  }>;
 }
 
 export interface SyncVisitantesToSamiResponseDTO {
   creadosComoVisitante: number;
   yaExistianPorDni: number;
+  vinculados?: number;
   omitidos: number;
   detalle: Array<{
     dni: string;
