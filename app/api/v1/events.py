@@ -1029,7 +1029,7 @@ async def sync_visitantes_to_sami(
         personas_payload.append(entry)
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 f"{sami_url}/api/v1/integracion/saac/visitantes",
                 json={
@@ -1039,6 +1039,15 @@ async def sync_visitantes_to_sami(
                 },
                 headers={"X-Ecosistema-Key": api_key},
             )
+    except httpx.ReadTimeout as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=(
+                "SAMI tardó más de 60 segundos en responder. "
+                "La sincronización pudo haberse procesado en segundo plano; "
+                "volvé a abrir el modal para verificar el estado actualizado."
+            ),
+        ) from exc
     except httpx.RequestError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
