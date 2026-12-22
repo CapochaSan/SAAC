@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   HeartPulse,
   Phone,
@@ -8,6 +10,7 @@ import {
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { PageCardsSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
   useKitchenSummaryQuery,
@@ -28,19 +31,36 @@ export function HealthKitchenPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [onlyDietary, setOnlyDietary] = useState(false);
+  const [onlyMedicalAlert, setOnlyMedicalAlert] = useState(false);
+  const [roleFilter, setRoleFilter] = useState<string>("TODOS");
+  const [pageSize, setPageSize] = useState<number>(12);
+  const [page, setPage] = useState<number>(1);
 
-  const { data: medicalData } = useMedicalRecordsQuery(activeEventId, canRead);
+  const { data: medicalData, isLoading: medicalLoading } =
+    useMedicalRecordsQuery(activeEventId, canRead);
   const { data: kitchenData } = useKitchenSummaryQuery(activeEventId, canRead);
 
   const filteredRecords = useMemo(() => {
     const items = medicalData?.items ?? [];
     const q = debouncedSearch.trim().toLowerCase();
     return items.filter((item) => {
+      if (roleFilter !== "TODOS") {
+        if ((item.rol_evento || "").toLowerCase() !== roleFilter.toLowerCase()) {
+          return false;
+        }
+      }
       if (onlyDietary) {
         const hasDiet =
           Boolean(item.ficha_medica?.menu_especial) ||
           Boolean(item.ficha_medica?.restricciones_alimentarias);
         if (!hasDiet) return false;
+      }
+      if (onlyMedicalAlert) {
+        const fm = item.ficha_medica;
+        const hasMed = Boolean(
+          fm?.alergias || fm?.afecciones_cardiacas || fm?.afecciones_asmaticas
+        );
+        if (!hasMed) return false;
       }
       if (!q) return true;
       return (
@@ -52,7 +72,27 @@ export function HealthKitchenPage() {
           .includes(q)
       );
     });
-  }, [debouncedSearch, medicalData?.items, onlyDietary]);
+  }, [
+    debouncedSearch,
+    medicalData?.items,
+    onlyDietary,
+    onlyMedicalAlert,
+    roleFilter,
+  ]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, onlyDietary, onlyMedicalAlert, roleFilter, pageSize]);
+
+  const totalItems = filteredRecords.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = totalItems === 0 ? 0 : (safePage - 1) * pageSize;
+  const endIdx = Math.min(totalItems, startIdx + pageSize);
+  const paginatedRecords = useMemo(
+    () => filteredRecords.slice(startIdx, endIdx),
+    [filteredRecords, startIdx, endIdx]
+  );
 
   const handleExportKitchen = async (format: "pdf" | "xlsx") => {
     if (!activeEventId) return;
@@ -201,28 +241,60 @@ export function HealthKitchenPage() {
       </Card>
 
       {/* Search & Filter */}
-      <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          onDebouncedChange={setDebouncedSearch}
-          placeholder="Buscar por nombre, DNI, alergia o restricción..."
-          className="sm:max-w-sm"
-        />
-        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
-          <input
-            type="checkbox"
-            checked={onlyDietary}
-            onChange={(e) => setOnlyDietary(e.target.checked)}
-            className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+      <Card className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            onDebouncedChange={setDebouncedSearch}
+            placeholder="Buscar por nombre, DNI, alergia o restricción..."
+            className="lg:max-w-sm"
           />
-          Solo con restricciones alimentarias
-        </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              aria-label="Filtrar por rol"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+            >
+              <option value="TODOS">Todos los roles</option>
+              <option value="Acampante">Acampantes</option>
+              <option value="Profe">Profes</option>
+              <option value="Cocina">Cocina</option>
+            </select>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+              <input
+                type="checkbox"
+                checked={onlyDietary}
+                onChange={(e) => setOnlyDietary(e.target.checked)}
+                className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+              />
+              Solo con restricciones alimentarias
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+              <input
+                type="checkbox"
+                checked={onlyMedicalAlert}
+                onChange={(e) => setOnlyMedicalAlert(e.target.checked)}
+                className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+              />
+              Con alergia / condición médica
+            </label>
+          </div>
+        </div>
       </Card>
 
       {/* Medical Records Cards Grid */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredRecords.map((item) => {
+      {medicalLoading && !medicalData ? (
+        <PageCardsSkeleton cards={6} />
+      ) : totalItems === 0 ? (
+        <Card className="p-8 text-center text-xs text-stone-500">
+          No hay fichas médicas que coincidan con los filtros actuales.
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {paginatedRecords.map((item) => {
           const fm = item.ficha_medica;
           const hasAlert = Boolean(
             fm?.alergias ||
@@ -290,7 +362,53 @@ export function HealthKitchenPage() {
             </Card>
           );
         })}
-      </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs dark:border-stone-800 dark:bg-stone-900">
+            <div className="flex items-center gap-2 text-stone-600 dark:text-stone-400">
+              <span>
+                Mostrando <strong>{startIdx + 1}</strong>–
+                <strong>{endIdx}</strong> de <strong>{totalItems}</strong>
+              </span>
+              <select
+                aria-label="Fichas por página"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+              >
+                {[12, 24, 48, 96].map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz} / pág
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Anterior
+              </button>
+              <span className="tabular-nums text-stone-500">
+                Pág. {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+              >
+                Siguiente
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

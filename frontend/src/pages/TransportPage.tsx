@@ -4,7 +4,10 @@ import {
   ArrowRightLeft,
   Bus,
   CheckCircle2,
+  ChevronDown,
   Download,
+  FileSpreadsheet,
+  FileText,
   Pencil,
   Plus,
   Search,
@@ -14,6 +17,7 @@ import {
 } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
+import { PageCardsSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
@@ -63,6 +67,10 @@ export function TransportPage() {
   const [vObs, setVObs] = useState("");
   const [vTramo, setVTramo] = useState<TransportVehicleTramo>("AMBOS");
   const [savingVehicle, setSavingVehicle] = useState(false);
+  const [openDownloadId, setOpenDownloadId] = useState<number | null>(null);
+  const [downloadingVehicleId, setDownloadingVehicleId] = useState<
+    number | null
+  >(null);
 
   // Move confirmation state when camper is already in another vehicle
   const [moveConfirm, setMoveConfirm] = useState<{
@@ -270,6 +278,24 @@ export function TransportPage() {
     nextSubio: boolean
   ) => {
     if (!activeEventId) return;
+    const queryKey = ["transport-vehicles", activeEventId];
+    const previous = queryClient.getQueryData<TransportVehicleDTO[]>(queryKey);
+
+    queryClient.setQueryData<TransportVehicleDTO[]>(queryKey, (old) =>
+      (old ?? []).map((veh) =>
+        veh.id !== vehicleId
+          ? veh
+          : {
+              ...veh,
+              pasajeros: veh.pasajeros.map((p) =>
+                p.inscripcion_id === inscripcionId && p.tramo === selectedTramo
+                  ? { ...p, subio: nextSubio }
+                  : p
+              ),
+            }
+      )
+    );
+
     try {
       await saacApi.toggleTransportPassengerCheckIn(
         activeEventId,
@@ -279,6 +305,9 @@ export function TransportPage() {
       );
       await refreshVehicles();
     } catch (err) {
+      if (previous !== undefined) {
+        queryClient.setQueryData(queryKey, previous);
+      }
       showSnackbar({
         message:
           err instanceof Error
@@ -289,29 +318,35 @@ export function TransportPage() {
     }
   };
 
-  const handleDownloadVehicleCsv = (v: TransportVehicleDTO) => {
-    const rows = [
-      ["Vehículo", "Tramo", "Apellido y Nombre", "DNI", "Rol", "Teléfono", "Subió"],
-      ...v.pasajeros.map((p) => [
-        v.nombre,
-        p.tramo,
-        p.nombre_completo,
-        p.dni,
-        p.rol_evento,
-        p.tutor_telefono ?? "",
-        p.subio ? "SI" : "NO",
-      ]),
-    ];
-    const csv = rows
-      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `transporte_${v.nombre.toLowerCase().replace(/\s+/g, "_")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadVehicleReport = async (
+    v: TransportVehicleDTO,
+    format: "pdf" | "xlsx"
+  ) => {
+    if (!activeEventId) return;
+    setOpenDownloadId(null);
+    setDownloadingVehicleId(v.id);
+    try {
+      await saacApi.downloadReport(activeEventId, {
+        report_type: "transport",
+        format,
+        vehicle_ids: [v.id],
+        tramo: v.tramo,
+      });
+      showSnackbar({
+        message: `Lista de "${v.nombre}" (${format.toUpperCase()}) descargada.`,
+        tone: "success",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo descargar la lista del vehículo.",
+        tone: "error",
+      });
+    } finally {
+      setDownloadingVehicleId(null);
+    }
   };
 
   const filteredEnrollments = useMemo(() => {
@@ -401,9 +436,7 @@ export function TransportPage() {
       {activeTab === "vehiculos" && (
         <div className="space-y-4">
           {loadingVehicles ? (
-            <Card className="py-10 text-center text-xs text-stone-400">
-              Cargando vehículos...
-            </Card>
+            <PageCardsSkeleton cards={4} />
           ) : vehicles.length === 0 ? (
             <Card className="space-y-3 py-10 text-center">
               <Bus className="mx-auto h-8 w-8 text-stone-400" />
@@ -533,14 +566,48 @@ export function TransportPage() {
                         Asignar pasajeros →
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadVehicleCsv(v)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-stone-700 hover:bg-surface-subtle dark:border-stone-700 dark:text-stone-200"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Descargar lista
-                      </button>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          disabled={downloadingVehicleId === v.id}
+                          onClick={() =>
+                            setOpenDownloadId((prev) =>
+                              prev === v.id ? null : v.id
+                            )
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-stone-700 hover:bg-surface-subtle disabled:opacity-60 dark:border-stone-700 dark:text-stone-200"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {downloadingVehicleId === v.id
+                            ? "Generando..."
+                            : "Descargar lista"}
+                          <ChevronDown className="h-3 w-3 opacity-70" />
+                        </button>
+                        {openDownloadId === v.id && (
+                          <div className="absolute right-0 bottom-9 z-20 w-44 rounded-xl border border-stone-200 bg-white p-1 shadow-lg dark:border-stone-700 dark:bg-stone-900">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadVehicleReport(v, "pdf")
+                              }
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-red-600" />
+                              Descargar PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDownloadVehicleReport(v, "xlsx")
+                              }
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800"
+                            >
+                              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                              Descargar Excel (.xlsx)
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </Card>
                 );

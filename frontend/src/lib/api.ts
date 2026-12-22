@@ -1,5 +1,6 @@
 import { useAppStore } from "@/store/useAppStore";
 import { OFFLINE_SESSION_TOKEN, useAuthStore } from "@/store/useAuthStore";
+import { trackRequestEnd, trackRequestStart } from "@/lib/networkActivity";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type {
   AccountStatementDTO,
@@ -80,48 +81,53 @@ async function request<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  trackRequestStart();
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
 
-  if (response.status === 401 && !isAuthPublicPath) {
-    const appState = useAppStore.getState();
-    const keepOffline =
-      appState.campOfflineMode ||
-      appState.pendingMutationsCount > 0 ||
-      (typeof navigator !== "undefined" && !navigator.onLine);
-    if (keepOffline && authState.user) {
-      authState.markSessionExpiredOffline();
-      useSnackbarStore.getState().show({
-        message:
-          "Tu sesión venció, pero seguís trabajando con los datos guardados. Cuando tengas señal, volvé a iniciar sesión para sincronizar.",
-        tone: "warning",
-      });
-    } else {
-      authState.logout();
-    }
-  }
-
-  if (!response.ok) {
-    let detail = `Error HTTP ${response.status}`;
-    try {
-      const errBody = await response.json();
-      if (typeof errBody?.detail === "string") {
-        detail = errBody.detail;
-      } else if (Array.isArray(errBody?.detail) && errBody.detail[0]?.msg) {
-        detail = errBody.detail[0].msg;
+    if (response.status === 401 && !isAuthPublicPath) {
+      const appState = useAppStore.getState();
+      const keepOffline =
+        appState.campOfflineMode ||
+        appState.pendingMutationsCount > 0 ||
+        (typeof navigator !== "undefined" && !navigator.onLine);
+      if (keepOffline && authState.user) {
+        authState.markSessionExpiredOffline();
+        useSnackbarStore.getState().show({
+          message:
+            "Tu sesión venció, pero seguís trabajando con los datos guardados. Cuando tengas señal, volvé a iniciar sesión para sincronizar.",
+          tone: "warning",
+        });
+      } else {
+        authState.logout();
       }
-    } catch {
-      // ignore non-JSON body
     }
-    throw new ApiError(response.status, detail);
-  }
 
-  if (response.status === 204) {
-    return undefined as T;
+    if (!response.ok) {
+      let detail = `Error HTTP ${response.status}`;
+      try {
+        const errBody = await response.json();
+        if (typeof errBody?.detail === "string") {
+          detail = errBody.detail;
+        } else if (Array.isArray(errBody?.detail) && errBody.detail[0]?.msg) {
+          detail = errBody.detail[0].msg;
+        }
+      } catch {
+        // ignore non-JSON body
+      }
+      throw new ApiError(response.status, detail);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+    return (await response.json()) as T;
+  } finally {
+    trackRequestEnd();
   }
-  return (await response.json()) as T;
 }
 
 export const saacApi = {
@@ -615,6 +621,8 @@ export const saacApi = {
         | "financial";
       format: "pdf" | "xlsx";
       tipo_grupo?: TipoGrupo;
+      vehicle_ids?: number[];
+      tramo?: "AMBOS" | "IDA" | "VUELTA";
     }
   ) => {
     const token = useAuthStore.getState().token;
@@ -622,41 +630,50 @@ export const saacApi = {
       report_type: params.report_type,
       format: params.format,
       ...(params.tipo_grupo ? { tipo_grupo: params.tipo_grupo } : {}),
+      ...(params.vehicle_ids && params.vehicle_ids.length > 0
+        ? { vehicle_ids: params.vehicle_ids.join(",") }
+        : {}),
+      ...(params.tramo ? { tramo: params.tramo } : {}),
     });
 
-    const response = await fetch(
-      `${API_BASE}/events/${eventId}/reports/export?${qs.toString()}`,
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      }
-    );
+    trackRequestStart();
+    try {
+      const response = await fetch(
+        `${API_BASE}/events/${eventId}/reports/export?${qs.toString()}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
 
-    if (!response.ok) {
-      let detail = `No se pudo generar el reporte (HTTP ${response.status})`;
-      try {
-        const body = await response.json();
-        if (body?.detail) detail = body.detail;
-      } catch {
-        // ignore
+      if (!response.ok) {
+        let detail = `No se pudo generar el reporte (HTTP ${response.status})`;
+        try {
+          const body = await response.json();
+          if (body?.detail) detail = body.detail;
+        } catch {
+          // ignore
+        }
+        throw new ApiError(response.status, detail);
       }
-      throw new ApiError(response.status, detail);
+
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename =
+        match?.[1] ||
+        `saac_${params.report_type}_evento_${eventId}.${params.format}`;
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      trackRequestEnd();
     }
-
-    const blob = await response.blob();
-    const disposition = response.headers.get("Content-Disposition") || "";
-    const match = disposition.match(/filename="?([^"]+)"?/i);
-    const filename =
-      match?.[1] ||
-      `saac_${params.report_type}_evento_${eventId}.${params.format}`;
-
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
   },
 
   getSamiHealth: () => request<SamiHealthResponseDTO>("/users/sami-health"),

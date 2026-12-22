@@ -5,6 +5,8 @@ import {
   BookOpen,
   ClipboardList,
   FileText,
+  LayoutGrid,
+  List,
   Plus,
   Trophy,
 } from "lucide-react";
@@ -20,6 +22,7 @@ import {
   type BoardParticipant,
 } from "@/components/ui/DragDropBoard";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { PageListSkeleton } from "@/components/ui/Skeleton";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
   useEventEnrollmentsQuery,
@@ -88,6 +91,11 @@ export function SubgroupsPage() {
 
   const [tipoGrupo, setTipoGrupo] = useState<TipoGrupo>("EQUIPO_COMPETICION");
   const [sexFilter, setSexFilter] = useState<"ALL" | Sexo>("ALL");
+  const [groupFilter, setGroupFilter] = useState<"ALL" | "LIBRES" | "LLENOS">(
+    "ALL"
+  );
+  const [groupSearch, setGroupSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"compact" | "expanded">("compact");
   const [searchQuery, setSearchQuery] = useState("");
   const [mutating, setMutating] = useState(false);
 
@@ -120,8 +128,10 @@ export function SubgroupsPage() {
     }
   }, [canEdit, quickNewSubgroupTick]);
 
-  const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
-  const { data: subgroupsData } = useSubgroupsQuery(activeEventId, tipoGrupo);
+  const { data: enrollments = [], isLoading: enrollmentsLoading } =
+    useEventEnrollmentsQuery(activeEventId);
+  const { data: subgroupsData, isLoading: subgroupsLoading } =
+    useSubgroupsQuery(activeEventId, tipoGrupo);
 
   const { columns, unassigned, currentGroupByInscription } = useMemo(() => {
     const serverGroups = subgroupsData?.grupos ?? [];
@@ -176,9 +186,25 @@ export function SubgroupsPage() {
     }
 
     let cols = Array.from(colMap.values());
-    if (tipoGrupo === "HABITACION" && sexFilter !== "ALL") {
+    if (sexFilter !== "ALL") {
       cols = cols.filter(
-        (c) => !c.sexo_permitido || c.sexo_permitido === sexFilter
+        (c) =>
+          c.sexo_permitido === sexFilter ||
+          (!c.sexo_permitido &&
+            c.members.some((m) => m.sexo === sexFilter))
+      );
+    }
+    const gq = groupSearch.trim().toLowerCase();
+    if (gq) {
+      cols = cols.filter((c) => c.nombre_grupo.toLowerCase().includes(gq));
+    }
+    if (groupFilter === "LIBRES") {
+      cols = cols.filter(
+        (c) => c.cupo_maximo == null || c.members.length < c.cupo_maximo
+      );
+    } else if (groupFilter === "LLENOS") {
+      cols = cols.filter(
+        (c) => c.cupo_maximo != null && c.members.length >= c.cupo_maximo
       );
     }
 
@@ -198,7 +224,15 @@ export function SubgroupsPage() {
       unassigned: unassignedList,
       currentGroupByInscription: prevGroupMap,
     };
-  }, [draftGroups, enrollments, sexFilter, subgroupsData?.grupos, tipoGrupo]);
+  }, [
+    draftGroups,
+    enrollments,
+    groupFilter,
+    groupSearch,
+    sexFilter,
+    subgroupsData?.grupos,
+    tipoGrupo,
+  ]);
 
   // Keep emptied groups visible on the board so removing/moving the last member doesn't make the card disappear
   const preserveEmptiedGroups = (
@@ -686,28 +720,89 @@ export function SubgroupsPage() {
           </div>
         </div>
 
-        {/* Participant Search Bar (searches unassigned & inside groups) */}
-        <SearchInput
-          value={searchQuery}
-          onChange={setSearchQuery}
-          debounceMs={120}
-          placeholder="Buscar participante por nombre o DNI..."
-        />
+        {/* Participant & Group Search + Filters + View Mode */}
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
+          <div className="md:col-span-5">
+            <SearchInput
+              value={searchQuery}
+              onChange={setSearchQuery}
+              debounceMs={120}
+              placeholder="Buscar participante por nombre o DNI..."
+            />
+          </div>
+          <div className="md:col-span-4">
+            <SearchInput
+              value={groupSearch}
+              onChange={setGroupSearch}
+              debounceMs={120}
+              placeholder="Buscar grupo (ej. Pieza Angie)..."
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-3">
+            <select
+              aria-label="Filtrar grupos por ocupación"
+              value={groupFilter}
+              onChange={(e) =>
+                setGroupFilter(e.target.value as "ALL" | "LIBRES" | "LLENOS")
+              }
+              className="h-9 flex-1 rounded-xl border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+            >
+              <option value="ALL">Todos los grupos</option>
+              <option value="LIBRES">Con lugares libres</option>
+              <option value="LLENOS">Llenos</option>
+            </select>
+            <div className="inline-flex rounded-xl border border-stone-200 bg-surface-subtle p-0.5 dark:border-stone-700 dark:bg-surface-darkSubtle">
+              <button
+                type="button"
+                onClick={() => setViewMode("compact")}
+                title="Vista compacta"
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition",
+                  viewMode === "compact"
+                    ? "bg-white text-pine-700 shadow-sm dark:bg-stone-800 dark:text-pine-300"
+                    : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Compacta
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("expanded")}
+                title="Vista expandida"
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition",
+                  viewMode === "expanded"
+                    ? "bg-white text-pine-700 shadow-sm dark:bg-stone-800 dark:text-pine-300"
+                    : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                Expandida
+              </button>
+            </div>
+          </div>
+        </div>
       </Card>
 
       {/* Drag & Drop + Multi-Select + Quick Move/Remove Board */}
-      <DragDropBoard
-        tipoGrupo={tipoGrupo}
-        unassigned={unassigned}
-        columns={columns}
-        canEdit={canEdit}
-        searchQuery={searchQuery}
-        isBusy={mutating}
-        onAssignMembers={handleAssignMembers}
-        onRemoveMembers={handleRemoveMembers}
-        onToggleCaptain={handleToggleCaptain}
-        onRenameTeam={handleOpenRenameTeam}
-      />
+      {(subgroupsLoading || enrollmentsLoading) && !subgroupsData ? (
+        <PageListSkeleton rows={6} withStats={false} />
+      ) : (
+        <DragDropBoard
+          tipoGrupo={tipoGrupo}
+          unassigned={unassigned}
+          columns={columns}
+          canEdit={canEdit}
+          searchQuery={searchQuery}
+          viewMode={viewMode}
+          isBusy={mutating}
+          onAssignMembers={handleAssignMembers}
+          onRemoveMembers={handleRemoveMembers}
+          onToggleCaptain={handleToggleCaptain}
+          onRenameTeam={handleOpenRenameTeam}
+        />
+      )}
 
       {/* Rename & Customize Group BottomSheet (works for ALL 4 dimensions!) */}
       <BottomSheet

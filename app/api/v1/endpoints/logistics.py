@@ -1,5 +1,5 @@
 import io
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
@@ -52,6 +52,7 @@ from app.services.report_exporter import (
     export_kitchen_summary,
     export_subgroups_report,
     export_transport_roster,
+    export_vehicles_transport_roster,
 )
 from app.services.subgroup_service import SubgroupService
 
@@ -134,6 +135,14 @@ async def export_event_report(
         default=None,
         description="Requerido si report_type=subgroups (EQUIPO_COMPETICION, HABITACION, DEVOCIONAL, CUADRANTE_SERVICIO).",
     ),
+    vehicle_ids: Optional[str] = Query(
+        default=None,
+        description="IDs de vehículos separados por coma para filtrar report_type=transport.",
+    ),
+    tramo: Optional[str] = Query(
+        default=None,
+        description="Tramo para report_type=transport: 'AMBOS', 'IDA' o 'VUELTA'.",
+    ),
     subgroup_service: SubgroupService = Depends(get_subgroup_service),
     event_service: EventService = Depends(get_event_service),
     medical_service: MedicalService = Depends(get_medical_service),
@@ -184,10 +193,84 @@ async def export_event_report(
         )
     elif report_type == ReportType.TRANSPORT:
         event = await event_service.get_event_by_id(event_id)
-        participants = await subgroup_service.get_transport_roster(event_id)
-        filename, media_type, content = export_transport_roster(
-            event_id, event.nombre, participants, export_fmt
-        )
+        if vehicle_ids is not None or tramo is not None:
+            parsed_ids: List[int] = []
+            if vehicle_ids:
+                for raw_id in vehicle_ids.split(","):
+                    raw_id = raw_id.strip()
+                    if raw_id.isdigit():
+                        parsed_ids.append(int(raw_id))
+            tramo_norm = (tramo or "AMBOS").strip().upper()
+            if tramo_norm not in ("AMBOS", "IDA", "VUELTA"):
+                tramo_norm = "AMBOS"
+
+            v_stmt = (
+                select(TransportVehicleModel)
+                .options(
+                    selectinload(TransportVehicleModel.pasajeros)
+                    .selectinload(TransportVehiclePassengerModel.inscripcion)
+                    .selectinload(EnrollmentModel.persona)
+                )
+                .where(TransportVehicleModel.evento_id == event_id)
+                .order_by(TransportVehicleModel.id.asc())
+            )
+            if parsed_ids:
+                v_stmt = v_stmt.where(TransportVehicleModel.id.in_(parsed_ids))
+            vehicles = (await session.execute(v_stmt)).scalars().all()
+
+            v_rows: List[Dict[str, Any]] = []
+            for veh in vehicles:
+                ordered_p = sorted(
+                    veh.pasajeros,
+                    key=lambda p: (
+                        p.tramo,
+                        p.inscripcion.persona.nombre_completo
+                        if p.inscripcion and p.inscripcion.persona
+                        else "",
+                    ),
+                )
+                for p in ordered_p:
+                    if tramo_norm in ("IDA", "VUELTA") and p.tramo != tramo_norm:
+                        continue
+                    enr = p.inscripcion
+                    per = enr.persona if enr else None
+                    if not per:
+                        continue
+                    tutor_str = " - ".join(
+                        part
+                        for part in (per.tutor_nombre, per.tutor_telefono)
+                        if part
+                    )
+                    v_rows.append(
+                        {
+                            "vehiculo_nombre": f"{veh.nombre} ({veh.tipo})",
+                            "nombre_completo": per.nombre_completo,
+                            "dni": per.dni,
+                            "rol_evento": enr.rol_evento if enr else "",
+                            "tramo": p.tramo,
+                            "subio": p.subio,
+                            "tutor": tutor_str,
+                        }
+                    )
+
+            single_label = (
+                f"{vehicles[0].nombre} ({vehicles[0].tipo})"
+                if len(vehicles) == 1
+                else None
+            )
+            filename, media_type, content = export_vehicles_transport_roster(
+                event_id,
+                event.nombre,
+                v_rows,
+                single_label,
+                tramo_norm,
+                export_fmt,
+            )
+        else:
+            participants = await subgroup_service.get_transport_roster(event_id)
+            filename, media_type, content = export_transport_roster(
+                event_id, event.nombre, participants, export_fmt
+            )
     elif report_type == ReportType.KITCHEN:
         kitchen_summary = await medical_service.get_kitchen_summary(event_id)
         filename, media_type, content = export_kitchen_summary(

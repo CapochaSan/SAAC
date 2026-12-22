@@ -4,6 +4,10 @@ import {
   ArrowRightLeft,
   Check,
   CheckSquare,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   GripVertical,
   Search,
   Square,
@@ -44,6 +48,7 @@ export interface DragDropBoardProps {
   columns: BoardColumn[];
   canEdit: boolean;
   searchQuery?: string;
+  viewMode?: "compact" | "expanded";
   isBusy?: boolean;
   onAssignMembers: (
     participants: BoardParticipant[],
@@ -91,6 +96,7 @@ export function DragDropBoard({
   columns,
   canEdit,
   searchQuery = "",
+  viewMode = "expanded",
   isBusy = false,
   onAssignMembers,
   onRemoveMembers,
@@ -111,6 +117,10 @@ export function DragDropBoard({
     BoardParticipant[] | null
   >(null);
   const [sheetGroupFilter, setSheetGroupFilter] = useState("");
+  const [unassignedPage, setUnassignedPage] = useState(1);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+
+  const UNASSIGNED_PAGE_SIZE = 20;
 
   const isRoom = tipoGrupo === "HABITACION";
   const isTeam = tipoGrupo === "EQUIPO_COMPETICION";
@@ -120,7 +130,13 @@ export function DragDropBoard({
     setSelectedIds(new Set());
     setLastAnchor(null);
     setMoveSheetParticipants(null);
+    setUnassignedPage(1);
+    setExpandedGroups(new Set());
   }, [tipoGrupo]);
+
+  useEffect(() => {
+    setUnassignedPage(1);
+  }, [searchQuery, unassigned.length]);
 
   // Escape key clears selection when no sheet is open
   useEffect(() => {
@@ -671,25 +687,40 @@ export function DragDropBoard({
               </p>
             </div>
 
-            {canEdit && filteredUnassigned.length > 0 && (
-              <button
-                type="button"
-                onClick={toggleSelectAllVisibleUnassigned}
-                className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 transition hover:border-pine-500 hover:text-pine-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
-              >
-                {allVisibleUnassignedSelected ? (
-                  <>
-                    <CheckSquare className="h-3.5 w-3.5 text-pine-600" />
-                    Deseleccionar
-                  </>
-                ) : (
-                  <>
-                    <Square className="h-3.5 w-3.5 text-stone-400" />
-                    Selec. {normalizedQuery ? "visibles" : "todos"}
-                  </>
-                )}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canEdit && selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetGroupFilter("");
+                    setMoveSheetParticipants(selectedParticipants);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl bg-pine-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-pine-700"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  Asignar ({selectedParticipants.length})
+                </button>
+              )}
+              {canEdit && filteredUnassigned.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllVisibleUnassigned}
+                  className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 transition hover:border-pine-500 hover:text-pine-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  {allVisibleUnassignedSelected ? (
+                    <>
+                      <CheckSquare className="h-3.5 w-3.5 text-pine-600" />
+                      Deseleccionar
+                    </>
+                  ) : (
+                    <>
+                      <Square className="h-3.5 w-3.5 text-stone-400" />
+                      Selec. {normalizedQuery ? "visibles" : "todos"}
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
           {dragOverTarget === "__UNASSIGNED__" && draggingAssignedCount > 0 && (
@@ -707,7 +738,20 @@ export function DragDropBoard({
                   : "Todos los participantes filtrados están asignados."}
               </p>
             ) : (
-              filteredUnassigned.map((p) => {
+              filteredUnassigned
+                .slice(
+                  (Math.min(
+                    unassignedPage,
+                    Math.max(1, Math.ceil(filteredUnassigned.length / UNASSIGNED_PAGE_SIZE))
+                  ) -
+                    1) *
+                    UNASSIGNED_PAGE_SIZE,
+                  Math.min(
+                    unassignedPage,
+                    Math.max(1, Math.ceil(filteredUnassigned.length / UNASSIGNED_PAGE_SIZE))
+                  ) * UNASSIGNED_PAGE_SIZE
+                )
+                .map((p) => {
                 const isSelected = selectedIds.has(p.inscripcion_id);
                 return (
                   <div
@@ -782,6 +826,50 @@ export function DragDropBoard({
               })
             )}
           </div>
+
+          {filteredUnassigned.length > UNASSIGNED_PAGE_SIZE && (() => {
+            const totalUnassignedPages = Math.max(
+              1,
+              Math.ceil(filteredUnassigned.length / UNASSIGNED_PAGE_SIZE)
+            );
+            const safeUnassignedPage = Math.min(unassignedPage, totalUnassignedPages);
+            const uStart = (safeUnassignedPage - 1) * UNASSIGNED_PAGE_SIZE + 1;
+            const uEnd = Math.min(
+              filteredUnassigned.length,
+              safeUnassignedPage * UNASSIGNED_PAGE_SIZE
+            );
+            return (
+              <div className="mt-3 flex items-center justify-between border-t border-stone-200 pt-2.5 text-[11px] text-stone-500 dark:border-stone-800">
+                <span>
+                  {uStart}–{uEnd} de {filteredUnassigned.length}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safeUnassignedPage <= 1}
+                    onClick={() => setUnassignedPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-stone-200 px-2 font-semibold text-stone-700 disabled:opacity-40 dark:border-stone-700 dark:text-stone-300"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Ant.
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeUnassignedPage >= totalUnassignedPages}
+                    onClick={() =>
+                      setUnassignedPage((p) =>
+                        Math.min(totalUnassignedPages, p + 1)
+                      )
+                    }
+                    className="inline-flex h-7 items-center gap-0.5 rounded-lg border border-stone-200 px-2 font-semibold text-stone-700 disabled:opacity-40 dark:border-stone-700 dark:text-stone-300"
+                  >
+                    Sig.
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Formed group columns */}
@@ -814,66 +902,214 @@ export function DragDropBoard({
                   ? evaluateTarget(col, selectedParticipants)
                   : null;
               const cardId = makeCardDomId(col.nombre_grupo, idx);
+              const isExpanded =
+                viewMode === "expanded" ||
+                expandedGroups.has(col.nombre_grupo) ||
+                (Boolean(normalizedQuery) &&
+                  (matchingIdsByGroup.get(col.nombre_grupo)?.size ?? 0) > 0);
+
+              if (!isExpanded) {
+                const occupancyPct =
+                  col.cupo_maximo && col.cupo_maximo > 0
+                    ? Math.min(
+                        100,
+                        Math.round((col.members.length / col.cupo_maximo) * 100)
+                      )
+                    : null;
+                const teamColor = isTeam
+                  ? resolveTeamColor(col.color, idx)
+                  : undefined;
+
+                return (
+                  <div
+                    key={col.nombre_grupo}
+                    id={cardId}
+                    onDragOver={(e) => {
+                      if (!canEdit) return;
+                      e.preventDefault();
+                      setDragOverTarget(col.nombre_grupo);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverTarget === col.nombre_grupo) {
+                        setDragOverTarget(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleDropOnGroup(col);
+                    }}
+                    className={cn(
+                      "flex flex-col justify-between rounded-2xl border bg-surface-light p-4 transition dark:bg-surface-dark",
+                      dragOverTarget === col.nombre_grupo
+                        ? "border-dashed border-pine-500 ring-2 ring-pine-500/20"
+                        : "border-stone-200 hover:border-pine-500/60 dark:border-stone-800"
+                    )}
+                    style={
+                      teamColor
+                        ? { borderTopWidth: "3px", borderTopColor: teamColor }
+                        : undefined
+                    }
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => {
+                            const next = new Set(prev);
+                            next.add(col.nombre_grupo);
+                            return next;
+                          })
+                        }
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          {teamColor && (
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: teamColor }}
+                            />
+                          )}
+                          <h4 className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                            {col.nombre_grupo}
+                          </h4>
+                        </div>
+                        <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                          {col.cupo_maximo != null
+                            ? `${col.members.length} / ${col.cupo_maximo} lugares`
+                            : `${col.members.length} integrantes`}
+                          {roomSex ? ` · Solo ${roomSex}` : ""}
+                        </p>
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        {isFull && (
+                          <StatusBadge label="Lleno" variant="terracotta" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedGroups((prev) => {
+                              const next = new Set(prev);
+                              next.add(col.nombre_grupo);
+                              return next;
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-xl border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                        >
+                          <ChevronDown className="h-3.5 w-3.5" />
+                          Gestionar
+                        </button>
+                      </div>
+                    </div>
+
+                    {occupancyPct !== null && (
+                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            isFull ? "bg-terracotta-500" : "bg-pine-600"
+                          )}
+                          style={{ width: `${occupancyPct}%` }}
+                        />
+                      </div>
+                    )}
+
+                    {targetAction && !targetAction.alreadyHere && (
+                      <button
+                        type="button"
+                        disabled={targetAction.disabled || isBusy}
+                        onClick={() =>
+                          executeAssignBatch(selectedParticipants, col, true)
+                        }
+                        className="mt-3 w-full rounded-xl bg-pine-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
+                      >
+                        {targetAction.disabled
+                          ? targetAction.reason || "No disponible"
+                          : `Asignar aquí (${targetAction.actionableCount})`}
+                      </button>
+                    )}
+                  </div>
+                );
+              }
 
               return (
-                <TeamCard
-                  key={col.nombre_grupo}
-                  cardId={cardId}
-                  col={col}
-                  columnIndex={idx}
-                  isRoom={isRoom}
-                  isTeam={isTeam}
-                  canEdit={canEdit}
-                  isBusy={isBusy}
-                  isDropTarget={dragOverTarget === col.nombre_grupo}
-                  selectedIds={selectedIds}
-                  matchingMemberIds={
-                    matchingIdsByGroup.get(col.nombre_grupo) ?? new Set<number>()
-                  }
-                  targetAction={targetAction}
-                  roomSex={roomSex}
-                  isFull={isFull}
-                  onDragOver={(e) => {
-                    if (!canEdit) return;
-                    e.preventDefault();
-                    setDragOverTarget(col.nombre_grupo);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverTarget === col.nombre_grupo) {
-                      setDragOverTarget(null);
+                <div key={col.nombre_grupo} className="space-y-1.5">
+                  {viewMode === "compact" && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => {
+                            const next = new Set(prev);
+                            next.delete(col.nombre_grupo);
+                            return next;
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 hover:text-stone-800 dark:text-stone-400"
+                      >
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        Colapsar "{col.nombre_grupo}"
+                      </button>
+                    </div>
+                  )}
+                  <TeamCard
+                    cardId={cardId}
+                    col={col}
+                    columnIndex={idx}
+                    isRoom={isRoom}
+                    isTeam={isTeam}
+                    canEdit={canEdit}
+                    isBusy={isBusy}
+                    isDropTarget={dragOverTarget === col.nombre_grupo}
+                    selectedIds={selectedIds}
+                    matchingMemberIds={
+                      matchingIdsByGroup.get(col.nombre_grupo) ?? new Set<number>()
                     }
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    handleDropOnGroup(col);
-                  }}
-                  onDragStartMember={handleStartDrag}
-                  onDragEndMember={() => {
-                    setDraggingIds([]);
-                    setDragOverTarget(null);
-                  }}
-                  onToggleSelectMember={(member, shiftKey) =>
-                    toggleSelectInScope(
-                      `group:${col.nombre_grupo}`,
-                      col.members,
-                      member,
-                      shiftKey
-                    )
-                  }
-                  onToggleSelectGroup={() => toggleSelectGroupMembers(col)}
-                  onTapAssign={() =>
-                    executeAssignBatch(selectedParticipants, col, true)
-                  }
-                  onQuickMoveMember={(member) => {
-                    setSheetGroupFilter("");
-                    setMoveSheetParticipants([member]);
-                  }}
-                  onQuickRemoveMember={(member) =>
-                    executeRemoveBatch([member], true)
-                  }
-                  onToggleCaptain={onToggleCaptain}
-                  onRenameTeam={onRenameTeam}
-                />
+                    targetAction={targetAction}
+                    roomSex={roomSex}
+                    isFull={isFull}
+                    onDragOver={(e) => {
+                      if (!canEdit) return;
+                      e.preventDefault();
+                      setDragOverTarget(col.nombre_grupo);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverTarget === col.nombre_grupo) {
+                        setDragOverTarget(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleDropOnGroup(col);
+                    }}
+                    onDragStartMember={handleStartDrag}
+                    onDragEndMember={() => {
+                      setDraggingIds([]);
+                      setDragOverTarget(null);
+                    }}
+                    onToggleSelectMember={(member, shiftKey) =>
+                      toggleSelectInScope(
+                        `group:${col.nombre_grupo}`,
+                        col.members,
+                        member,
+                        shiftKey
+                      )
+                    }
+                    onToggleSelectGroup={() => toggleSelectGroupMembers(col)}
+                    onTapAssign={() =>
+                      executeAssignBatch(selectedParticipants, col, true)
+                    }
+                    onQuickMoveMember={(member) => {
+                      setSheetGroupFilter("");
+                      setMoveSheetParticipants([member]);
+                    }}
+                    onQuickRemoveMember={(member) =>
+                      executeRemoveBatch([member], true)
+                    }
+                    onToggleCaptain={onToggleCaptain}
+                    onRenameTeam={onRenameTeam}
+                  />
+                </div>
               );
             })
           )}

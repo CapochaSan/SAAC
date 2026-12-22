@@ -361,6 +361,92 @@ def export_transport_roster(
     )
 
 
+def export_vehicles_transport_roster(
+    evento_id: int,
+    evento_nombre: str,
+    vehicles_rows: Sequence[Dict[str, Any]],
+    single_vehicle_label: Optional[str],
+    tramo: str,
+    export_format: ExportFormat,
+) -> Tuple[str, str, bytes]:
+    """Export transport roster filtered by selected vehicles and tramo (PDF or Excel)."""
+    tramo_norm = (tramo or "AMBOS").strip().upper()
+    if tramo_norm not in ("AMBOS", "IDA", "VUELTA"):
+        tramo_norm = "AMBOS"
+
+    include_vehicle_col = single_vehicle_label is None
+    headers: List[str] = ["N°"]
+    if include_vehicle_col:
+        headers.append("Vehículo")
+    headers.extend(["Apellido y Nombre", "DNI", "Rol"])
+    if tramo_norm == "AMBOS":
+        headers.extend(["Tramo", "Subió"])
+    else:
+        headers.append(f"Subió ({tramo_norm})")
+    headers.append("Tutor / Teléfono")
+
+    rows: List[List[Any]] = []
+    for idx, item in enumerate(vehicles_rows, start=1):
+        row: List[Any] = [idx]
+        if include_vehicle_col:
+            row.append(item.get("vehiculo_nombre", "-"))
+        row.extend(
+            [
+                item.get("nombre_completo", ""),
+                item.get("dni", ""),
+                item.get("rol_evento", ""),
+            ]
+        )
+        if tramo_norm == "AMBOS":
+            row.append(item.get("tramo", ""))
+        row.append("SI" if item.get("subio") else "NO")
+        row.append(item.get("tutor", "") or "-")
+        rows.append(row)
+
+    if single_vehicle_label:
+        title = f"Lista de Pasajeros - {single_vehicle_label}"
+    else:
+        title = f"Planilla de Transporte ({tramo_norm}) - {evento_nombre}"
+
+    subtitle = f"Evento: {evento_nombre} | Tramo: {tramo_norm} | Total pasajeros: {len(rows)}"
+
+    if export_format == ExportFormat.PDF:
+        weights = (
+            [4, 16, 22, 10, 9, 8, 7, 24]
+            if (include_vehicle_col and tramo_norm == "AMBOS")
+            else [4, 18, 25, 11, 10, 8, 24]
+            if include_vehicle_col
+            else [4, 26, 12, 10, 9, 8, 31]
+            if tramo_norm == "AMBOS"
+            else [4, 28, 12, 11, 10, 35]
+        )
+        content = render_table_pdf(
+            title=title,
+            subtitle=subtitle,
+            headers=headers,
+            rows=rows,
+            col_width_weights=weights,
+        )
+        return (
+            f"transporte_evento_{evento_id}_{tramo_norm.lower()}.pdf",
+            PDF_MEDIA_TYPE,
+            content,
+        )
+
+    content = render_table_excel(
+        sheet_name="Transporte",
+        title=title,
+        subtitle=subtitle,
+        headers=headers,
+        rows=rows,
+    )
+    return (
+        f"transporte_evento_{evento_id}_{tramo_norm.lower()}.xlsx",
+        XLSX_MEDIA_TYPE,
+        content,
+    )
+
+
 def _safe_hex_color(value: Optional[str], default: str = "#1F5E4B") -> str:
     if not value:
         return default

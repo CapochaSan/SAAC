@@ -8,6 +8,7 @@ import { QuickMedicalSheet } from "@/components/modals/QuickMedicalSheet";
 import { QuickPaymentSheet } from "@/components/modals/QuickPaymentSheet";
 import { InstallPWABanner } from "@/components/ui/InstallPWABanner";
 import { OnboardingWalkthrough } from "@/components/ui/OnboardingWalkthrough";
+import { TopProgressBar } from "@/components/ui/TopProgressBar";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { getTotalPendingMutationsCount } from "@/lib/db";
@@ -171,6 +172,7 @@ export function App() {
   if (!token || !user) {
     return (
       <>
+        <TopProgressBar />
         <LoginPage />
         <InstallPWABanner />
       </>
@@ -207,6 +209,7 @@ export function App() {
 
   return (
     <AppShell>
+      <TopProgressBar />
       {renderSection()}
       <CreateEventSheet />
       <EventCollaboratorsSheet />

@@ -21,6 +21,7 @@ import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
+import { PageListSkeleton } from "@/components/ui/Skeleton";
 import { PaymentStatusBadge, StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
@@ -397,14 +398,35 @@ export function CampersPage() {
         await queueOfflineAttendance();
         return;
       }
-      await saacApi.toggleEnrollmentAttendance(enr.id, nextAsiste);
-      await invalidateAll();
-      showSnackbar({
-        message: nextAsiste
-          ? `${enr.persona?.nombre_completo} reactivado como asistente.`
-          : `${enr.persona?.nombre_completo} marcado como "No asiste".`,
-        tone: "info",
-      });
+      const queryKey = ["enrollments", activeEventId];
+      const prevEnrollments = queryClient.getQueryData<EnrollmentDTO[]>(queryKey);
+      queryClient.setQueryData<EnrollmentDTO[]>(queryKey, (old) =>
+        (old ?? []).map((item) =>
+          item.id === enr.id
+            ? {
+                ...item,
+                estado_inscripcion: nextAsiste
+                  ? ("Pendiente" as const)
+                  : ("Cancelada" as const),
+              }
+            : item
+        )
+      );
+      try {
+        await saacApi.toggleEnrollmentAttendance(enr.id, nextAsiste);
+        await invalidateAll();
+        showSnackbar({
+          message: nextAsiste
+            ? `${enr.persona?.nombre_completo} reactivado como asistente.`
+            : `${enr.persona?.nombre_completo} marcado como "No asiste".`,
+          tone: "info",
+        });
+      } catch (onlineErr) {
+        if (prevEnrollments !== undefined && !isLikelyNetworkError(onlineErr)) {
+          queryClient.setQueryData(queryKey, prevEnrollments);
+        }
+        throw onlineErr;
+      }
     } catch (err) {
       if (isLikelyNetworkError(err)) {
         await queueOfflineAttendance();
@@ -824,9 +846,7 @@ export function CampersPage() {
 
       {/* Roster Content */}
       {isLoading ? (
-        <Card className="py-10 text-center text-xs text-stone-400">
-          Cargando campamentistas...
-        </Card>
+        <PageListSkeleton rows={8} withStats={false} />
       ) : filtered.length === 0 ? (
         <Card className="py-10 text-center text-sm text-stone-500">
           <p>No se encontraron personas para los filtros seleccionados.</p>

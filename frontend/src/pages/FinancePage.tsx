@@ -20,6 +20,7 @@ import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { PageListSkeleton } from "@/components/ui/Skeleton";
 import {
   PaymentStatusBadge,
   StatusBadge,
@@ -561,9 +562,7 @@ export function FinancePage() {
           {/* Expense Transactions List */}
           <div className="space-y-2.5">
             {loadingExpenses ? (
-              <Card className="py-10 text-center text-xs text-stone-500">
-                Cargando egresos...
-              </Card>
+              <PageListSkeleton rows={5} withStats={false} />
             ) : filteredExpenses.length === 0 ? (
               <Card className="py-10 text-center text-sm text-stone-500">
                 No hay egresos registrados para esta selección.

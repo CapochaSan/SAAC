@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   Banknote,
@@ -10,6 +11,7 @@ import {
   TrendingUp,
   Trophy,
 } from "lucide-react";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/Card";
 import { DonutChart, type DonutSegment } from "@/components/ui/DonutChart";
@@ -56,6 +58,53 @@ export function ReportsAnalyticsPage() {
   const [debouncedPendingSearch, setDebouncedPendingSearch] = useState("");
   const [showInsurancePreview, setShowInsurancePreview] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [busModalOpen, setBusModalOpen] = useState(false);
+  const [selectedVehicleIds, setSelectedVehicleIds] = useState<number[]>([]);
+  const [busTramo, setBusTramo] = useState<"AMBOS" | "IDA" | "VUELTA">("AMBOS");
+
+  const { data: transportVehicles = [], isLoading: loadingVehicles } = useQuery({
+    queryKey: ["transport-vehicles", activeEventId],
+    queryFn: () => saacApi.listTransportVehicles(activeEventId!),
+    enabled: Boolean(activeEventId && busModalOpen),
+  });
+
+  const handleOpenBusModal = () => {
+    setSelectedVehicleIds([]);
+    setBusTramo("AMBOS");
+    setBusModalOpen(true);
+  };
+
+  const handleGenerateBusPdf = async () => {
+    if (!activeEventId) return;
+    const idsToExport =
+      selectedVehicleIds.length > 0
+        ? selectedVehicleIds
+        : transportVehicles.map((v) => v.id);
+    setDownloading("transport-pdf");
+    try {
+      await saacApi.downloadReport(activeEventId, {
+        report_type: "transport",
+        format: "pdf",
+        vehicle_ids: idsToExport,
+        tramo: busTramo,
+      });
+      setBusModalOpen(false);
+      showSnackbar({
+        message: "Planilla de Transporte PDF descargada.",
+        tone: "success",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Error generando planilla de transporte.",
+        tone: "error",
+      });
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const { data: summary } = useFinancialSummaryQuery(
     activeEventId,
@@ -216,7 +265,7 @@ export function ReportsAnalyticsPage() {
           <button
             type="button"
             disabled={downloading !== null || !activeEventId}
-            onClick={() => handleExport("transport", "pdf")}
+            onClick={handleOpenBusModal}
             className="flex items-center justify-center gap-2 rounded-xl bg-pine-600 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-60"
           >
             <Bus className="h-4 w-4 shrink-0" />
@@ -519,6 +568,158 @@ export function ReportsAnalyticsPage() {
           )}
         </Card>
       )}
+
+      <BottomSheet
+        open={busModalOpen}
+        onClose={() => downloading === null && setBusModalOpen(false)}
+        title="Planilla Colectivo / Transporte PDF"
+        subtitle="Elegí qué vehículos y tramo incluir en el PDF"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
+              Tramo a incluir
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "AMBOS", label: "Ambos" },
+                  { id: "IDA", label: "Solo IDA" },
+                  { id: "VUELTA", label: "Solo VUELTA" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setBusTramo(t.id)}
+                  className={cn(
+                    "h-9 rounded-xl border text-xs font-bold transition",
+                    busTramo === t.id
+                      ? "border-pine-600 bg-pine-50 text-pine-700 dark:border-pine-500 dark:bg-pine-950/50 dark:text-pine-300"
+                      : "border-stone-200 text-stone-600 dark:border-stone-700 dark:text-stone-300"
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-bold text-stone-700 dark:text-stone-300">
+                Vehículos ({transportVehicles.length})
+              </label>
+              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedVehicleIds(transportVehicles.map((v) => v.id))
+                  }
+                  className="text-pine-600 hover:underline dark:text-pine-400"
+                >
+                  Seleccionar todos
+                </button>
+                <span className="text-stone-300">|</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVehicleIds([])}
+                  className="text-stone-500 hover:underline"
+                >
+                  Ninguno
+                </button>
+              </div>
+            </div>
+
+            {loadingVehicles ? (
+              <p className="py-4 text-center text-xs text-stone-500">
+                Cargando vehículos...
+              </p>
+            ) : transportVehicles.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-xs text-stone-500 dark:border-stone-700">
+                No hay vehículos cargados en este campamento. Se exportará el
+                listado general.
+              </p>
+            ) : (
+              <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                {transportVehicles.map((v) => {
+                  const checked = selectedVehicleIds.includes(v.id);
+                  const occIda = v.pasajeros.filter(
+                    (p) => p.tramo === "IDA"
+                  ).length;
+                  const occVuelta = v.pasajeros.filter(
+                    (p) => p.tramo === "VUELTA"
+                  ).length;
+                  return (
+                    <label
+                      key={v.id}
+                      className={cn(
+                        "flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition",
+                        checked
+                          ? "border-pine-600 bg-pine-50/70 dark:border-pine-500 dark:bg-pine-950/40"
+                          : "border-stone-200 dark:border-stone-800"
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedVehicleIds((prev) => [...prev, v.id]);
+                            } else {
+                              setSelectedVehicleIds((prev) =>
+                                prev.filter((id) => id !== v.id)
+                              );
+                            }
+                          }}
+                          className="h-4 w-4 rounded border-stone-300 text-pine-600"
+                        />
+                        <div>
+                          <p className="font-bold text-stone-900 dark:text-stone-100">
+                            {v.nombre}
+                          </p>
+                          <p className="text-[11px] text-stone-500">
+                            {v.tipo} · {v.tramo}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-semibold tabular-nums text-stone-600 dark:text-stone-400">
+                        IDA {occIda}/{v.capacidad_asientos} · VUELTA{" "}
+                        {occVuelta}/{v.capacidad_asientos}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setBusModalOpen(false)}
+              className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:text-stone-300"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={
+                downloading !== null ||
+                (transportVehicles.length > 0 &&
+                  selectedVehicleIds.length === 0)
+              }
+              onClick={handleGenerateBusPdf}
+              className="h-10 rounded-xl bg-pine-600 px-5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
+            >
+              {downloading === "transport-pdf"
+                ? "Generando..."
+                : "Generar PDF"}
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 }
