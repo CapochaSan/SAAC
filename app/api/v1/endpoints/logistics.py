@@ -1,5 +1,5 @@
 import io
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
@@ -20,7 +20,9 @@ from app.api.dependencies import (
 )
 from app.core.database import get_db_session
 from app.core.exceptions import DomainValidationError, EntityNotFoundError
+from app.domain.enums import EstadoInscripcion
 from app.models.logistics import (
+    TransportLogisticsModel,
     TransportVehicleModel,
     TransportVehiclePassengerModel,
 )
@@ -387,6 +389,81 @@ async def list_transport_vehicles(
             .order_by(TransportVehicleModel.id.asc())
         )
     ).scalars().all()
+
+    if not vehicles:
+        # Bootstrap idempotente desde datos históricos (EnrollmentModel + TransportLogisticsModel)
+        enrollments = (
+            await session.execute(
+                select(EnrollmentModel).where(
+                    EnrollmentModel.evento_id == event_id,
+                    EnrollmentModel.estado_inscripcion
+                    != EstadoInscripcion.CANCELADA.value,
+                )
+            )
+        ).scalars().all()
+
+        logistics_rows = (
+            await session.execute(
+                select(TransportLogisticsModel).where(
+                    TransportLogisticsModel.evento_id == event_id
+                )
+            )
+        ).scalars().all()
+        logistics_by_insc = {row.inscripcion_id: row for row in logistics_rows}
+
+        ida_entries: List[Tuple[int, bool]] = []
+        vuelta_entries: List[Tuple[int, bool]] = []
+
+        for enr in enrollments:
+            log = logistics_by_insc.get(enr.id)
+            viaja_ida = log.viaja_ida if log is not None else enr.va_colectivo_ida
+            viaja_vuelta = (
+                log.viaja_vuelta if log is not None else enr.va_colectivo_vuelta
+            )
+            subio_ida = bool(log.check_in_ida) if log is not None else False
+            subio_vuelta = bool(log.check_in_vuelta) if log is not None else False
+
+            if viaja_ida:
+                ida_entries.append((enr.id, subio_ida))
+            if viaja_vuelta:
+                vuelta_entries.append((enr.id, subio_vuelta))
+
+        if ida_entries or vuelta_entries:
+            capacidad = max(len(ida_entries), len(vuelta_entries), 45)
+            vehicle = TransportVehicleModel(
+                evento_id=event_id,
+                nombre="Colectivo Principal",
+                tipo="COLECTIVO",
+                capacidad_asientos=capacidad,
+                tramo="AMBOS",
+            )
+            session.add(vehicle)
+            await session.flush()
+
+            for insc_id, subio in ida_entries:
+                session.add(
+                    TransportVehiclePassengerModel(
+                        vehicle_id=vehicle.id,
+                        evento_id=event_id,
+                        inscripcion_id=insc_id,
+                        tramo="IDA",
+                        subio=subio,
+                    )
+                )
+            for insc_id, subio in vuelta_entries:
+                session.add(
+                    TransportVehiclePassengerModel(
+                        vehicle_id=vehicle.id,
+                        evento_id=event_id,
+                        inscripcion_id=insc_id,
+                        tramo="VUELTA",
+                        subio=subio,
+                    )
+                )
+            await session.commit()
+            await session.refresh(vehicle)
+            vehicles = [vehicle]
+
     return [await _serialize_vehicle(session, v) for v in vehicles]
 
 

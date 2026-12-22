@@ -134,3 +134,76 @@ async def test_multi_vehicle_transport_crud_capacity_and_uniqueness(
     )
     assert checkin.status_code == 200
     assert checkin.json()["pasajeros"][0]["subio"] is True
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_historical_bus_to_colectivo_principal(
+    client: AsyncClient,
+) -> None:
+    admin_headers = await _login(client, "admin_test", "Password123!")
+
+    ev_resp = await client.post(
+        "/api/v1/events/",
+        headers=admin_headers,
+        json={
+            "nombre": "Campa Historico Bus",
+            "anio": 2026,
+            "costo_base": "45000.00",
+            "fecha_inicio": "2026-11-10",
+            "fecha_fin": "2026-11-12",
+        },
+    )
+    assert ev_resp.status_code == 201
+    event_id = ev_resp.json()["id"]
+
+    enr_resp = await client.post(
+        "/api/v1/enrollments/",
+        headers=admin_headers,
+        json={
+            "evento_id": event_id,
+            "persona": {
+                "dni": "41555666",
+                "nombre_completo": "Histórico Bus",
+                "fecha_nacimiento": "2010-08-12",
+                "sexo": "F",
+            },
+            "rol_evento": "Acampante",
+            "va_colectivo_ida": True,
+            "va_colectivo_vuelta": False,
+        },
+    )
+    assert enr_resp.status_code == 201
+    enr_id = enr_resp.json()["id"]
+
+    # Mark check_in_ida=True in legacy TransportLogisticsModel
+    put_legacy = await client.put(
+        f"/api/v1/inscriptions/{enr_id}/transport",
+        headers=admin_headers,
+        json={"viaja_ida": True, "viaja_vuelta": False, "check_in_ida": True},
+    )
+    assert put_legacy.status_code == 200
+
+    # Calling GET /transports automatically bootstraps Colectivo Principal
+    list_resp = await client.get(
+        f"/api/v1/events/{event_id}/transports",
+        headers=admin_headers,
+    )
+    assert list_resp.status_code == 200, list_resp.text
+    vehicles = list_resp.json()
+    assert len(vehicles) == 1
+    assert vehicles[0]["nombre"] == "Colectivo Principal"
+    assert vehicles[0]["tipo"] == "COLECTIVO"
+    assert vehicles[0]["tramo"] == "AMBOS"
+    assert vehicles[0]["capacidad_asientos"] == 45
+    assert vehicles[0]["ocupados_ida"] == 1
+    assert vehicles[0]["ocupados_vuelta"] == 0
+    assert vehicles[0]["pasajeros"][0]["inscripcion_id"] == enr_id
+    assert vehicles[0]["pasajeros"][0]["subio"] is True
+
+    # Idempotent: calling again does not create a second vehicle
+    list_resp_2 = await client.get(
+        f"/api/v1/events/{event_id}/transports",
+        headers=admin_headers,
+    )
+    assert list_resp_2.status_code == 200
+    assert len(list_resp_2.json()) == 1
