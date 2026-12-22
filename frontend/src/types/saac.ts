@@ -76,7 +76,8 @@ export type AppSection =
   | "transport"
   | "reports"
   | "admin_users"
-  | "event_settings";
+  | "event_settings"
+  | "settings";
 
 export interface RoleDTO {
   id: number;
@@ -567,4 +568,14 @@ export interface SyncVisitantesToSamiResponseDTO {
     accion: string;
     samiPersonaId?: string | null;
   }>;
+}
+
+export interface SamiHealthResponseDTO {
+  configured: boolean;
+  reachable: boolean;
+  samiUrl?: string | null;
+  statusCode?: number | null;
+  latencyMs?: number | null;
+  message: string;
+  checkedAt: string;
 }

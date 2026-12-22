@@ -8,6 +8,7 @@ import {
   Utensils,
   Wallet,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { BentoItem } from "@/components/ui/BentoItem";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
@@ -169,6 +170,7 @@ export function DashboardPage() {
   if (!activeEventId) {
     return (
       <div className="rounded-2xl border border-stone-200 bg-surface-light p-8 text-center dark:border-stone-800 dark:bg-surface-dark">
+        <BrandLogo variant="empty" />
         <p className="text-sm font-semibold text-stone-700 dark:text-stone-300">
           No hay un evento activo seleccionado. Creá o seleccioná un campamento
           en el selector superior.

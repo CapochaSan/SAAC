@@ -1,13 +1,13 @@
 {
-  "name": "SAAC - Administración de Campamentos",
-  "short_name": "SAAC",
-  "description": "Software de Administración de Adolescentes y Campamentos con Modo Campamento Offline.",
+  "name": "SAAC · Río de Vida (Río II)",
+  "short_name": "SAAC RDV",
+  "description": "Software de Administración de Adolescentes y Campamentos · Iglesia Río de Vida (Río II).",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#faf8f5",
+  "theme_color": "#1f5e4b",
   "lang": "es-AR",
   "icons": [
     {

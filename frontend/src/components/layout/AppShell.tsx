@@ -14,7 +14,6 @@ import {
   Settings,
   Sparkles,
   Sun,
-  Tent,
   UserPlus,
   Users,
   Wifi,
@@ -26,8 +25,10 @@ import {
 } from "@/components/layout/BottomTabBar";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
 import { MobileDrawer } from "@/components/layout/MobileDrawer";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { FAB, type FABAction } from "@/components/ui/FAB";
 import { SnackbarHost } from "@/components/ui/SnackbarHost";
+import { ThemeSelectorMenu } from "@/components/ui/ThemeSelectorMenu";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
@@ -164,18 +165,8 @@ export function AppShell({ children }: AppShellProps) {
     <div className="flex min-h-screen bg-canvas-light text-stone-900 dark:bg-canvas-dark dark:text-stone-100">
       {/* Desktop Left Sidebar (100% Solid & Sticky Full-Viewport Height so Offline Card & User NEVER disappear on tall pages!) */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r border-stone-200/90 bg-surface-light px-4 py-5 dark:border-stone-800 dark:bg-surface-dark md:flex">
-        <div className="mb-6 flex items-center gap-2.5 px-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-pine-600 text-white">
-            <Tent className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-base font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-              SAAC
-            </h1>
-            <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-              Gestión de Campamentos
-            </p>
-          </div>
+        <div className="mb-6 px-2">
+          <BrandLogo variant="sidebar" />
         </div>
 
         {/* Desktop Nav */}
@@ -216,6 +207,20 @@ export function AppShell({ children }: AppShellProps) {
               <span className="truncate">Config. Campamento</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setActiveSection("settings")}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
+              activeSection === "settings"
+                ? "bg-pine-600 text-white"
+                : "text-stone-600 hover:bg-surface-subtle hover:text-stone-900 dark:text-stone-400 dark:hover:bg-surface-darkSubtle dark:hover:text-stone-100"
+            )}
+          >
+            <Settings className="h-4 w-4 shrink-0" />
+            <span className="truncate">Configuración</span>
+          </button>
         </nav>
 
         {/* Camp Offline Mode Card inside Sidebar */}
@@ -292,9 +297,7 @@ export function AppShell({ children }: AppShellProps) {
         <header className="pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/80 bg-canvas-light/80 px-3.5 pb-3 backdrop-blur-md dark:border-stone-800/80 dark:bg-canvas-dark/80 sm:px-6">
           <div className="flex items-center gap-2 min-w-0">
             {/* Mobile Brand */}
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pine-600 text-white md:hidden">
-              <Tent className="h-4 w-4" />
-            </div>
+            <BrandLogo variant="compact" className="md:hidden" />
 
             {/* Active / Archived Event Selector */}
             <select
@@ -438,7 +441,8 @@ export function AppShell({ children }: AppShellProps) {
               </kbd>
             </button>
 
-            {/* Desktop Light / Dark Theme Toggle */}
+            {/* Theme Selector & Quick Light/Dark Toggle */}
+            <ThemeSelectorMenu />
             <button
               type="button"
               onClick={toggleTheme}

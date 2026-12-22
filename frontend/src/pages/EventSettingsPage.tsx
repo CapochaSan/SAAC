@@ -68,6 +68,9 @@ export function EventSettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const [samiModalOpen, setSamiModalOpen] = useState(false);
   const [sendSamiModalOpen, setSendSamiModalOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<
+    "general" | "importacion" | "peligro"
+  >("general");
 
   // Excel Dropzone Import state (Phase 9)
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -336,7 +339,37 @@ export function EventSettingsPage() {
         </Card>
       ) : (
         <>
-          {/* General Edit Form */}
+          {/* Sub-section Tabs */}
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
+            {(
+              [
+                { id: "general", label: "General" },
+                {
+                  id: "importacion",
+                  label: "Importación y Sincronización",
+                },
+                { id: "peligro", label: "Zona de Peligro" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSettingsTab(tab.id)}
+                className={cn(
+                  "flex-1 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
+                  settingsTab === tab.id
+                    ? tab.id === "peligro"
+                      ? "bg-red-600 text-white"
+                      : "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                    : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {settingsTab === "general" && (
           <Card className="p-5">
             <h3 className="mb-4 flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
               <Tent className="h-4 w-4 text-pine-600 dark:text-pine-400" />
@@ -460,8 +493,9 @@ export function EventSettingsPage() {
               </div>
             </form>
           </Card>
+          )}
 
-          {/* Phase 9: Import Excel Dropzone Section */}
+          {settingsTab === "importacion" && (
           <Card className="p-5">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -588,7 +622,10 @@ export function EventSettingsPage() {
               </button>
             </div>
           </Card>
+          )}
 
+          {settingsTab === "peligro" && (
+          <>
           {/* Archive / Restore Card */}
           <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -659,6 +696,8 @@ export function EventSettingsPage() {
               </button>
             </div>
           </Card>
+          </>
+          )}
         </>
       )}
 

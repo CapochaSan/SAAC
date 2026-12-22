@@ -10,6 +10,7 @@ import {
   TrendingUp,
   Trophy,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/Card";
 import { DonutChart, type DonutSegment } from "@/components/ui/DonutChart";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -181,7 +182,9 @@ export function ReportsAnalyticsPage() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-3">
+          <BrandLogo variant="compact" />
+          <div>
           <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
             <BarChart3 className="h-5 w-5 text-pine-600 dark:text-pine-400" />
             Reportes
@@ -190,6 +193,7 @@ export function ReportsAnalyticsPage() {
             Gráficos de gastos, ingresos, cuentas pendientes y descargas en PDF
             y Excel
           </p>
+          </div>
         </div>
       </div>
 

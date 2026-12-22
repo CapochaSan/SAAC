@@ -1,13 +1,15 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2,
+  AlertTriangle,
+  Check,
   Edit3,
-  FileSpreadsheet,
   KeyRound,
   ShieldCheck,
-  Upload,
+  UserCheck,
   UserPlus,
+  Users,
+  UserX,
 } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
@@ -18,17 +20,14 @@ import { canManageUsers, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
-import type {
-  ExcelImportReportDTO,
-  RoleName,
-  UserDTO,
-} from "@/types/saac";
+import type { RoleName, UserDTO } from "@/types/saac";
 
 interface RoleCatalogItem {
   value: RoleName;
   title: string;
   badgeVariant: BadgeVariant;
   description: string;
+  permissions: string[];
 }
 
 const ROLE_CATALOG: RoleCatalogItem[] = [
@@ -37,21 +36,39 @@ const ROLE_CATALOG: RoleCatalogItem[] = [
     title: "Administrador General",
     badgeVariant: "pine",
     description:
-      "Acceso total al sistema, auditorías, tarifas, importación Excel y gestión de usuarios.",
+      "Acceso total al sistema, auditorías, tarifas, importación, integración SAMI y gestión de usuarios.",
+    permissions: [
+      "Campamentos y configuración",
+      "Campamentistas e importación",
+      "Finanzas y egresos",
+      "Salud, logística y usuarios",
+    ],
   },
   {
     value: "Tesorero",
-    title: "Coordinador Financiero",
+    title: "Tesorero / Finanzas",
     badgeVariant: "warning",
     description:
       "Acceso exclusivo a finanzas, pagos, ventas comunitarias y fondo de ofrendas (sin datos clínicos).",
+    permissions: [
+      "Cobros e ingresos",
+      "Egresos y rendición",
+      "Cuentas corrientes",
+      "Reportes financieros",
+    ],
   },
   {
     value: "Profe",
-    title: "Profesor / Staff Logístico",
+    title: "Líder / Profe",
     badgeVariant: "terracotta",
     description:
       "Acceso a fichas personales, armado de equipos, dormitorios, colectivo y planilla del seguro.",
+    permissions: [
+      "Campamentistas y asistencia",
+      "Grupos y habitaciones",
+      "Colectivo y seguro",
+      "Fichas médicas y cuentas",
+    ],
   },
   {
     value: "EncargadoPieza",
@@ -59,6 +76,11 @@ const ROLE_CATALOG: RoleCatalogItem[] = [
     badgeVariant: "neutral",
     description:
       "Gestión operativa de habitaciones segregadas por sexo y logística de traslado.",
+    permissions: [
+      "Habitaciones y equipos",
+      "Check-in de colectivo",
+      "Planilla del seguro",
+    ],
   },
   {
     value: "Cocina",
@@ -66,6 +88,11 @@ const ROLE_CATALOG: RoleCatalogItem[] = [
     badgeVariant: "danger",
     description:
       "Acceso exclusivo a fichas médicas, alergias alimentarias y reporte de menús especiales (sin finanzas).",
+    permissions: [
+      "Restricciones alimentarias",
+      "Alergias y menús especiales",
+      "Reporte consolidado de cocina",
+    ],
   },
   {
     value: "Medico",
@@ -73,6 +100,11 @@ const ROLE_CATALOG: RoleCatalogItem[] = [
     badgeVariant: "danger",
     description:
       "Consulta y edición de fichas médicas, grupo sanguíneo, alergias y condiciones de salud (sin finanzas).",
+    permissions: [
+      "Lectura y edición médica",
+      "Grupo sanguíneo y obra social",
+      "Alergias y observaciones",
+    ],
   },
 ];
 
@@ -83,16 +115,28 @@ function getRoleMeta(role: RoleName): RoleCatalogItem {
       title: role,
       badgeVariant: "neutral",
       description: "",
+      permissions: [],
     }
   );
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "US";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+type AdminTab = "usuarios" | "accesos" | "roles";
+
 export function AdminUsersPage() {
   const { user: currentUser, roles: myRoles } = useAuthStore();
   const isAdmin = canManageUsers(myRoles);
-  const { activeEventId, setActiveEventId } = useAppStore();
+  const { activeEventId, setCollaboratorsOpen } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
+
+  const [activeTab, setActiveTab] = useState<AdminTab>("usuarios");
 
   // Filters
   const [search, setSearch] = useState("");
@@ -110,17 +154,14 @@ export function AdminUsersPage() {
   const [selectedRoles, setSelectedRoles] = useState<RoleName[]>(["Profe"]);
   const [savingUser, setSavingUser] = useState(false);
 
+  // Confirm Deactivate / Activate Sheet
+  const [toggleTarget, setToggleTarget] = useState<UserDTO | null>(null);
+  const [toggling, setToggling] = useState(false);
+
   // Reset Password Sheet
   const [resetTarget, setResetTarget] = useState<UserDTO | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetting, setResetting] = useState(false);
-
-  // Excel / CSV Import
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [importReport, setImportReport] =
-    useState<ExcelImportReportDTO | null>(null);
 
   const { data: usersData, isLoading } = useQuery({
     queryKey: ["admin-users", roleFilter, statusFilter, debouncedSearch],
@@ -158,7 +199,7 @@ export function AdminUsersPage() {
   const toggleRoleSelection = (role: RoleName) => {
     setSelectedRoles((prev) => {
       if (prev.includes(role)) {
-        if (prev.length === 1) return prev; // Require at least 1 role
+        if (prev.length === 1) return prev;
         return prev.filter((r) => r !== role);
       }
       return [...prev, role];
@@ -216,21 +257,20 @@ export function AdminUsersPage() {
     }
   };
 
-  const handleToggleActive = async (target: UserDTO) => {
-    const nextActivo = !target.activo;
+  const confirmToggleActive = async () => {
+    if (!toggleTarget) return;
+    const nextActivo = !toggleTarget.activo;
+    setToggling(true);
     try {
-      await saacApi.updateUser(target.id, { activo: nextActivo });
+      await saacApi.updateUser(toggleTarget.id, { activo: nextActivo });
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       showSnackbar({
         message: nextActivo
-          ? `Acceso activado para ${target.nombre_completo}.`
-          : `Acceso desactivado para ${target.nombre_completo}.`,
+          ? `Acceso activado para ${toggleTarget.nombre_completo}.`
+          : `Acceso desactivado para ${toggleTarget.nombre_completo}.`,
         tone: nextActivo ? "success" : "warning",
-        onUndo: async () => {
-          await saacApi.updateUser(target.id, { activo: target.activo });
-          await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-        },
       });
+      setToggleTarget(null);
     } catch (err) {
       showSnackbar({
         message:
@@ -239,6 +279,8 @@ export function AdminUsersPage() {
             : "No se pudo cambiar el estado del usuario.",
         tone: "error",
       });
+    } finally {
+      setToggling(false);
     }
   };
 
@@ -259,7 +301,7 @@ export function AdminUsersPage() {
         message:
           err instanceof Error
             ? err.message
-            : "Error al resetear la contraseña.",
+            : "No se pudo restablecer la contraseña.",
         tone: "error",
       });
     } finally {
@@ -267,341 +309,337 @@ export function AdminUsersPage() {
     }
   };
 
-  const handleImportExcel = async () => {
-    if (!selectedFile) return;
-    setImporting(true);
-    setImportReport(null);
-    try {
-      const report = await saacApi.importExcel(selectedFile, activeEventId);
-      setImportReport(report);
-      if (report.evento_id && report.evento_id !== activeEventId) {
-        setActiveEventId(report.evento_id);
-      }
-      await queryClient.invalidateQueries();
-      showSnackbar({
-        message: `Importación completada: ${report.personas_creadas} creadas, ${report.personas_actualizadas} actualizadas y ${report.registros_financieros_cargados} movimientos.`,
-        tone: "success",
-      });
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    } catch (err) {
-      showSnackbar({
-        message:
-          err instanceof Error
-            ? err.message
-            : "Error importando el archivo Excel/CSV.",
-        tone: "error",
-      });
-    } finally {
-      setImporting(false);
-    }
-  };
-
   if (!isAdmin) {
     return (
       <Card className="p-8 text-center">
-        <p className="text-sm font-bold text-stone-800 dark:text-stone-200">
+        <ShieldCheck className="mx-auto mb-3 h-10 w-10 text-red-500" />
+        <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
           Acceso restringido a Administrador General
-        </p>
-        <p className="mt-1 text-xs text-stone-500">
-          Solo el administrador puede gestionar usuarios, permisos e importar
-          planillas masivas.
+        </h2>
+        <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+          Esta sección es exclusiva para gestión de usuarios y permisos RBAC.
         </p>
       </Card>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            Administración de Usuarios e Importador Excel
+          <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+            <ShieldCheck className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+            Equipo, Usuarios y Roles
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Gestión de cuentas, matriz de permisos y carga masiva de planillas
-            oficiales (.xlsx / .csv)
+            Gestión de cuentas, accesos al campamento y matriz de permisos
           </p>
         </div>
 
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
         >
           <UserPlus className="h-4 w-4" />
           Nuevo Usuario
         </button>
       </div>
 
-      {/* Excel / CSV Mass Import Panel */}
-      <Card className="border-pine-200 dark:border-pine-900/70">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pine-50 text-pine-700 dark:bg-pine-900/50 dark:text-pine-200">
-              <FileSpreadsheet className="h-5 w-5" />
-            </span>
-            <div>
-              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                Importación Masiva desde Excel / CSV (Campa Ados 2026)
-              </h3>
-              <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                Deduplica por DNI, carga Planilla del Seguro, Finanzas (Entregó,
-                Ventas, Ofrendas), Colectivo Ida/Vuelta, Equipos con Capitanes y
-                Fichas Médicas en un solo paso.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".xlsx,.xlsm,.csv"
-              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              className="max-w-[230px] text-xs text-stone-600 file:mr-2 file:rounded-xl file:border-0 file:bg-surface-subtle file:px-3 file:py-2 file:text-xs file:font-bold file:text-stone-800 hover:file:bg-stone-200 dark:text-stone-300 dark:file:bg-surface-darkSubtle dark:file:text-stone-100"
-            />
-            <button
-              type="button"
-              disabled={!selectedFile || importing}
-              onClick={handleImportExcel}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {importing ? "Importando..." : "Importar Planilla"}
-            </button>
-          </div>
-        </div>
-
-        {importReport && (
-          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">
-            <div className="mb-2 flex items-center gap-1.5 font-bold text-emerald-900 dark:text-emerald-200">
-              <CheckCircle2 className="h-4 w-4" />
-              Importación finalizada para {importReport.evento_nombre}
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Creadas
-                </span>
-                <p className="font-extrabold">{importReport.personas_creadas}</p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Actualizadas
-                </span>
-                <p className="font-extrabold">
-                  {importReport.personas_actualizadas}
-                </p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Inscripciones
-                </span>
-                <p className="font-extrabold">
-                  {importReport.inscripciones_creadas +
-                    importReport.inscripciones_actualizadas}
-                </p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Mov. Financieros
-                </span>
-                <p className="font-extrabold">
-                  {importReport.registros_financieros_cargados}
-                </p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Equipos
-                </span>
-                <p className="font-extrabold">
-                  {importReport.asignaciones_grupos_cargadas}
-                </p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Colectivo
-                </span>
-                <p className="font-extrabold">
-                  {importReport.registros_transporte_cargados}
-                </p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase text-stone-500">
-                  Fichas Médicas
-                </span>
-                <p className="font-extrabold">
-                  {importReport.fichas_medicas_actualizadas}
-                </p>
-              </div>
-            </div>
-            {importReport.errores.length > 0 && (
-              <div className="mt-2 rounded-lg bg-amber-50 p-2 text-[11px] text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
-                <strong>Observaciones ({importReport.errores.length}):</strong>{" "}
-                {importReport.errores.slice(0, 4).join(" | ")}
-              </div>
+      {/* SAMI-style Tabs */}
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
+        {(
+          [
+            { id: "usuarios", label: "Usuarios Activos" },
+            { id: "accesos", label: "Invitaciones / Accesos" },
+            { id: "roles", label: "Roles y Permisos" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(
+              "flex-1 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
+              activeTab === tab.id
+                ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
             )}
-          </div>
-        )}
-      </Card>
-
-      {/* Filters Bar */}
-      <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          onDebouncedChange={setDebouncedSearch}
-          placeholder="Buscar usuario por nombre, email o username..."
-          className="sm:max-w-sm"
-        />
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
           >
-            <option value="">Todos los roles</option>
-            {ROLE_CATALOG.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.title}
-              </option>
-            ))}
-          </select>
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
-          >
-            <option value="">Todos los estados</option>
-            <option value="true">Activos</option>
-            <option value="false">Inactivos</option>
-          </select>
-        </div>
-      </Card>
+      {/* Tab 1: Usuarios Activos */}
+      {activeTab === "usuarios" && (
+        <div className="space-y-4">
+          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              onDebouncedChange={setDebouncedSearch}
+              placeholder="Buscar usuario por nombre, email o username..."
+              className="sm:max-w-sm"
+            />
 
-      {/* Interactive Users Table */}
-      <Card padded={false} className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
-              <tr>
-                <th className="px-4 py-3">Usuario</th>
-                <th className="px-4 py-3">Permisos / Roles</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-              {isLoading ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-4 py-8 text-center text-stone-400"
-                  >
-                    Cargando usuarios...
-                  </td>
-                </tr>
-              ) : users.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-4 py-8 text-center text-stone-400"
-                  >
-                    No se encontraron usuarios con esos filtros.
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => {
-                  const isSelf = currentUser?.id === u.id;
-                  return (
-                    <tr
-                      key={u.id}
-                      className="hover:bg-surface-subtle/50 dark:hover:bg-surface-darkSubtle/50"
-                    >
-                      <td className="px-4 py-3">
-                        <p className="font-bold text-stone-900 dark:text-stone-100">
-                          {u.nombre_completo}
-                          {isSelf && (
-                            <span className="ml-1.5 text-[10px] font-semibold text-pine-600">
-                              (Vos)
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-stone-500">
-                          {u.email} · @{u.username}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {u.roles.map((r) => {
-                            const meta = getRoleMeta(r.nombre);
-                            return (
-                              <StatusBadge
-                                key={r.id}
-                                label={meta.title}
-                                variant={meta.badgeVariant}
-                              />
-                            );
-                          })}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          disabled={isSelf}
-                          onClick={() => handleToggleActive(u)}
-                          className={cn(
-                            "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60",
-                            u.activo
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
-                              : "border-stone-300 bg-stone-100 text-stone-500 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-400"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "h-2 w-2 rounded-full",
-                              u.activo ? "bg-emerald-500" : "bg-stone-400"
-                            )}
-                          />
-                          {u.activo ? "Activo" : "Inactivo"}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(u)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:text-stone-200"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResetTarget(u);
-                              setNewPassword("");
-                            }}
-                            title="Blanquear contraseña"
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 hover:border-amber-500 dark:border-stone-700 dark:text-amber-300"
-                          >
-                            <KeyRound className="h-3.5 w-3.5" />
-                            Clave
-                          </button>
-                        </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                aria-label="Filtrar por rol"
+                className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+              >
+                <option value="">Todos los roles</option>
+                {ROLE_CATALOG.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.title}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filtrar por estado"
+                className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+              >
+                <option value="">Todos los estados</option>
+                <option value="true">Activos</option>
+                <option value="false">Inactivos</option>
+              </select>
+            </div>
+          </Card>
+
+          <Card padded={false} className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
+                  <tr>
+                    <th className="px-4 py-3">Usuario</th>
+                    <th className="px-3 py-3">Roles</th>
+                    <th className="px-3 py-3">Estado</th>
+                    <th className="px-4 py-3 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                  {isLoading ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-8 text-center text-stone-400"
+                      >
+                        Cargando usuarios...
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                  ) : users.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-4 py-8 text-center text-stone-400"
+                      >
+                        No se encontraron usuarios con esos filtros.
+                      </td>
+                    </tr>
+                  ) : (
+                    users.map((u) => {
+                      const isSelf = currentUser?.id === u.id;
+                      return (
+                        <tr
+                          key={u.id}
+                          className="hover:bg-surface-subtle/50 dark:hover:bg-surface-darkSubtle/50"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              {u.avatar_url ? (
+                                <img
+                                  src={u.avatar_url}
+                                  alt={u.nombre_completo}
+                                  className="h-9 w-9 shrink-0 rounded-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine-600 text-xs font-bold text-white">
+                                  {getInitials(u.nombre_completo)}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-bold text-stone-900 dark:text-stone-100">
+                                  {u.nombre_completo}
+                                  {isSelf && (
+                                    <span className="ml-1.5 text-[10px] font-semibold text-pine-600 dark:text-pine-400">
+                                      (Vos)
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] text-stone-500">
+                                  {u.email} · @{u.username}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap gap-1.5">
+                              {u.roles.map((r) => {
+                                const meta = getRoleMeta(r.nombre);
+                                return (
+                                  <StatusBadge
+                                    key={r.id}
+                                    label={meta.title}
+                                    variant={meta.badgeVariant}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3">
+                            <StatusBadge
+                              label={u.activo ? "Activo" : "Inactivo"}
+                              variant={u.activo ? "pine" : "neutral"}
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(u)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:text-stone-200"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSelf}
+                                onClick={() => setToggleTarget(u)}
+                                title={
+                                  u.activo
+                                    ? "Desactivar acceso"
+                                    : "Activar acceso"
+                                }
+                                className={cn(
+                                  "inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
+                                  u.activo
+                                    ? "border-stone-200 text-stone-700 hover:border-red-300 hover:text-red-700 dark:border-stone-700 dark:text-stone-300"
+                                    : "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                )}
+                              >
+                                {u.activo ? (
+                                  <>
+                                    <UserX className="h-3.5 w-3.5" />
+                                    Desactivar
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="h-3.5 w-3.5" />
+                                    Activar
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetTarget(u);
+                                  setNewPassword("");
+                                }}
+                                title="Restablecer contraseña"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-amber-700 hover:border-amber-500 dark:border-stone-700 dark:text-amber-300"
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                                Clave
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         </div>
-      </Card>
+      )}
+
+      {/* Tab 2: Invitaciones / Accesos */}
+      {activeTab === "accesos" && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Card className="flex flex-col justify-between gap-4 p-5">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                <UserPlus className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                Alta Rápida de Usuario
+              </h3>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                Creá una cuenta con email, contraseña temporal y uno o más
+                roles RBAC asignados inmediatamente.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex h-10 w-fit items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
+            >
+              <UserPlus className="h-4 w-4" />
+              Crear Usuario con Roles
+            </button>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-4 p-5">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                Invitaciones por Campamento
+              </h3>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                Invitá colaboradores existentes o por correo específicamente
+                para el campamento activo con un rol acotado.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!activeEventId}
+              onClick={() => setCollaboratorsOpen(true)}
+              className="inline-flex h-10 w-fit items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-4 text-xs font-bold text-stone-800 transition hover:border-pine-500 disabled:opacity-50 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+            >
+              <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              {activeEventId
+                ? "Gestionar Equipo del Campamento"
+                : "Seleccioná un campamento primero"}
+            </button>
+          </Card>
+        </div>
+      )}
+
+      {/* Tab 3: Roles y Permisos */}
+      {activeTab === "roles" && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {ROLE_CATALOG.map((role) => (
+            <Card key={role.value} className="space-y-3 p-5">
+              <div className="flex items-center justify-between gap-2">
+                <StatusBadge label={role.title} variant={role.badgeVariant} />
+                <span className="text-[11px] font-semibold text-stone-400">
+                  {role.value}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-stone-600 dark:text-stone-400">
+                {role.description}
+              </p>
+              <ul className="space-y-1.5 border-t border-stone-200/70 pt-3 dark:border-stone-800">
+                {role.permissions.map((perm) => (
+                  <li
+                    key={perm}
+                    className="flex items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-300"
+                  >
+                    <Check className="h-3.5 w-3.5 shrink-0 text-pine-600 dark:text-pine-400" />
+                    {perm}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* Create / Edit User BottomSheet */}
       <BottomSheet
@@ -674,7 +712,6 @@ export function AdminUsersPage() {
             </div>
           )}
 
-          {/* Role Picker with Permission Matrix Descriptions */}
           <div>
             <label className="mb-2 flex items-center gap-1.5 text-xs font-bold text-stone-800 dark:text-stone-200">
               <ShieldCheck className="h-4 w-4 text-pine-600" />
@@ -734,11 +771,62 @@ export function AdminUsersPage() {
               {savingUser
                 ? "Guardando..."
                 : editingUser
-                ? "Guardar Cambios"
-                : "Crear Usuario"}
+                  ? "Guardar Cambios"
+                  : "Crear Usuario"}
             </button>
           </div>
         </form>
+      </BottomSheet>
+
+      {/* Confirm Deactivate / Activate BottomSheet */}
+      <BottomSheet
+        open={toggleTarget !== null}
+        onClose={() => !toggling && setToggleTarget(null)}
+        title={
+          toggleTarget?.activo
+            ? "Desactivar Acceso de Usuario"
+            : "Reactivar Acceso de Usuario"
+        }
+        subtitle={toggleTarget?.email}
+      >
+        {toggleTarget && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                {toggleTarget.activo
+                  ? `¿Seguro que querés desactivar el acceso de ${toggleTarget.nombre_completo}? No podrá iniciar sesión hasta que lo reactives.`
+                  : `¿Querés reactivar el acceso de ${toggleTarget.nombre_completo}?`}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setToggleTarget(null)}
+                className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={toggling}
+                onClick={() => void confirmToggleActive()}
+                className={cn(
+                  "h-10 rounded-xl px-4 text-xs font-bold text-white disabled:opacity-60",
+                  toggleTarget.activo
+                    ? "bg-red-600 hover:bg-red-700"
+                    : "bg-pine-600 hover:bg-pine-700"
+                )}
+              >
+                {toggling
+                  ? "Actualizando..."
+                  : toggleTarget.activo
+                    ? "Confirmar Desactivación"
+                    : "Confirmar Activación"}
+              </button>
+            </div>
+          </div>
+        )}
       </BottomSheet>
 
       {/* Quick Password Reset BottomSheet */}

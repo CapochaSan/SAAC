@@ -19,8 +19,10 @@ import { FinancePage } from "@/pages/FinancePage";
 import { HealthKitchenPage } from "@/pages/HealthKitchenPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { ReportsAnalyticsPage } from "@/pages/ReportsAnalyticsPage";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { SubgroupsPage } from "@/pages/SubgroupsPage";
 import { TransportPage } from "@/pages/TransportPage";
+import { getBrandTheme } from "@/lib/themes";
 import { useAppStore } from "@/store/useAppStore";
 import { OFFLINE_SESSION_TOKEN, useAuthStore } from "@/store/useAuthStore";
 
@@ -28,6 +30,7 @@ export function App() {
   const { token, user } = useAuthStore();
   const {
     theme,
+    brandTheme,
     activeSection,
     setActiveSection,
     activeEventId,
@@ -93,16 +96,18 @@ export function App() {
     Boolean(token && user)
   );
 
-  // Sync light/dark class on <html> and update <meta name="theme-color"> for seamless iOS status bar
+  // Sync data-theme + light/dark class on <html> and update <meta name="theme-color">
   useEffect(() => {
+    const activeTheme = getBrandTheme(brandTheme);
     const root = document.documentElement;
-    if (theme === "dark") {
+    root.setAttribute("data-theme", activeTheme.id);
+    if (activeTheme.isDark || theme === "dark") {
       root.classList.add("dark");
     } else {
       root.classList.remove("dark");
     }
 
-    const themeHex = theme === "dark" ? "#141413" : "#faf8f5";
+    const themeHex = activeTheme.themeColor;
     let meta = document.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"][data-dynamic="true"]'
     );
@@ -113,7 +118,7 @@ export function App() {
       document.head.appendChild(meta);
     }
     meta.content = themeHex;
-  }, [theme]);
+  }, [theme, brandTheme]);
 
   // Track browser Online/Offline events and flush offline queue on reconnect
   useEffect(() => {
@@ -190,6 +195,8 @@ export function App() {
         return <AdminUsersPage />;
       case "event_settings":
         return <EventSettingsPage />;
+      case "settings":
+        return <SettingsPage />;
       default:
         return <DashboardPage />;
     }

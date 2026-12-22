@@ -1,20 +1,26 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Filter,
+  LayoutGrid,
+  List,
   Pencil,
+  Search,
   Send,
   Trash2,
   UserCheck,
   UserPlus,
   Users,
   UserX,
+  X,
 } from "lucide-react";
 import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
-import { SearchInput } from "@/components/ui/SearchInput";
 import { PaymentStatusBadge, StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
@@ -25,7 +31,7 @@ import {
   isLikelyNetworkError,
   offlineDb,
 } from "@/lib/db";
-import { formatDateAR, formatDNI } from "@/lib/format";
+import { formatARS, formatDateAR, formatDNI } from "@/lib/format";
 import { canManageSubgroups, canManageUsers, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -48,6 +54,20 @@ const ROLE_OPTIONS: RolEvento[] = [
   "Organizador",
 ];
 
+type ViewMode = "compact" | "cards";
+type AttendanceFilter = "ALL" | "ASISTEN" | "NO_ASISTEN";
+type PaymentFilter = "ALL" | "PAGO" | "PARCIAL" | "PENDIENTE";
+type DocMedicalFilter = "ALL" | "CON_DNI" | "SIN_DNI" | "MEDICA_PENDIENTE";
+type EditTab = "personales" | "pagos" | "logistica";
+
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 function calcAge(birthISO?: string | null): number | null {
   if (!birthISO) return null;
   const dob = new Date(birthISO + "T00:00:00");
@@ -61,6 +81,13 @@ function calcAge(birthISO?: string | null): number | null {
   return age;
 }
 
+function hasRealDni(dni?: string | null): boolean {
+  if (!dni) return false;
+  const trimmed = dni.trim();
+  if (!trimmed || trimmed.startsWith("SAMI-")) return false;
+  return /^\d+$/.test(trimmed.replace(/\./g, ""));
+}
+
 export function CampersPage() {
   const effectiveRoles = useEffectiveRoles();
   const canEdit = canManageSubgroups(effectiveRoles);
@@ -69,6 +96,7 @@ export function CampersPage() {
     activeEventId,
     isOnline,
     setQuickEnrollOpen,
+    openQuickPayment,
     setPendingMutationsCount,
   } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
@@ -77,12 +105,28 @@ export function CampersPage() {
   const { data: enrollments = [], isLoading } =
     useEventEnrollmentsQuery(activeEventId);
 
+  // Search & filters
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [filter, setFilter] = useState<string>("ALL");
+  const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [attendanceFilter, setAttendanceFilter] =
+    useState<AttendanceFilter>("ALL");
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("ALL");
+  const [sexoFilter, setSexoFilter] = useState<"" | "M" | "F">("");
+  const [edadMin, setEdadMin] = useState("");
+  const [edadMax, setEdadMax] = useState("");
+  const [docMedicalFilter, setDocMedicalFilter] =
+    useState<DocMedicalFilter>("ALL");
+  const [filtersOpen, setFiltersOpen] = useState(true);
+
+  // View & pagination
+  const [viewMode, setViewMode] = useState<ViewMode>("compact");
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Edit BottomSheet state
   const [editing, setEditing] = useState<EnrollmentDTO | null>(null);
+  const [editTab, setEditTab] = useState<EditTab>("personales");
   const [editNombre, setEditNombre] = useState("");
   const [editDni, setEditDni] = useState("");
   const [editFechaNac, setEditFechaNac] = useState("");
@@ -102,6 +146,13 @@ export function CampersPage() {
   const [samiModalOpen, setSamiModalOpen] = useState(false);
   const [sendSamiModalOpen, setSendSamiModalOpen] = useState(false);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const invalidateAll = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["enrollments"] }),
@@ -116,6 +167,7 @@ export function CampersPage() {
 
   const openEditSheet = (enr: EnrollmentDTO) => {
     setEditing(enr);
+    setEditTab("personales");
     setEditNombre(enr.persona?.nombre_completo ?? "");
     setEditDni(enr.persona?.dni ?? "");
     setEditFechaNac(enr.persona?.fecha_nacimiento ?? "");
@@ -155,7 +207,7 @@ export function CampersPage() {
         evento_id: activeEventId,
         type: "ENROLLMENT_UPDATE",
         payload: { enrollment_id: editing.id, data: updateData },
-        label: `Editar datos: ${updateData.nombre_completo}`,
+        label: `Edición: ${updateData.nombre_completo}`,
         queued_at: new Date().toISOString(),
       });
       const key = cacheKeys.enrollments(activeEventId);
@@ -165,9 +217,9 @@ export function CampersPage() {
           item.id === editing.id
             ? {
                 ...item,
-                rol_evento: editRol,
-                va_colectivo_ida: editIda,
-                va_colectivo_vuelta: editVuelta,
+                rol_evento: updateData.rol_evento,
+                va_colectivo_ida: updateData.va_colectivo_ida,
+                va_colectivo_vuelta: updateData.va_colectivo_vuelta,
                 estado_inscripcion: updateData.estado_inscripcion,
                 persona: item.persona
                   ? {
@@ -177,7 +229,7 @@ export function CampersPage() {
                       fecha_nacimiento:
                         updateData.fecha_nacimiento ??
                         item.persona.fecha_nacimiento,
-                      sexo: editSexo,
+                      sexo: updateData.sexo,
                       direccion: updateData.direccion,
                       tutor_nombre: updateData.tutor_nombre,
                       tutor_telefono: updateData.tutor_telefono,
@@ -194,7 +246,6 @@ export function CampersPage() {
         queryClient.setQueryData(["enrollments", activeEventId], nextList);
       }
 
-      // Keep cached Transport roster immediately synchronized too
       const transportKey = cacheKeys.transport(activeEventId);
       const transportSnap = await offlineDb.transportRosters.get(transportKey);
       if (transportSnap) {
@@ -204,14 +255,11 @@ export function CampersPage() {
                 ...item,
                 nombre_completo: updateData.nombre_completo,
                 dni: updateData.dni,
-                rol_evento: editRol,
+                rol_evento: updateData.rol_evento,
+                viaja_ida: updateData.va_colectivo_ida,
+                viaja_vuelta: updateData.va_colectivo_vuelta,
                 tutor_nombre: updateData.tutor_nombre,
                 tutor_telefono: updateData.tutor_telefono,
-                viaja_ida: editIda,
-                viaja_vuelta: editVuelta,
-                check_in_ida: editIda && !editNoAsiste ? item.check_in_ida : false,
-                check_in_vuelta:
-                  editVuelta && !editNoAsiste ? item.check_in_vuelta : false,
               }
             : item
         );
@@ -306,7 +354,6 @@ export function CampersPage() {
         queryClient.setQueryData(["enrollments", activeEventId], nextList);
       }
 
-      // Keep cached Transport roster synchronized when marking "No asiste"
       const transportKey = cacheKeys.transport(activeEventId);
       const transportSnap = await offlineDb.transportRosters.get(transportKey);
       if (transportSnap && !nextAsiste) {
@@ -338,7 +385,9 @@ export function CampersPage() {
 
       setPendingMutationsCount(await getTotalPendingMutationsCount());
       showSnackbar({
-        message: `${enr.persona?.nombre_completo ?? "Participante"} actualizado sin conexión (se sincronizará al volver la señal).`,
+        message: nextAsiste
+          ? `${enr.persona?.nombre_completo} reactivado sin conexión.`
+          : `${enr.persona?.nombre_completo} marcado como "No asiste" sin conexión.`,
         tone: "warning",
       });
     };
@@ -352,8 +401,8 @@ export function CampersPage() {
       await invalidateAll();
       showSnackbar({
         message: nextAsiste
-          ? `${enr.persona?.nombre_completo ?? "Participante"} marcado como Activo.`
-          : `${enr.persona?.nombre_completo ?? "Participante"} marcado como "No asiste".`,
+          ? `${enr.persona?.nombre_completo} reactivado como asistente.`
+          : `${enr.persona?.nombre_completo} marcado como "No asiste".`,
         tone: "info",
       });
     } catch (err) {
@@ -395,22 +444,120 @@ export function CampersPage() {
     }
   };
 
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      roleFilter !== "ALL" ||
+      attendanceFilter !== "ALL" ||
+      paymentFilter !== "ALL" ||
+      sexoFilter !== "" ||
+      edadMin.trim() ||
+      edadMax.trim() ||
+      docMedicalFilter !== "ALL"
+  );
+
+  const clearFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setRoleFilter("ALL");
+    setAttendanceFilter("ALL");
+    setPaymentFilter("ALL");
+    setSexoFilter("");
+    setEdadMin("");
+    setEdadMax("");
+    setDocMedicalFilter("ALL");
+    setCurrentPage(1);
+  };
+
   const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
+    const q = normalizeText(debouncedSearch);
+    const qDigits = debouncedSearch.replace(/\D/g, "");
+    const minAge = edadMin.trim() !== "" ? Number(edadMin) : null;
+    const maxAge = edadMax.trim() !== "" ? Number(edadMax) : null;
+
     return enrollments.filter((enr) => {
-      if (filter === "NO_ASISTE") {
-        if (enr.estado_inscripcion !== "Cancelada") return false;
-      } else if (filter === "ACTIVOS") {
-        if (enr.estado_inscripcion === "Cancelada") return false;
-      } else if (filter !== "ALL") {
-        if (enr.rol_evento !== filter) return false;
+      if (roleFilter !== "ALL" && enr.rol_evento !== roleFilter) return false;
+
+      const isAbsent = enr.estado_inscripcion === "Cancelada";
+      if (attendanceFilter === "ASISTEN" && isAbsent) return false;
+      if (attendanceFilter === "NO_ASISTEN" && !isAbsent) return false;
+
+      if (paymentFilter !== "ALL") {
+        const st = enr.estado_pago;
+        const isPaid =
+          st === "COMPLETAMENTE_PAGO" || st === "Pagado" || st === "Becado";
+        const isPartial = st === "PARCIALMENTE_PAGO" || st === "Parcial";
+        if (paymentFilter === "PAGO" && !isPaid) return false;
+        if (paymentFilter === "PARCIAL" && !isPartial) return false;
+        if (paymentFilter === "PENDIENTE" && (isPaid || isPartial)) return false;
       }
+
+      if (sexoFilter && enr.persona?.sexo !== sexoFilter) return false;
+
+      if (minAge !== null || maxAge !== null) {
+        const age = calcAge(enr.persona?.fecha_nacimiento);
+        if (age === null) return false;
+        if (minAge !== null && !Number.isNaN(minAge) && age < minAge) {
+          return false;
+        }
+        if (maxAge !== null && !Number.isNaN(maxAge) && age > maxAge) {
+          return false;
+        }
+      }
+
+      if (docMedicalFilter === "CON_DNI" && !hasRealDni(enr.persona?.dni)) {
+        return false;
+      }
+      if (docMedicalFilter === "SIN_DNI" && hasRealDni(enr.persona?.dni)) {
+        return false;
+      }
+      if (
+        docMedicalFilter === "MEDICA_PENDIENTE" &&
+        Boolean(enr.obra_social || enr.grupo_sanguineo)
+      ) {
+        return false;
+      }
+
       if (!q) return true;
-      const name = (enr.persona?.nombre_completo ?? "").toLowerCase();
-      const dni = (enr.persona?.dni ?? "").toLowerCase();
-      return name.includes(q) || dni.includes(q);
+      const nameNorm = normalizeText(enr.persona?.nombre_completo ?? "");
+      const dniNorm = (enr.persona?.dni ?? "").toLowerCase();
+      const telNorm = (enr.persona?.tutor_telefono ?? "").replace(/\D/g, "");
+      return (
+        nameNorm.includes(q) ||
+        dniNorm.includes(q) ||
+        (qDigits.length >= 3 &&
+          (dniNorm.includes(qDigits) || telNorm.includes(qDigits)))
+      );
     });
-  }, [debouncedSearch, enrollments, filter]);
+  }, [
+    debouncedSearch,
+    enrollments,
+    roleFilter,
+    attendanceFilter,
+    paymentFilter,
+    sexoFilter,
+    edadMin,
+    edadMax,
+    docMedicalFilter,
+  ]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    debouncedSearch,
+    roleFilter,
+    attendanceFilter,
+    paymentFilter,
+    sexoFilter,
+    edadMin,
+    edadMax,
+    docMedicalFilter,
+    pageSize,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginatedItems = filtered.slice(startIdx, startIdx + pageSize);
 
   const totalAbsent = enrollments.filter(
     (e) => e.estado_inscripcion === "Cancelada"
@@ -426,8 +573,8 @@ export function CampersPage() {
             Campamentistas
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Padrón completo del campamento: editá datos, marcá "No asiste" o
-            gestioná bajas
+            Padrón operativo del campamento con búsqueda inteligente, filtros y
+            paginación
           </p>
         </div>
 
@@ -439,7 +586,7 @@ export function CampersPage() {
                   type="button"
                   disabled={!activeEventId}
                   onClick={() => setSamiModalOpen(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:opacity-50 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
                 >
                   <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" />
                   Importar desde SAMI
@@ -448,7 +595,7 @@ export function CampersPage() {
                   type="button"
                   disabled={!activeEventId}
                   onClick={() => setSendSamiModalOpen(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:opacity-50 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
                 >
                   <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
                   Sincronizar con SAMI
@@ -471,7 +618,7 @@ export function CampersPage() {
       </div>
 
       {/* KPI Row */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card>
           <p className="text-[11px] font-semibold text-stone-500">
             Total Registrados
@@ -492,58 +639,319 @@ export function CampersPage() {
             {totalAbsent}
           </p>
         </Card>
+        <Card className="border-pine-200/80 dark:border-pine-900/60">
+          <p className="text-[11px] font-semibold text-stone-500">
+            Filtro actual
+          </p>
+          <p className="mt-1 text-xl font-extrabold text-pine-700 dark:text-pine-500">
+            {filtered.length}
+          </p>
+        </Card>
       </div>
 
-      {/* Filter & Search Bar */}
-      <Card className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          onDebouncedChange={setDebouncedSearch}
-          placeholder="Buscar persona por nombre o DNI..."
-          className="lg:max-w-xs"
-        />
+      {/* Search, Combinable Filters & View Switcher */}
+      <Card className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por nombre, DNI o teléfono (sin tildes)..."
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-9 pr-3 text-xs text-stone-900 outline-none transition focus:border-pine-500 focus:bg-surface-light dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+          </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: "ALL", label: "Todos" },
-            { id: "ACTIVOS", label: "Asisten" },
-            { id: "Acampante", label: "Acampantes" },
-            { id: "Profe", label: "Profes" },
-            { id: "Cocina", label: "Cocina" },
-            { id: "NO_ASISTE", label: `No asiste (${totalAbsent})` },
-          ].map((opt) => (
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              key={opt.id}
               type="button"
-              onClick={() => setFilter(opt.id)}
+              onClick={() => setFiltersOpen((v) => !v)}
               className={cn(
-                "rounded-xl border px-3 py-1.5 text-xs font-bold transition",
-                filter === opt.id
-                  ? opt.id === "NO_ASISTE"
-                    ? "border-red-600 bg-red-600 text-white"
-                    : "border-pine-600 bg-pine-600 text-white"
-                  : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
+                "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition",
+                filtersOpen
+                  ? "border-pine-500 bg-pine-50 text-pine-800 dark:border-pine-700 dark:bg-pine-950/40 dark:text-stone-100"
+                  : "border-stone-200 bg-surface-light text-stone-700 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200"
               )}
             >
-              {opt.label}
+              <Filter className="h-3.5 w-3.5" />
+              Filtros
             </button>
-          ))}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex h-10 items-center gap-1 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-600 transition hover:bg-surface-subtle dark:border-stone-700 dark:text-stone-300 dark:hover:bg-surface-darkSubtle"
+              >
+                <X className="h-3.5 w-3.5" />
+                Limpiar filtros
+              </button>
+            )}
+
+            <div className="flex items-center rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-700 dark:bg-surface-darkSubtle">
+              <button
+                type="button"
+                onClick={() => setViewMode("compact")}
+                title="Vista lista compacta"
+                aria-label="Vista lista compacta"
+                className={cn(
+                  "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition",
+                  viewMode === "compact"
+                    ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                    : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Lista</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                title="Vista tarjetas"
+                aria-label="Vista tarjetas"
+                className={cn(
+                  "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition",
+                  viewMode === "cards"
+                    ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                    : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Tarjetas</span>
+              </button>
+            </div>
+          </div>
         </div>
+
+        {filtersOpen && (
+          <div className="grid grid-cols-2 gap-2 border-t border-stone-200/70 pt-3 dark:border-stone-800 sm:grid-cols-3 lg:grid-cols-7">
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              aria-label="Filtrar por rol"
+              className="h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-800 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            >
+              <option value="ALL">Rol: Todos</option>
+              <option value="Acampante">Acampantes</option>
+              <option value="Profe">Profes</option>
+              <option value="Cocina">Cocina</option>
+              {ROLE_OPTIONS.filter(
+                (r) => r !== "Acampante" && r !== "Profe" && r !== "Cocina"
+              ).map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={attendanceFilter}
+              onChange={(e) =>
+                setAttendanceFilter(e.target.value as AttendanceFilter)
+              }
+              aria-label="Filtrar por asistencia"
+              className="h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-800 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            >
+              <option value="ALL">Asistencia: Todas</option>
+              <option value="ASISTEN">Asisten</option>
+              <option value="NO_ASISTEN">No asisten</option>
+            </select>
+
+            <select
+              value={paymentFilter}
+              onChange={(e) =>
+                setPaymentFilter(e.target.value as PaymentFilter)
+              }
+              aria-label="Filtrar por estado de pago"
+              className="h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-800 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            >
+              <option value="ALL">Pago: Todos</option>
+              <option value="PAGO">Completamente Pago</option>
+              <option value="PARCIAL">Parcialmente Pago</option>
+              <option value="PENDIENTE">Pendiente / Sin pagos</option>
+            </select>
+
+            <select
+              value={sexoFilter}
+              onChange={(e) => setSexoFilter(e.target.value as "" | "M" | "F")}
+              aria-label="Filtrar por sexo"
+              className="h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-800 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            >
+              <option value="">Sexo: Todos</option>
+              <option value="F">Femenino (F)</option>
+              <option value="M">Masculino (M)</option>
+            </select>
+
+            <input
+              type="number"
+              min={0}
+              max={120}
+              value={edadMin}
+              onChange={(e) => setEdadMin(e.target.value)}
+              placeholder="Edad mín."
+              aria-label="Edad mínima"
+              className="h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-900 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+
+            <input
+              type="number"
+              min={0}
+              max={120}
+              value={edadMax}
+              onChange={(e) => setEdadMax(e.target.value)}
+              placeholder="Edad máx."
+              aria-label="Edad máxima"
+              className="h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-900 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
+
+            <select
+              value={docMedicalFilter}
+              onChange={(e) =>
+                setDocMedicalFilter(e.target.value as DocMedicalFilter)
+              }
+              aria-label="Filtrar por DNI o ficha médica"
+              className="col-span-2 h-9 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-xs text-stone-800 outline-none focus:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100 sm:col-span-1"
+            >
+              <option value="ALL">DNI / Médica: Todos</option>
+              <option value="CON_DNI">Con DNI</option>
+              <option value="SIN_DNI">Sin DNI</option>
+              <option value="MEDICA_PENDIENTE">Ficha médica pendiente</option>
+            </select>
+          </div>
+        )}
       </Card>
 
-      {/* Roster Cards */}
-      <div className="space-y-2.5">
-        {isLoading ? (
-          <Card className="py-10 text-center text-xs text-stone-400">
-            Cargando campamentistas...
-          </Card>
-        ) : filtered.length === 0 ? (
-          <Card className="py-10 text-center text-sm text-stone-500">
-            No se encontraron personas para los filtros seleccionados.
-          </Card>
-        ) : (
-          filtered.map((enr) => {
+      {/* Roster Content */}
+      {isLoading ? (
+        <Card className="py-10 text-center text-xs text-stone-400">
+          Cargando campamentistas...
+        </Card>
+      ) : filtered.length === 0 ? (
+        <Card className="py-10 text-center text-sm text-stone-500">
+          <p>No se encontraron personas para los filtros seleccionados.</p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-2 text-xs font-bold text-pine-600 hover:underline dark:text-pine-400"
+            >
+              Limpiar filtros
+            </button>
+          )}
+        </Card>
+      ) : viewMode === "compact" ? (
+        <Card className="overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-stone-200 bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-400">
+                <tr>
+                  <th className="px-4 py-3">Participante</th>
+                  <th className="px-3 py-3">DNI</th>
+                  <th className="px-3 py-3">Edad / Sexo</th>
+                  <th className="px-3 py-3">Rol</th>
+                  <th className="px-3 py-3">Estado / Pago</th>
+                  {canEdit && (
+                    <th className="px-4 py-3 text-right">Acciones</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80">
+                {paginatedItems.map((enr) => {
+                  const isAbsent = enr.estado_inscripcion === "Cancelada";
+                  const age = calcAge(enr.persona?.fecha_nacimiento);
+                  return (
+                    <tr
+                      key={enr.id}
+                      className={cn(
+                        "transition hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60",
+                        isAbsent && "opacity-70"
+                      )}
+                    >
+                      <td className="px-4 py-2.5">
+                        <p
+                          className={cn(
+                            "font-bold text-stone-900 dark:text-stone-100",
+                            isAbsent && "line-through text-stone-500"
+                          )}
+                        >
+                          {enr.persona?.nombre_completo ??
+                            `Inscripción #${enr.id}`}
+                        </p>
+                        {enr.persona?.tutor_telefono && (
+                          <p className="text-[11px] text-stone-500">
+                            Tel: {enr.persona.tutor_telefono}
+                          </p>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-stone-600 dark:text-stone-300">
+                        {hasRealDni(enr.persona?.dni)
+                          ? formatDNI(enr.persona?.dni ?? "")
+                          : "Sin DNI"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-stone-600 dark:text-stone-300">
+                        {age !== null ? `${age} años` : "—"}
+                        {enr.persona?.sexo ? ` · ${enr.persona.sexo}` : ""}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        <StatusBadge label={enr.rol_evento} variant="neutral" />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        {isAbsent ? (
+                          <StatusBadge label="No asiste" variant="danger" />
+                        ) : (
+                          <PaymentStatusBadge status={enr.estado_pago} />
+                        )}
+                      </td>
+                      {canEdit && (
+                        <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditSheet(enr)}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 bg-surface-light px-2.5 text-[11px] font-bold text-stone-700 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAttendance(enr)}
+                              title={isAbsent ? "Reactivar" : "No asiste"}
+                              className={cn(
+                                "inline-flex h-8 w-8 items-center justify-center rounded-lg border transition",
+                                isAbsent
+                                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                              )}
+                            >
+                              {isAbsent ? (
+                                <UserCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <UserX className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(enr)}
+                              title="Eliminar del campamento"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 text-stone-400 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-stone-700 dark:hover:bg-red-950/60 dark:hover:text-red-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : (
+        <div className="space-y-2.5">
+          {paginatedItems.map((enr) => {
             const isAbsent = enr.estado_inscripcion === "Cancelada";
             const age = calcAge(enr.persona?.fecha_nacimiento);
             return (
@@ -551,7 +959,8 @@ export function CampersPage() {
                 key={enr.id}
                 className={cn(
                   "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between",
-                  isAbsent && "opacity-75 border-red-200/80 dark:border-red-900/60"
+                  isAbsent &&
+                    "opacity-75 border-red-200/80 dark:border-red-900/60"
                 )}
               >
                 <div className="min-w-0">
@@ -578,7 +987,9 @@ export function CampersPage() {
                     )}
                   </div>
                   <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-                    DNI {formatDNI(enr.persona?.dni ?? "")}
+                    {hasRealDni(enr.persona?.dni)
+                      ? `DNI ${formatDNI(enr.persona?.dni ?? "")}`
+                      : "Sin DNI"}
                     {age !== null ? ` · ${age} años` : ""}
                     {enr.persona?.fecha_nacimiento
                       ? ` (${formatDateAR(enr.persona.fecha_nacimiento)})`
@@ -590,7 +1001,7 @@ export function CampersPage() {
                 </div>
 
                 {canEdit && (
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openEditSheet(enr)}
@@ -636,160 +1047,310 @@ export function CampersPage() {
                 )}
               </Card>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
 
-      {/* Edit Camper Sheet */}
+      {/* Pagination Bar */}
+      {filtered.length > 0 && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3 text-xs text-stone-600 dark:text-stone-400">
+            <span>
+              Mostrando{" "}
+              <strong className="text-stone-900 dark:text-stone-100">
+                {startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)}
+              </strong>{" "}
+              de{" "}
+              <strong className="text-stone-900 dark:text-stone-100">
+                {filtered.length}
+              </strong>
+            </span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              aria-label="Items por página"
+              className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+            >
+              {[15, 25, 50, 100].map((size) => (
+                <option key={size} value={size}>
+                  {size} por página
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Anterior
+            </button>
+            <span className="px-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+              Página {safePage} de {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
+            >
+              Siguiente
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </Card>
+      )}
+
+      {/* Tabbed Edit Camper Sheet */}
       <BottomSheet
         open={editing !== null}
         onClose={() => !saving && setEditing(null)}
         title="Editar Campamentista"
-        subtitle="Modificá datos personales, contacto de emergencia, rol o asistencia"
+        subtitle={
+          editing?.persona?.nombre_completo ??
+          "Modificá datos personales, pagos o logística"
+        }
+        maxWidthClass="md:max-w-2xl"
       >
+        <div className="mb-4 flex items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
+          {(
+            [
+              { id: "personales", label: "Datos Personales" },
+              { id: "pagos", label: "Pagos / Cuenta" },
+              { id: "logistica", label: "Logística / Médica" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setEditTab(t.id)}
+              className={cn(
+                "flex-1 rounded-lg px-3 py-1.5 text-xs font-bold transition",
+                editTab === t.id
+                  ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                  : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={handleSaveEdit} className="space-y-3.5">
-          <div>
-            <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-              Apellido y Nombre *
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={editNombre}
-              onChange={(e) => setEditNombre(e.target.value)}
-              className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-            />
-          </div>
+          {editTab === "personales" && (
+            <>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                  Apellido y Nombre *
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={editNombre}
+                  onChange={(e) => setEditNombre(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                />
+              </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                DNI *
-              </label>
-              <input
-                type="text"
-                required
-                minLength={6}
-                value={editDni}
-                onChange={(e) => setEditDni(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                Fecha de Nacimiento *
-              </label>
-              <input
-                type="date"
-                required
-                value={editFechaNac}
-                onChange={(e) => setEditFechaNac(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    DNI *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={editDni}
+                    onChange={(e) => setEditDni(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Fecha de Nacimiento *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editFechaNac}
+                    onChange={(e) => setEditFechaNac(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
+              </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                Sexo
-              </label>
-              <select
-                value={editSexo}
-                onChange={(e) => setEditSexo(e.target.value as Sexo)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Sexo
+                  </label>
+                  <select
+                    value={editSexo}
+                    onChange={(e) => setEditSexo(e.target.value as Sexo)}
+                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  >
+                    <option value="F">Femenino (F)</option>
+                    <option value="M">Masculino (M)</option>
+                    <option value="O">Otro (O)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Domicilio
+                  </label>
+                  <input
+                    type="text"
+                    value={editDireccion}
+                    onChange={(e) => setEditDireccion(e.target.value)}
+                    placeholder="Dirección y localidad"
+                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Padre / Madre / Tutor
+                  </label>
+                  <input
+                    type="text"
+                    value={editTutorNombre}
+                    onChange={(e) => setEditTutorNombre(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Teléfono de Emergencia
+                  </label>
+                  <input
+                    type="tel"
+                    value={editTutorTel}
+                    onChange={(e) => setEditTutorTel(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {editTab === "pagos" && editing && (
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                  Rol en el Evento (define tarifa base/profe)
+                </label>
+                <select
+                  value={editRol}
+                  onChange={(e) => setEditRol(e.target.value as RolEvento)}
+                  className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                >
+                  {ROLE_OPTIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="rounded-xl border border-stone-200 bg-surface-subtle p-4 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-stone-500">
+                    Tarifa Asignada
+                  </span>
+                  <span className="text-base font-extrabold text-stone-900 dark:text-stone-100">
+                    {formatARS(editing.tarifa_asignada)}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-stone-500">
+                    Estado de Pago
+                  </span>
+                  <PaymentStatusBadge status={editing.estado_pago} />
+                </div>
+                {editing.tarifa_override_motivo && (
+                  <p className="mt-2 text-[11px] text-stone-500">
+                    Motivo ajuste: {editing.tarifa_override_motivo}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const id = editing.id;
+                  setEditing(null);
+                  openQuickPayment(id);
+                }}
+                className="h-10 w-full rounded-xl border border-pine-600 text-xs font-bold text-pine-700 transition hover:bg-pine-50 dark:border-pine-500 dark:text-pine-500 dark:hover:bg-pine-950/40"
               >
-                <option value="F">Femenino (F)</option>
-                <option value="M">Masculino (M)</option>
-                <option value="O">Otro (O)</option>
-              </select>
+                Registrar Pago / Ver Cuenta Corriente
+              </button>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                Rol en el Evento
-              </label>
-              <select
-                value={editRol}
-                onChange={(e) => setEditRol(e.target.value as RolEvento)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-              >
-                {ROLE_OPTIONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          )}
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-              Domicilio
-            </label>
-            <input
-              type="text"
-              value={editDireccion}
-              onChange={(e) => setEditDireccion(e.target.value)}
-              placeholder="Dirección y localidad"
-              className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-            />
-          </div>
+          {editTab === "logistica" && editing && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-4 rounded-xl border border-stone-200 bg-surface-subtle px-3.5 py-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  <input
+                    type="checkbox"
+                    checked={editIda}
+                    onChange={(e) => setEditIda(e.target.checked)}
+                    className="h-4 w-4 accent-pine-600"
+                  />
+                  Colectivo IDA
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  <input
+                    type="checkbox"
+                    checked={editVuelta}
+                    onChange={(e) => setEditVuelta(e.target.checked)}
+                    className="h-4 w-4 accent-pine-600"
+                  />
+                  Colectivo VUELTA
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-red-700 dark:text-red-400">
+                  <input
+                    type="checkbox"
+                    checked={editNoAsiste}
+                    onChange={(e) => setEditNoAsiste(e.target.checked)}
+                    className="h-4 w-4 accent-red-600"
+                  />
+                  Marcar como "No asiste"
+                </label>
+              </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                Padre / Madre / Tutor
-              </label>
-              <input
-                type="text"
-                value={editTutorNombre}
-                onChange={(e) => setEditTutorNombre(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-              />
+              <div className="space-y-2 rounded-xl border border-stone-200 bg-surface-subtle p-4 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <p className="font-bold text-stone-800 dark:text-stone-200">
+                  Resumen de Ficha Médica
+                </p>
+                <p className="text-stone-600 dark:text-stone-400">
+                  <strong>Obra Social:</strong>{" "}
+                  {editing.obra_social || "Sin registrar"}
+                </p>
+                <p className="text-stone-600 dark:text-stone-400">
+                  <strong>Grupo Sanguíneo:</strong>{" "}
+                  {editing.grupo_sanguineo || "Sin registrar"}
+                </p>
+                <p className="text-stone-600 dark:text-stone-400">
+                  <strong>Alergias / Condiciones:</strong>{" "}
+                  {editing.alergias_condiciones || "Ninguna"}
+                </p>
+                <p className="text-stone-600 dark:text-stone-400">
+                  <strong>Restricción Alimentaria:</strong>{" "}
+                  {editing.restriccion_alimentaria || "Ninguna"}
+                </p>
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                Teléfono de Emergencia
-              </label>
-              <input
-                type="tel"
-                value={editTutorTel}
-                onChange={(e) => setEditTutorTel(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-4 rounded-xl border border-stone-200 bg-surface-subtle px-3.5 py-2.5 dark:border-stone-800 dark:bg-surface-darkSubtle">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
-              <input
-                type="checkbox"
-                checked={editIda}
-                onChange={(e) => setEditIda(e.target.checked)}
-                className="h-4 w-4 accent-pine-600"
-              />
-              Colectivo IDA
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
-              <input
-                type="checkbox"
-                checked={editVuelta}
-                onChange={(e) => setEditVuelta(e.target.checked)}
-                className="h-4 w-4 accent-pine-600"
-              />
-              Colectivo VUELTA
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs font-bold text-red-700 dark:text-red-400">
-              <input
-                type="checkbox"
-                checked={editNoAsiste}
-                onChange={(e) => setEditNoAsiste(e.target.checked)}
-                className="h-4 w-4 accent-red-600"
-              />
-              Marcar como "No asiste"
-            </label>
-          </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button

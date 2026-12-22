@@ -148,6 +148,18 @@ export function MobileDrawer() {
                   Crear Nuevo Campamento
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setActiveSection("settings");
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2.5 text-left text-xs font-bold text-stone-800 transition hover:border-pine-500/60 dark:border-stone-800 dark:bg-surface-darkSubtle dark:text-stone-100"
+                >
+                  <Settings className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Configuración y Tema
+                </button>
+
                 {activeEventId && (
                   <>
                     <button

@@ -28,6 +28,7 @@ import type {
   RolEvento,
   RoleName,
   SamiCandidatesResponseDTO,
+  SamiHealthResponseDTO,
   SamiVisitantesPreviewResponseDTO,
   Sexo,
   SubgroupUnassignResponseDTO,
@@ -646,4 +647,6 @@ export const saacApi = {
     anchor.remove();
     URL.revokeObjectURL(url);
   },
+
+  getSamiHealth: () => request<SamiHealthResponseDTO>("/users/sami-health"),
 };

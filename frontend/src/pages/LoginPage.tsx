@@ -4,11 +4,11 @@ import {
   KeyRound,
   Lock,
   Mail,
-  Tent,
   User,
   UserPlus,
   WifiOff,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/Card";
 import { saacApi } from "@/lib/api";
 import { offlineDb } from "@/lib/db";
@@ -226,17 +226,7 @@ export function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas-light px-4 py-10 dark:bg-canvas-dark">
       <div className="w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-pine-600 text-white">
-            <Tent className="h-7 w-7" />
-          </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            SAAC · Campamentos
-          </h1>
-          <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">
-            Software de Administración de Adolescentes y Campamentos
-          </p>
-        </div>
+        <BrandLogo variant="login" />
 
         <Card className="p-6">
           {view === "login" && (

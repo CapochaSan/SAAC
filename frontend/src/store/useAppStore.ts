@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { getBrandTheme, type BrandThemeId } from "@/lib/themes";
 import type { AppSection } from "@/types/saac";
 
 export type ThemeMode = "light" | "dark";
 
 interface AppState {
   theme: ThemeMode;
+  brandTheme: BrandThemeId;
   activeSection: AppSection;
   activeEventId: number | null;
   showArchivedEvents: boolean;
@@ -26,6 +28,7 @@ interface AppState {
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
+  setBrandTheme: (brandTheme: BrandThemeId) => void;
   setActiveSection: (section: AppSection) => void;
   setActiveEventId: (eventId: number | null) => void;
   setShowArchivedEvents: (show: boolean) => void;
@@ -49,6 +52,7 @@ export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       theme: "light",
+      brandTheme: "crema-bosque",
       activeSection: "dashboard",
       activeEventId: null,
       showArchivedEvents: false,
@@ -68,10 +72,39 @@ export const useAppStore = create<AppState>()(
       quickNewSubgroupTick: 0,
 
       toggleTheme: () =>
+        set((state) => {
+          const nextDark = state.theme === "light";
+          const nextBrand: BrandThemeId = nextDark
+            ? state.brandTheme === "mono-claro"
+              ? "mono-oscuro"
+              : "bosque-nocturno"
+            : state.brandTheme === "mono-oscuro"
+              ? "mono-claro"
+              : "crema-bosque";
+          return {
+            theme: nextDark ? "dark" : "light",
+            brandTheme: nextBrand,
+          };
+        }),
+      setTheme: (theme) =>
         set((state) => ({
-          theme: state.theme === "light" ? "dark" : "light",
+          theme,
+          brandTheme:
+            theme === "dark"
+              ? getBrandTheme(state.brandTheme).isDark
+                ? state.brandTheme
+                : "bosque-nocturno"
+              : getBrandTheme(state.brandTheme).isDark
+                ? "crema-bosque"
+                : state.brandTheme,
         })),
-      setTheme: (theme) => set({ theme }),
+      setBrandTheme: (brandTheme) => {
+        const meta = getBrandTheme(brandTheme);
+        set({
+          brandTheme: meta.id,
+          theme: meta.isDark ? "dark" : "light",
+        });
+      },
       setActiveSection: (activeSection) => set({ activeSection }),
       setActiveEventId: (activeEventId) => set({ activeEventId }),
       setShowArchivedEvents: (showArchivedEvents) => set({ showArchivedEvents }),

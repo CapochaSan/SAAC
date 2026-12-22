@@ -1,8 +1,13 @@
+from datetime import datetime, timezone
+import time
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel
 
-from app.api.dependencies import get_auth_service, require_roles
+from app.api.dependencies import get_auth_service, get_current_user, require_roles
+from app.core.config import settings
 from app.domain.entities import UserEntity
 from app.domain.enums import RoleName
 from app.schemas.auth import (
@@ -97,3 +102,75 @@ async def reset_user_password(
         user_id, payload.new_password
     )
     return UserResponse.model_validate(updated)
+
+
+class SamiHealthResponse(BaseModel):
+    configured: bool
+    reachable: bool
+    samiUrl: Optional[str] = None
+    statusCode: Optional[int] = None
+    latencyMs: Optional[int] = None
+    message: str
+    checkedAt: str
+
+
+@router.get(
+    "/sami-health",
+    response_model=SamiHealthResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verificar estado de conexión con SAMI sin exponer credenciales",
+)
+async def check_sami_health(
+    _: UserEntity = Depends(get_current_user),
+) -> SamiHealthResponse:
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    checked_at = datetime.now(timezone.utc).isoformat()
+
+    if not sami_url or not api_key:
+        return SamiHealthResponse(
+            configured=False,
+            reachable=False,
+            samiUrl=sami_url or None,
+            message="Falta configurar SAMI_API_URL o ECOSISTEMA_API_KEY en el backend.",
+            checkedAt=checked_at,
+        )
+
+    start = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{sami_url}/api/v1/integracion/saac/personas",
+                params={"q": "__health_check__"},
+                headers={"X-Ecosistema-Key": api_key},
+            )
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        if resp.status_code == 200:
+            return SamiHealthResponse(
+                configured=True,
+                reachable=True,
+                samiUrl=sami_url,
+                statusCode=resp.status_code,
+                latencyMs=latency_ms,
+                message="Conexión activa y autenticada con SAMI.",
+                checkedAt=checked_at,
+            )
+        return SamiHealthResponse(
+            configured=True,
+            reachable=False,
+            samiUrl=sami_url,
+            statusCode=resp.status_code,
+            latencyMs=latency_ms,
+            message=f"SAMI respondió con estado HTTP {resp.status_code}.",
+            checkedAt=checked_at,
+        )
+    except httpx.RequestError:
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        return SamiHealthResponse(
+            configured=True,
+            reachable=False,
+            samiUrl=sami_url,
+            latencyMs=latency_ms,
+            message="No se pudo conectar con el servidor de SAMI.",
+            checkedAt=checked_at,
+        )
