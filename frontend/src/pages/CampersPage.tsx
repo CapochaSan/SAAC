@@ -451,7 +451,7 @@ export function CampersPage() {
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
                 >
                   <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
-                  Enviar nuevos a SAMI
+                  Sincronizar con SAMI
                 </button>
               </>
             )}

@@ -26,7 +26,7 @@ export interface EnviarASamiModalProps {
   eventName?: string;
 }
 
-type FilterMode = "ALL" | "NEW_ONLY" | "EXISTING_ONLY";
+type ActionFilterMode = "ALL" | "TO_LINK" | "NEW_VISITORS" | "SYNCED";
 
 function calcAge(birthISO?: string | null): number | null {
   if (!birthISO) return null;
@@ -50,7 +50,7 @@ export function EnviarASamiModal({
   const showSnackbar = useSnackbarStore((s) => s.show);
 
   const [search, setSearch] = useState("");
-  const [filterMode, setFilterMode] = useState<FilterMode>("ALL");
+  const [filterMode, setFilterMode] = useState<ActionFilterMode>("ALL");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -112,22 +112,55 @@ export function EnviarASamiModal({
     [items]
   );
 
+  const getEffectiveAction = useCallback(
+    (item: SamiVisitantePreviewItemDTO): "SYNCED" | "VINCULAR" | "CREAR" => {
+      if (item.estadoSami === "YA_EXISTE") return "SYNCED";
+      if (item.estadoSami === "POSIBLE_COINCIDENCIA") {
+        return matchActions[item.dni] ?? "VINCULAR";
+      }
+      return "CREAR";
+    },
+    [matchActions]
+  );
+
+  const counts = useMemo(() => {
+    let toLink = 0;
+    let newVisitors = 0;
+    let synced = 0;
+    for (const item of items) {
+      const eff = getEffectiveAction(item);
+      if (eff === "SYNCED") synced++;
+      else if (eff === "VINCULAR") toLink++;
+      else newVisitors++;
+    }
+    return { toLink, newVisitors, synced };
+  }, [items, getEffectiveAction]);
+
+  const selectedSummary = useMemo(() => {
+    let links = 0;
+    let creates = 0;
+    for (const item of selectableItems) {
+      if (!selectedDnis.has(item.dni)) continue;
+      if (getEffectiveAction(item) === "VINCULAR") links++;
+      else creates++;
+    }
+    return { links, creates, total: links + creates };
+  }, [selectableItems, selectedDnis, getEffectiveAction]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
-      if (filterMode === "NEW_ONLY" && item.estadoSami === "YA_EXISTE") {
-        return false;
-      }
-      if (filterMode === "EXISTING_ONLY" && item.estadoSami !== "YA_EXISTE") {
-        return false;
-      }
+      const eff = getEffectiveAction(item);
+      if (filterMode === "TO_LINK" && eff !== "VINCULAR") return false;
+      if (filterMode === "NEW_VISITORS" && eff !== "CREAR") return false;
+      if (filterMode === "SYNCED" && eff !== "SYNCED") return false;
       if (!q) return true;
       return (
         item.nombreCompleto.toLowerCase().includes(q) ||
         item.dni.toLowerCase().includes(q)
       );
     });
-  }, [items, filterMode, search]);
+  }, [items, filterMode, search, getEffectiveAction]);
 
   const allSelectableSelected =
     selectableItems.length > 0 &&
@@ -160,13 +193,12 @@ export function EnviarASamiModal({
       const selecciones = selectableItems
         .filter((item) => selectedDnis.has(item.dni))
         .map((item) => {
-          if (item.estadoSami === "POSIBLE_COINCIDENCIA") {
-            const accion = matchActions[item.dni] ?? "VINCULAR";
+          const eff = getEffectiveAction(item);
+          if (eff === "VINCULAR") {
             return {
               dni: item.dni,
-              accion,
-              samiPersonaId:
-                accion === "VINCULAR" ? item.samiPersonaIdSugerido : null,
+              accion: "VINCULAR" as const,
+              samiPersonaId: item.samiPersonaIdSugerido,
             };
           }
           return { dni: item.dni, accion: "CREAR" as const };
@@ -174,15 +206,20 @@ export function EnviarASamiModal({
 
       const res = await saacApi.syncVisitantesToSami(eventId, { selecciones });
       const parts: string[] = [];
-      parts.push(`Se crearon ${res.creadosComoVisitante} visitantes`);
       if ((res.vinculados ?? 0) > 0) {
         parts.push(`se vincularon ${res.vinculados} con DNI`);
+      }
+      if (res.creadosComoVisitante > 0) {
+        parts.push(`se crearon ${res.creadosComoVisitante} visitantes`);
       }
       if (res.yaExistianPorDni > 0) {
         parts.push(`${res.yaExistianPorDni} ya existían`);
       }
       showSnackbar({
-        message: `${parts.join(", ")} en SAMI.`,
+        message:
+          parts.length > 0
+            ? `Sincronización completada: ${parts.join(", ")} en SAMI.`
+            : "Sincronización con SAMI completada.",
         tone: res.omitidos > 0 ? "warning" : "success",
       });
       onClose();
@@ -191,7 +228,7 @@ export function EnviarASamiModal({
         message:
           err instanceof Error
             ? err.message
-            : "Error al enviar visitantes hacia SAMI.",
+            : "Error al sincronizar con SAMI.",
         tone: "error",
       });
     } finally {
@@ -199,22 +236,34 @@ export function EnviarASamiModal({
     }
   };
 
+  const primaryButtonLabel = useMemo(() => {
+    const { links, creates, total } = selectedSummary;
+    if (total === 0) return "Sincronizar con SAMI";
+    if (links > 0 && creates > 0) {
+      return `Sincronizar ${total} (${links} vincular · ${creates} nuevos)`;
+    }
+    if (links > 0) {
+      return `Vincular y actualizar ${links} en SAMI`;
+    }
+    return `Crear ${creates} como Visitante${creates === 1 ? "" : "s"}`;
+  }, [selectedSummary]);
+
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title="Enviar nuevos a SAMI (Visitantes)"
+      title="Sincronizar con SAMI"
       subtitle={
         eventName
-          ? `Sincronizar acampantes de "${eventName}" con el padrón de SAMI`
-          : "Sincronizar acampantes nuevos como Visitantes en SAMI"
+          ? `Vinculá personas existentes de "${eventName}" para completar su DNI o creá visitantes nuevos`
+          : "Vinculá personas existentes para completar su DNI o creá visitantes nuevos"
       }
       maxWidthClass="md:max-w-3xl"
     >
       <div className="space-y-4">
-        {/* Search + quick filter */}
-        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
-          <div className="relative flex-1">
+        {/* Search + action filter */}
+        <div className="flex flex-col gap-2.5">
+          <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
             <input
               type="text"
@@ -225,12 +274,19 @@ export function EnviarASamiModal({
             />
           </div>
 
-          <div className="flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
             {(
               [
-                { id: "ALL", label: "Todos" },
-                { id: "NEW_ONLY", label: "Solo nuevos en SAMI" },
-                { id: "EXISTING_ONLY", label: "Ya existen en SAMI" },
+                { id: "ALL", label: `Todos (${items.length})` },
+                { id: "TO_LINK", label: `Se vincularán (${counts.toLink})` },
+                {
+                  id: "NEW_VISITORS",
+                  label: `Nuevos visitantes (${counts.newVisitors})`,
+                },
+                {
+                  id: "SYNCED",
+                  label: `Ya sincronizados (${counts.synced})`,
+                },
               ] as const
             ).map((opt) => (
               <button
@@ -267,7 +323,7 @@ export function EnviarASamiModal({
           <span className="text-xs font-semibold text-stone-600 dark:text-stone-400">
             {loading
               ? "Comparando padrón con SAMI..."
-              : `${selectableItems.length} por sincronizar · ${items.length - selectableItems.length} ya en SAMI`}
+              : `${selectedSummary.total} seleccionado${selectedSummary.total === 1 ? "" : "s"} para sincronizar`}
           </span>
 
           <button
@@ -279,12 +335,12 @@ export function EnviarASamiModal({
             <Check className="h-3.5 w-3.5" />
             {allSelectableSelected
               ? "Deseleccionar todos"
-              : "Seleccionar todos los nuevos"}
+              : "Seleccionar todos los disponibles"}
           </button>
         </div>
 
         {/* List */}
-        <div className="max-h-[42vh] space-y-2 overflow-y-auto pr-1">
+        <div className="max-h-[40vh] space-y-2 overflow-y-auto pr-1">
           {loading ? (
             <div className="space-y-2">
               {[0, 1, 2, 3].map((idx) => (
@@ -409,43 +465,54 @@ export function EnviarASamiModal({
                   </div>
 
                   {isPossible && checked && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMatchActions((prev) => ({
-                            ...prev,
-                            [item.dni]: "VINCULAR",
-                          }))
-                        }
-                        className={cn(
-                          "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
-                          currentAction === "VINCULAR"
-                            ? "border-pine-600 bg-pine-600 text-white"
-                            : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
-                        )}
-                      >
-                        <Link2 className="h-3 w-3" />
-                        Vincular y completar DNI
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMatchActions((prev) => ({
-                            ...prev,
-                            [item.dni]: "CREAR",
-                          }))
-                        }
-                        className={cn(
-                          "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
-                          currentAction === "CREAR"
-                            ? "border-pine-600 bg-pine-600 text-white"
-                            : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
-                        )}
-                      >
-                        <UserPlus className="h-3 w-3" />
-                        Crear como nuevo
-                      </button>
+                    <div className="mt-2 space-y-1.5 pl-7">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMatchActions((prev) => ({
+                              ...prev,
+                              [item.dni]: "VINCULAR",
+                            }))
+                          }
+                          className={cn(
+                            "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                            currentAction === "VINCULAR"
+                              ? "border-pine-600 bg-pine-600 text-white"
+                              : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+                          )}
+                        >
+                          <Link2 className="h-3 w-3" />
+                          {currentAction === "VINCULAR"
+                            ? "✓ Se vinculará (completar DNI)"
+                            : "Vincular y completar DNI"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMatchActions((prev) => ({
+                              ...prev,
+                              [item.dni]: "CREAR",
+                            }))
+                          }
+                          className={cn(
+                            "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                            currentAction === "CREAR"
+                              ? "border-pine-600 bg-pine-600 text-white"
+                              : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+                          )}
+                        >
+                          <UserPlus className="h-3 w-3" />
+                          {currentAction === "CREAR"
+                            ? "✓ Crear como nuevo"
+                            : "Crear como nuevo"}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {currentAction === "VINCULAR"
+                          ? "Al confirmar abajo, se completará su DNI en SAMI sin alterar su estado actual."
+                          : "Al confirmar abajo, se creará una ficha nueva de Visitante en SAMI."}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -475,8 +542,7 @@ export function EnviarASamiModal({
             ) : (
               <Send className="h-3.5 w-3.5" />
             )}
-            Enviar {selectedDnis.size} como Visitante
-            {selectedDnis.size === 1 ? "" : "s"}
+            {primaryButtonLabel}
           </button>
         </div>
       </div>

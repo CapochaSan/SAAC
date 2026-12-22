@@ -462,17 +462,32 @@ export interface ExcelImportReportDTO {
   errores: string[];
 }
 
+export interface SamiFilterOptionDTO {
+  id: string;
+  nombre: string;
+}
+
+export interface SamiFiltrosDisponiblesDTO {
+  ministerios: SamiFilterOptionDTO[];
+  celulas: SamiFilterOptionDTO[];
+  estados: string[];
+}
+
 export interface SamiCandidateDTO {
   samiPersonaId: string;
   dni?: string | null;
+  tieneDni?: boolean;
   nombreCompleto: string;
   fechaNacimiento?: string | null;
+  edad?: number | null;
   sexo?: "M" | "F" | string | null;
   telefono?: string | null;
   email?: string | null;
   tutorNombre?: string | null;
   tutorTelefono?: string | null;
   estadoEclesiastico: string;
+  ministerios?: SamiFilterOptionDTO[];
+  celula?: SamiFilterOptionDTO | null;
   yaInscriptoEnEvento: boolean;
 }
 
@@ -481,6 +496,7 @@ export interface SamiCandidatesResponseDTO {
   generadoEn: string;
   total: number;
   omitidosSinDni: number;
+  filtrosDisponibles?: SamiFiltrosDisponiblesDTO | null;
   items: SamiCandidateDTO[];
 }
 

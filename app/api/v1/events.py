@@ -375,17 +375,32 @@ async def export_sami_candidates(
     )
 
 
+class SamiFilterOptionResponse(BaseModel):
+    id: str
+    nombre: str
+
+
+class SamiFiltrosDisponiblesResponse(BaseModel):
+    ministerios: List[SamiFilterOptionResponse] = Field(default_factory=list)
+    celulas: List[SamiFilterOptionResponse] = Field(default_factory=list)
+    estados: List[str] = Field(default_factory=list)
+
+
 class SamiCandidateItemResponse(BaseModel):
     samiPersonaId: str
     dni: Optional[str] = None
+    tieneDni: bool = False
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
+    edad: Optional[int] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
     email: Optional[str] = None
     tutorNombre: Optional[str] = None
     tutorTelefono: Optional[str] = None
     estadoEclesiastico: str
+    ministerios: List[SamiFilterOptionResponse] = Field(default_factory=list)
+    celula: Optional[SamiFilterOptionResponse] = None
     yaInscriptoEnEvento: bool = False
 
 
@@ -394,6 +409,7 @@ class SamiCandidatesProxyResponse(BaseModel):
     generadoEn: str
     total: int
     omitidosSinDni: int
+    filtrosDisponibles: Optional[SamiFiltrosDisponiblesResponse] = None
     items: List[SamiCandidateItemResponse]
 
 
@@ -526,23 +542,69 @@ async def list_sami_candidates_for_event(
             SamiCandidateItemResponse(
                 samiPersonaId=str(raw_item.get("samiPersonaId") or ""),
                 dni=dni_clean,
+                tieneDni=(
+                    bool(raw_item.get("tieneDni"))
+                    if "tieneDni" in raw_item
+                    else dni_clean is not None
+                ),
                 nombreCompleto=nombre_completo,
                 fechaNacimiento=raw_item.get("fechaNacimiento"),
+                edad=raw_item.get("edad"),
                 sexo=raw_item.get("sexo"),
                 telefono=raw_item.get("telefono"),
                 email=raw_item.get("email"),
                 tutorNombre=raw_item.get("tutorNombre"),
                 tutorTelefono=raw_item.get("tutorTelefono"),
                 estadoEclesiastico=str(raw_item.get("estadoEclesiastico") or ""),
+                ministerios=[
+                    SamiFilterOptionResponse(
+                        id=str(m.get("id") or ""),
+                        nombre=str(m.get("nombre") or ""),
+                    )
+                    for m in (raw_item.get("ministerios") or [])
+                    if isinstance(m, dict)
+                ],
+                celula=(
+                    SamiFilterOptionResponse(
+                        id=str(raw_item["celula"].get("id") or ""),
+                        nombre=str(raw_item["celula"].get("nombre") or ""),
+                    )
+                    if isinstance(raw_item.get("celula"), dict)
+                    else None
+                ),
                 yaInscriptoEnEvento=ya_inscripto,
             )
         )
+
+    raw_filtros = sami_data.get("filtrosDisponibles")
+    filtros_disp = (
+        SamiFiltrosDisponiblesResponse(
+            ministerios=[
+                SamiFilterOptionResponse(
+                    id=str(m.get("id") or ""), nombre=str(m.get("nombre") or "")
+                )
+                for m in (raw_filtros.get("ministerios") or [])
+                if isinstance(m, dict)
+            ],
+            celulas=[
+                SamiFilterOptionResponse(
+                    id=str(c.get("id") or ""), nombre=str(c.get("nombre") or "")
+                )
+                for c in (raw_filtros.get("celulas") or [])
+                if isinstance(c, dict)
+            ],
+            estados=[str(e) for e in (raw_filtros.get("estados") or [])],
+        )
+        if isinstance(raw_filtros, dict)
+        else None
+    )
 
     return SamiCandidatesProxyResponse(
         iglesiaId=sami_data.get("iglesiaId"),
         generadoEn=str(sami_data.get("generadoEn") or ""),
         total=len(items),
         omitidosSinDni=int(sami_data.get("omitidosSinDni") or 0),
+        filtrosDisponibles=filtros_disp,
         items=items,
     )
 
