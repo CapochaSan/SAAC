@@ -25,11 +25,14 @@ interface AppState {
   quickExpenseOpen: boolean;
   quickEnrollOpen: boolean;
   quickNewSubgroupTick: number;
+  settingsTab: "apariencia" | "cuenta" | "sami" | "sistema";
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
   setBrandTheme: (brandTheme: BrandThemeId) => void;
   setActiveSection: (section: AppSection) => void;
+  setSettingsTab: (tab: "apariencia" | "cuenta" | "sami" | "sistema") => void;
+  openMyProfile: () => void;
   setActiveEventId: (eventId: number | null) => void;
   setShowArchivedEvents: (show: boolean) => void;
   setCampOfflineMode: (enabled: boolean) => void;
@@ -70,6 +73,7 @@ export const useAppStore = create<AppState>()(
       quickExpenseOpen: false,
       quickEnrollOpen: false,
       quickNewSubgroupTick: 0,
+      settingsTab: "apariencia",
 
       toggleTheme: () =>
         set((state) => {
@@ -106,6 +110,9 @@ export const useAppStore = create<AppState>()(
         });
       },
       setActiveSection: (activeSection) => set({ activeSection }),
+      setSettingsTab: (settingsTab) => set({ settingsTab }),
+      openMyProfile: () =>
+        set({ activeSection: "settings", settingsTab: "cuenta" }),
       setActiveEventId: (activeEventId) => set({ activeEventId }),
       setShowArchivedEvents: (showArchivedEvents) => set({ showArchivedEvents }),
       setCampOfflineMode: (campOfflineMode) => set({ campOfflineMode }),

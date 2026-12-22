@@ -28,7 +28,11 @@ from app.models.event_access import (  # noqa: F401
     UserEventRoleModel,
 )
 from app.models.financial import ExpenseTransactionModel  # noqa: F401
-from app.models.logistics import TransportLogisticsModel  # noqa: F401
+from app.models.logistics import (  # noqa: F401
+    TransportLogisticsModel,
+    TransportVehicleModel,
+    TransportVehiclePassengerModel,
+)
 from app.models.medical import MedicalRecordModel  # noqa: F401
 from app.models.subgroups import GroupAssignmentModel  # noqa: F401
 

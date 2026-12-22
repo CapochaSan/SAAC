@@ -579,3 +579,47 @@ export interface SamiHealthResponseDTO {
   message: string;
   checkedAt: string;
 }
+
+export type TransportVehicleType =
+  | "COLECTIVO"
+  | "TRAFIC"
+  | "COMBI"
+  | "AUTO"
+  | "OTRO";
+
+export type TransportVehicleTramo = "IDA" | "VUELTA" | "AMBOS";
+
+export interface TransportVehiclePassengerDTO {
+  id: number;
+  vehicle_id: number;
+  inscripcion_id: number;
+  tramo: "IDA" | "VUELTA";
+  subio: boolean;
+  nombre_completo: string;
+  dni: string;
+  rol_evento: string;
+  tutor_telefono?: string | null;
+}
+
+export interface TransportVehicleDTO {
+  id: number;
+  evento_id: number;
+  nombre: string;
+  tipo: TransportVehicleType;
+  capacidad_asientos: number;
+  patente_opcional?: string | null;
+  observaciones?: string | null;
+  tramo: TransportVehicleTramo;
+  ocupados_ida: number;
+  ocupados_vuelta: number;
+  pasajeros: TransportVehiclePassengerDTO[];
+}
+
+export interface TransportVehicleCreateDTO {
+  nombre: string;
+  tipo: TransportVehicleType;
+  capacidad_asientos: number;
+  patente_opcional?: string;
+  observaciones?: string;
+  tramo: TransportVehicleTramo;
+}

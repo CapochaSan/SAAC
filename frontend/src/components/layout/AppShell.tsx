@@ -76,6 +76,7 @@ export function AppShell({ children }: AppShellProps) {
     setQuickExpenseOpen,
     setQuickEnrollOpen,
     triggerNewSubgroupModal,
+    openMyProfile,
   } = useAppStore();
 
   const { data: events = [] } = useEventsQuery(Boolean(user));
@@ -263,14 +264,23 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* User footer */}
         <div className="mt-4 flex items-center justify-between gap-2 border-t border-stone-200 pt-4 dark:border-stone-800">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={openMyProfile}
+            title="Ver mi perfil"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl p-1 text-left transition hover:bg-surface-subtle dark:hover:bg-surface-darkSubtle"
+          >
             {user?.avatar_url ? (
               <img
                 src={user.avatar_url}
                 alt={user.nombre_completo}
                 className="h-8 w-8 shrink-0 rounded-full object-cover"
               />
-            ) : null}
+            ) : (
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-pine-600 text-[11px] font-bold text-white">
+                {(user?.nombre_completo ?? "U").slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
               <p className="truncate text-xs font-bold text-stone-900 dark:text-stone-100">
                 {user?.nombre_completo}
@@ -279,7 +289,7 @@ export function AppShell({ children }: AppShellProps) {
                 {roles.join(" · ")}
               </p>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={logout}

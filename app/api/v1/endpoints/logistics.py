@@ -1,9 +1,12 @@
 import io
-from typing import Optional
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import (
     assert_event_access_roles,
@@ -16,7 +19,12 @@ from app.api.dependencies import (
     require_subgroup_logistics,
 )
 from app.core.database import get_db_session
-from app.core.exceptions import DomainValidationError
+from app.core.exceptions import DomainValidationError, EntityNotFoundError
+from app.models.logistics import (
+    TransportVehicleModel,
+    TransportVehiclePassengerModel,
+)
+from app.repositories.sqlalchemy.models import EnrollmentModel, EventModel
 from app.core.permissions import (
     FINANCIAL_ADMIN_ROLES,
     KITCHEN_REPORT_ROLES,
@@ -216,3 +224,477 @@ async def export_event_report(
             "Content-Disposition": f'attachment; filename="{filename}"',
         },
     )
+
+
+VALID_VEHICLE_TYPES = {"COLECTIVO", "TRAFIC", "COMBI", "AUTO", "OTRO"}
+VALID_VEHICLE_TRAMOS = {"IDA", "VUELTA", "AMBOS"}
+VALID_PASSENGER_TRAMOS = {"IDA", "VUELTA"}
+
+
+class TransportVehicleCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=120)
+    tipo: str = Field(default="COLECTIVO")
+    capacidad_asientos: int = Field(..., ge=1, le=200)
+    patente_opcional: Optional[str] = Field(default=None, max_length=30)
+    observaciones: Optional[str] = Field(default=None, max_length=500)
+    tramo: str = Field(default="AMBOS")
+
+
+class TransportVehicleUpdate(BaseModel):
+    nombre: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    tipo: Optional[str] = None
+    capacidad_asientos: Optional[int] = Field(default=None, ge=1, le=200)
+    patente_opcional: Optional[str] = Field(default=None, max_length=30)
+    observaciones: Optional[str] = Field(default=None, max_length=500)
+    tramo: Optional[str] = None
+
+
+class TransportPassengerAssignRequest(BaseModel):
+    inscripcion_id: int
+    tramo: str = Field(default="IDA")
+    mover: bool = False
+    subio: bool = False
+
+
+class TransportPassengerCheckInRequest(BaseModel):
+    tramo: str = Field(default="IDA")
+    subio: bool
+
+
+class TransportVehiclePassengerResponse(BaseModel):
+    id: int
+    vehicle_id: int
+    inscripcion_id: int
+    tramo: str
+    subio: bool
+    nombre_completo: str
+    dni: str
+    rol_evento: str
+    tutor_telefono: Optional[str] = None
+
+
+class TransportVehicleResponse(BaseModel):
+    id: int
+    evento_id: int
+    nombre: str
+    tipo: str
+    capacidad_asientos: int
+    patente_opcional: Optional[str] = None
+    observaciones: Optional[str] = None
+    tramo: str
+    ocupados_ida: int = 0
+    ocupados_vuelta: int = 0
+    pasajeros: List[TransportVehiclePassengerResponse] = Field(
+        default_factory=list
+    )
+
+
+def _normalize_vehicle_type(raw: str) -> str:
+    val = raw.strip().upper()
+    if val not in VALID_VEHICLE_TYPES:
+        raise DomainValidationError(
+            f"Tipo de vehículo inválido '{raw}'. Permitidos: {', '.join(sorted(VALID_VEHICLE_TYPES))}."
+        )
+    return val
+
+
+def _normalize_vehicle_tramo(raw: str) -> str:
+    val = raw.strip().upper()
+    if val not in VALID_VEHICLE_TRAMOS:
+        raise DomainValidationError(
+            f"Tramo inválido '{raw}'. Permitidos: IDA, VUELTA, AMBOS."
+        )
+    return val
+
+
+def _normalize_passenger_tramo(raw: str) -> str:
+    val = raw.strip().upper()
+    if val not in VALID_PASSENGER_TRAMOS:
+        raise DomainValidationError("El tramo del pasajero debe ser IDA o VUELTA.")
+    return val
+
+
+async def _serialize_vehicle(
+    session: AsyncSession, vehicle: TransportVehicleModel
+) -> TransportVehicleResponse:
+    rows = (
+        await session.execute(
+            select(TransportVehiclePassengerModel, EnrollmentModel)
+            .join(
+                EnrollmentModel,
+                EnrollmentModel.id == TransportVehiclePassengerModel.inscripcion_id,
+            )
+            .options(selectinload(EnrollmentModel.persona))
+            .where(TransportVehiclePassengerModel.vehicle_id == vehicle.id)
+        )
+    ).all()
+
+    pasajeros: List[TransportVehiclePassengerResponse] = []
+    ocupados_ida = 0
+    ocupados_vuelta = 0
+    for assignment, enrollment in rows:
+        if assignment.tramo == "IDA":
+            ocupados_ida += 1
+        elif assignment.tramo == "VUELTA":
+            ocupados_vuelta += 1
+        person = enrollment.persona
+        pasajeros.append(
+            TransportVehiclePassengerResponse(
+                id=assignment.id,
+                vehicle_id=vehicle.id,
+                inscripcion_id=enrollment.id,
+                tramo=assignment.tramo,
+                subio=assignment.subio,
+                nombre_completo=(
+                    person.nombre_completo if person else f"Inscripción #{enrollment.id}"
+                ),
+                dni=person.dni if person else "",
+                rol_evento=enrollment.rol_evento,
+                tutor_telefono=person.tutor_telefono if person else None,
+            )
+        )
+
+    return TransportVehicleResponse(
+        id=vehicle.id,
+        evento_id=vehicle.evento_id,
+        nombre=vehicle.nombre,
+        tipo=vehicle.tipo,
+        capacidad_asientos=vehicle.capacidad_asientos,
+        patente_opcional=vehicle.patente_opcional,
+        observaciones=vehicle.observaciones,
+        tramo=vehicle.tramo,
+        ocupados_ida=ocupados_ida,
+        ocupados_vuelta=ocupados_vuelta,
+        pasajeros=sorted(pasajeros, key=lambda p: (p.tramo, p.nombre_completo)),
+    )
+
+
+@router.get(
+    "/events/{event_id}/transports",
+    response_model=List[TransportVehicleResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Listar vehículos de transporte del campamento y sus pasajeros asignados",
+)
+async def list_transport_vehicles(
+    event_id: int,
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_operational_reports),
+) -> List[TransportVehicleResponse]:
+    vehicles = (
+        await session.execute(
+            select(TransportVehicleModel)
+            .where(TransportVehicleModel.evento_id == event_id)
+            .order_by(TransportVehicleModel.id.asc())
+        )
+    ).scalars().all()
+    return [await _serialize_vehicle(session, v) for v in vehicles]
+
+
+@router.post(
+    "/events/{event_id}/transports",
+    response_model=TransportVehicleResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Crear un vehículo de transporte para el campamento",
+)
+async def create_transport_vehicle(
+    event_id: int,
+    payload: TransportVehicleCreate,
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> TransportVehicleResponse:
+    event = (
+        await session.execute(select(EventModel.id).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise EntityNotFoundError(f"No se encontró el evento con id={event_id}.")
+
+    vehicle = TransportVehicleModel(
+        evento_id=event_id,
+        nombre=payload.nombre.strip(),
+        tipo=_normalize_vehicle_type(payload.tipo),
+        capacidad_asientos=payload.capacidad_asientos,
+        patente_opcional=(
+            payload.patente_opcional.strip() if payload.patente_opcional else None
+        ),
+        observaciones=(
+            payload.observaciones.strip() if payload.observaciones else None
+        ),
+        tramo=_normalize_vehicle_tramo(payload.tramo),
+    )
+    session.add(vehicle)
+    await session.commit()
+    await session.refresh(vehicle)
+    return await _serialize_vehicle(session, vehicle)
+
+
+@router.patch(
+    "/events/{event_id}/transports/{vehicle_id}",
+    response_model=TransportVehicleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Editar datos de un vehículo de transporte",
+)
+async def update_transport_vehicle(
+    event_id: int,
+    vehicle_id: int,
+    payload: TransportVehicleUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> TransportVehicleResponse:
+    vehicle = (
+        await session.execute(
+            select(TransportVehicleModel).where(
+                TransportVehicleModel.id == vehicle_id,
+                TransportVehicleModel.evento_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if vehicle is None:
+        raise EntityNotFoundError(
+            f"No se encontró el vehículo id={vehicle_id} en el evento {event_id}."
+        )
+
+    if payload.nombre is not None:
+        vehicle.nombre = payload.nombre.strip()
+    if payload.tipo is not None:
+        vehicle.tipo = _normalize_vehicle_type(payload.tipo)
+    if payload.tramo is not None:
+        vehicle.tramo = _normalize_vehicle_tramo(payload.tramo)
+    if payload.patente_opcional is not None:
+        vehicle.patente_opcional = payload.patente_opcional.strip() or None
+    if payload.observaciones is not None:
+        vehicle.observaciones = payload.observaciones.strip() or None
+    if payload.capacidad_asientos is not None:
+        max_occ = 0
+        for tr in ("IDA", "VUELTA"):
+            cnt = (
+                await session.execute(
+                    select(func.count(TransportVehiclePassengerModel.id)).where(
+                        TransportVehiclePassengerModel.vehicle_id == vehicle_id,
+                        TransportVehiclePassengerModel.tramo == tr,
+                    )
+                )
+            ).scalar_one()
+            max_occ = max(max_occ, int(cnt))
+        if payload.capacidad_asientos < max_occ:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No podés reducir la capacidad por debajo de los {max_occ} pasajeros ya asignados.",
+            )
+        vehicle.capacidad_asientos = payload.capacidad_asientos
+
+    await session.commit()
+    await session.refresh(vehicle)
+    return await _serialize_vehicle(session, vehicle)
+
+
+@router.delete(
+    "/events/{event_id}/transports/{vehicle_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar un vehículo de transporte",
+)
+async def delete_transport_vehicle(
+    event_id: int,
+    vehicle_id: int,
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> Response:
+    vehicle = (
+        await session.execute(
+            select(TransportVehicleModel).where(
+                TransportVehicleModel.id == vehicle_id,
+                TransportVehicleModel.evento_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if vehicle is None:
+        raise EntityNotFoundError(
+            f"No se encontró el vehículo id={vehicle_id} en el evento {event_id}."
+        )
+    await session.delete(vehicle)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/events/{event_id}/transports/{vehicle_id}/passengers",
+    response_model=TransportVehicleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Asignar un pasajero a un vehículo en un tramo (IDA/VUELTA) con validación de capacidad y unicidad",
+)
+async def assign_transport_passenger(
+    event_id: int,
+    vehicle_id: int,
+    payload: TransportPassengerAssignRequest,
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> TransportVehicleResponse:
+    tramo = _normalize_passenger_tramo(payload.tramo)
+    vehicle = (
+        await session.execute(
+            select(TransportVehicleModel).where(
+                TransportVehicleModel.id == vehicle_id,
+                TransportVehicleModel.evento_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if vehicle is None:
+        raise EntityNotFoundError(
+            f"No se encontró el vehículo id={vehicle_id} en el evento {event_id}."
+        )
+
+    if vehicle.tramo != "AMBOS" and vehicle.tramo != tramo:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"El vehículo '{vehicle.nombre}' solo está habilitado para el tramo {vehicle.tramo}.",
+        )
+
+    enrollment = (
+        await session.execute(
+            select(EnrollmentModel).where(
+                EnrollmentModel.id == payload.inscripcion_id,
+                EnrollmentModel.evento_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if enrollment is None:
+        raise EntityNotFoundError(
+            f"No se encontró la inscripción id={payload.inscripcion_id} en el evento {event_id}."
+        )
+
+    existing_assignment = (
+        await session.execute(
+            select(TransportVehiclePassengerModel).where(
+                TransportVehiclePassengerModel.evento_id == event_id,
+                TransportVehiclePassengerModel.inscripcion_id
+                == payload.inscripcion_id,
+                TransportVehiclePassengerModel.tramo == tramo,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if existing_assignment is not None:
+        if existing_assignment.vehicle_id == vehicle_id:
+            existing_assignment.subio = payload.subio
+            await session.commit()
+            return await _serialize_vehicle(session, vehicle)
+
+        other_vehicle = (
+            await session.execute(
+                select(TransportVehicleModel.nombre).where(
+                    TransportVehicleModel.id == existing_assignment.vehicle_id
+                )
+            )
+        ).scalar_one_or_none()
+        if not payload.mover:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"El participante ya está asignado a '{other_vehicle or 'otro vehículo'}' "
+                    f"en el tramo {tramo}. Confirmá moverlo para reasignarlo."
+                ),
+            )
+        await session.delete(existing_assignment)
+        await session.flush()
+
+    current_count = (
+        await session.execute(
+            select(func.count(TransportVehiclePassengerModel.id)).where(
+                TransportVehiclePassengerModel.vehicle_id == vehicle_id,
+                TransportVehiclePassengerModel.tramo == tramo,
+            )
+        )
+    ).scalar_one()
+
+    if int(current_count) >= vehicle.capacidad_asientos:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"El vehículo '{vehicle.nombre}' alcanzó su capacidad máxima "
+                f"({vehicle.capacidad_asientos} asientos) en {tramo}."
+            ),
+        )
+
+    assignment = TransportVehiclePassengerModel(
+        vehicle_id=vehicle_id,
+        evento_id=event_id,
+        inscripcion_id=payload.inscripcion_id,
+        tramo=tramo,
+        subio=payload.subio,
+    )
+    session.add(assignment)
+    await session.commit()
+    return await _serialize_vehicle(session, vehicle)
+
+
+@router.patch(
+    "/events/{event_id}/transports/{vehicle_id}/passengers/{inscripcion_id}",
+    response_model=TransportVehicleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Marcar pase de lista (Subió / No subió) de un pasajero en un vehículo",
+)
+async def toggle_transport_passenger_checkin(
+    event_id: int,
+    vehicle_id: int,
+    inscripcion_id: int,
+    payload: TransportPassengerCheckInRequest,
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> TransportVehicleResponse:
+    tramo = _normalize_passenger_tramo(payload.tramo)
+    vehicle = (
+        await session.execute(
+            select(TransportVehicleModel).where(
+                TransportVehicleModel.id == vehicle_id,
+                TransportVehicleModel.evento_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if vehicle is None:
+        raise EntityNotFoundError(
+            f"No se encontró el vehículo id={vehicle_id} en el evento {event_id}."
+        )
+
+    assignment = (
+        await session.execute(
+            select(TransportVehiclePassengerModel).where(
+                TransportVehiclePassengerModel.vehicle_id == vehicle_id,
+                TransportVehiclePassengerModel.evento_id == event_id,
+                TransportVehiclePassengerModel.inscripcion_id == inscripcion_id,
+                TransportVehiclePassengerModel.tramo == tramo,
+            )
+        )
+    ).scalar_one_or_none()
+    if assignment is None:
+        raise EntityNotFoundError(
+            f"El pasajero no está asignado a este vehículo en el tramo {tramo}."
+        )
+
+    assignment.subio = payload.subio
+    await session.commit()
+    return await _serialize_vehicle(session, vehicle)
+
+
+@router.delete(
+    "/events/{event_id}/transports/{vehicle_id}/passengers/{inscripcion_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Quitar un pasajero de un vehículo en un tramo",
+)
+async def remove_transport_passenger(
+    event_id: int,
+    vehicle_id: int,
+    inscripcion_id: int,
+    tramo: str = Query(default="IDA"),
+    session: AsyncSession = Depends(get_db_session),
+    _: UserEntity = Depends(require_subgroup_logistics),
+) -> Response:
+    tramo_norm = _normalize_passenger_tramo(tramo)
+    await session.execute(
+        delete(TransportVehiclePassengerModel).where(
+            TransportVehiclePassengerModel.vehicle_id == vehicle_id,
+            TransportVehiclePassengerModel.evento_id == event_id,
+            TransportVehiclePassengerModel.inscripcion_id == inscripcion_id,
+            TransportVehiclePassengerModel.tramo == tramo_norm,
+        )
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

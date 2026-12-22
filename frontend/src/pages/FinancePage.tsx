@@ -1,16 +1,20 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Banknote,
+  ChevronLeft,
+  ChevronRight,
   FileSpreadsheet,
   Gift,
   Plus,
   Receipt,
+  Search,
   SlidersHorizontal,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -52,6 +56,15 @@ export function FinancePage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [debtFilter, setDebtFilter] = useState<
+    "ALL" | "CON_DEUDA" | "SIN_DEUDA"
+  >("ALL");
+  const [accountsPageSize, setAccountsPageSize] = useState<number>(25);
+  const [accountsPage, setAccountsPage] = useState<number>(1);
+  const [expenseSearch, setExpenseSearch] = useState("");
+  const [expensesPageSize, setExpensesPageSize] = useState<number>(25);
+  const [expensesPage, setExpensesPage] = useState<number>(1);
   const [statementInscriptionId, setStatementInscriptionId] = useState<
     number | null
   >(null);
@@ -104,17 +117,83 @@ export function FinancePage() {
   };
 
   const filteredEnrollments = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
+    const q = debouncedSearch
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase();
     return enrollments.filter((enr) => {
       if (statusFilter !== "ALL" && enr.estado_pago !== statusFilter) {
         return false;
       }
+      if (roleFilter !== "ALL" && enr.rol_evento !== roleFilter) {
+        return false;
+      }
+      if (debtFilter !== "ALL") {
+        const isPaid =
+          enr.estado_pago === "COMPLETAMENTE_PAGO" ||
+          enr.estado_pago === "Pagado" ||
+          enr.estado_pago === "Becado" ||
+          toNumber(enr.tarifa_asignada) <= 0;
+        if (debtFilter === "CON_DEUDA" && isPaid) return false;
+        if (debtFilter === "SIN_DEUDA" && !isPaid) return false;
+      }
       if (!q) return true;
-      const name = (enr.persona?.nombre_completo ?? "").toLowerCase();
+      const name = (enr.persona?.nombre_completo ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
       const dni = (enr.persona?.dni ?? "").toLowerCase();
       return name.includes(q) || dni.includes(q);
     });
-  }, [enrollments, debouncedSearch, statusFilter]);
+  }, [enrollments, debouncedSearch, statusFilter, roleFilter, debtFilter]);
+
+  useEffect(() => {
+    setAccountsPage(1);
+  }, [debouncedSearch, statusFilter, roleFilter, debtFilter, accountsPageSize]);
+
+  const accountsTotalPages = Math.max(
+    1,
+    Math.ceil(filteredEnrollments.length / accountsPageSize)
+  );
+  const safeAccountsPage = Math.min(accountsPage, accountsTotalPages);
+  const accountsStartIdx = (safeAccountsPage - 1) * accountsPageSize;
+  const paginatedEnrollments = filteredEnrollments.slice(
+    accountsStartIdx,
+    accountsStartIdx + accountsPageSize
+  );
+
+  const filteredExpenses = useMemo(() => {
+    const items = expensesData?.items ?? [];
+    const q = expenseSearch
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase();
+    if (!q) return items;
+    return items.filter((exp) =>
+      exp.concept
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [expensesData?.items, expenseSearch]);
+
+  useEffect(() => {
+    setExpensesPage(1);
+  }, [expenseSearch, expenseCategoryFilter, expensesPageSize]);
+
+  const expensesTotalPages = Math.max(
+    1,
+    Math.ceil(filteredExpenses.length / expensesPageSize)
+  );
+  const safeExpensesPage = Math.min(expensesPage, expensesTotalPages);
+  const expensesStartIdx = (safeExpensesPage - 1) * expensesPageSize;
+  const paginatedExpenses = filteredExpenses.slice(
+    expensesStartIdx,
+    expensesStartIdx + expensesPageSize
+  );
 
   const suggestions = useMemo(
     () =>
@@ -426,8 +505,28 @@ export function FinancePage() {
             })}
           </div>
 
-          {/* Filter bar + Add Expense */}
-          <Card className="flex flex-wrap items-center justify-between gap-2">
+          {/* Filter bar + Search + Add Expense */}
+          <Card className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="text"
+                  value={expenseSearch}
+                  onChange={(e) => setExpenseSearch(e.target.value)}
+                  placeholder="Buscar egreso por concepto..."
+                  className="h-9 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-9 pr-3 text-xs dark:border-stone-700 dark:bg-surface-darkSubtle"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickExpenseOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-terracotta-600"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nuevo Egreso
+              </button>
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -457,14 +556,6 @@ export function FinancePage() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => setQuickExpenseOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-terracotta-600"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Nuevo Egreso
-            </button>
           </Card>
 
           {/* Expense Transactions List */}
@@ -473,12 +564,12 @@ export function FinancePage() {
               <Card className="py-10 text-center text-xs text-stone-500">
                 Cargando egresos...
               </Card>
-            ) : (expensesData?.items.length ?? 0) === 0 ? (
+            ) : filteredExpenses.length === 0 ? (
               <Card className="py-10 text-center text-sm text-stone-500">
                 No hay egresos registrados para esta selección.
               </Card>
             ) : (
-              expensesData!.items.map((exp) => (
+              paginatedExpenses.map((exp) => (
                 <Card
                   key={exp.id}
                   className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
@@ -521,42 +612,142 @@ export function FinancePage() {
               ))
             )}
           </div>
+
+          {filteredExpenses.length > 0 && (
+            <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="flex items-center gap-3 text-xs text-stone-600 dark:text-stone-400">
+                <span>
+                  Mostrando{" "}
+                  <strong className="text-stone-900 dark:text-stone-100">
+                    {expensesStartIdx + 1}–
+                    {Math.min(
+                      expensesStartIdx + expensesPageSize,
+                      filteredExpenses.length
+                    )}
+                  </strong>{" "}
+                  de{" "}
+                  <strong className="text-stone-900 dark:text-stone-100">
+                    {filteredExpenses.length}
+                  </strong>
+                </span>
+                <select
+                  value={expensesPageSize}
+                  onChange={(e) => setExpensesPageSize(Number(e.target.value))}
+                  aria-label="Egresos por página"
+                  className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  {[15, 25, 50, 100].map((s) => (
+                    <option key={s} value={s}>
+                      {s} por página
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safeExpensesPage <= 1}
+                  onClick={() => setExpensesPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Anterior
+                </button>
+                <span className="px-2 text-xs font-semibold">
+                  {safeExpensesPage} / {expensesTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeExpensesPage >= expensesTotalPages}
+                  onClick={() =>
+                    setExpensesPage((p) => Math.min(expensesTotalPages, p + 1))
+                  }
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                >
+                  Siguiente
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </Card>
+          )}
         </div>
       ) : (
         <>
-          {/* Search & Status Filter Bar */}
-          <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              onDebouncedChange={setDebouncedSearch}
-              suggestions={suggestions}
-              onSelectSuggestion={(s) => setStatementInscriptionId(Number(s.id))}
-              placeholder="Buscar participante por nombre o DNI..."
-              className="sm:max-w-sm"
-            />
+          {/* Search & Combinable Filters Bar */}
+          <Card className="space-y-3 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                onDebouncedChange={setDebouncedSearch}
+                suggestions={suggestions}
+                onSelectSuggestion={(s) =>
+                  setStatementInscriptionId(Number(s.id))
+                }
+                placeholder="Buscar participante por nombre o DNI..."
+                className="sm:max-w-sm"
+              />
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: "ALL", label: "Todos" },
-                { id: "COMPLETAMENTE_PAGO", label: "Completamente Pago" },
-                { id: "PARCIALMENTE_PAGO", label: "Parcialmente Pago" },
-                { id: "SIN_SALDO_A_FAVOR", label: "Sin Saldo" },
-              ].map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={() => setStatusFilter(chip.id)}
-                  className={cn(
-                    "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
-                    statusFilter === chip.id
-                      ? "border-pine-600 bg-pine-600 text-white"
-                      : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
-                  )}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filtrar por estado de pago"
+                  className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
                 >
-                  {chip.label}
-                </button>
-              ))}
+                  <option value="ALL">Pago: Todos</option>
+                  <option value="COMPLETAMENTE_PAGO">Completamente Pago</option>
+                  <option value="PARCIALMENTE_PAGO">Parcialmente Pago</option>
+                  <option value="SIN_SALDO_A_FAVOR">Sin Saldo</option>
+                </select>
+
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  aria-label="Filtrar por rol"
+                  className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  <option value="ALL">Rol: Todos</option>
+                  <option value="Acampante">Acampantes</option>
+                  <option value="Profe">Profes</option>
+                  <option value="Cocina">Cocina</option>
+                </select>
+
+                <select
+                  value={debtFilter}
+                  onChange={(e) =>
+                    setDebtFilter(
+                      e.target.value as "ALL" | "CON_DEUDA" | "SIN_DEUDA"
+                    )
+                  }
+                  aria-label="Filtrar por deuda"
+                  className="h-9 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  <option value="ALL">Deuda: Todas</option>
+                  <option value="CON_DEUDA">Con deuda pendiente</option>
+                  <option value="SIN_DEUDA">Sin deuda</option>
+                </select>
+
+                {(search ||
+                  statusFilter !== "ALL" ||
+                  roleFilter !== "ALL" ||
+                  debtFilter !== "ALL") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setDebouncedSearch("");
+                      setStatusFilter("ALL");
+                      setRoleFilter("ALL");
+                      setDebtFilter("ALL");
+                    }}
+                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-600 hover:bg-surface-subtle dark:border-stone-700 dark:text-stone-300"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Limpiar
+                  </button>
+                )}
+              </div>
             </div>
           </Card>
 
@@ -567,7 +758,7 @@ export function FinancePage() {
                 No se encontraron cuentas corrientes para los filtros seleccionados.
               </Card>
             ) : (
-              filteredEnrollments.map((enr) => (
+              paginatedEnrollments.map((enr) => (
                 <Card
                   key={enr.id}
                   interactive
@@ -609,6 +800,64 @@ export function FinancePage() {
               ))
             )}
           </div>
+
+          {filteredEnrollments.length > 0 && (
+            <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="flex items-center gap-3 text-xs text-stone-600 dark:text-stone-400">
+                <span>
+                  Mostrando{" "}
+                  <strong className="text-stone-900 dark:text-stone-100">
+                    {accountsStartIdx + 1}–
+                    {Math.min(
+                      accountsStartIdx + accountsPageSize,
+                      filteredEnrollments.length
+                    )}
+                  </strong>{" "}
+                  de{" "}
+                  <strong className="text-stone-900 dark:text-stone-100">
+                    {filteredEnrollments.length}
+                  </strong>
+                </span>
+                <select
+                  value={accountsPageSize}
+                  onChange={(e) => setAccountsPageSize(Number(e.target.value))}
+                  aria-label="Cuentas por página"
+                  className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                >
+                  {[15, 25, 50, 100].map((s) => (
+                    <option key={s} value={s}>
+                      {s} por página
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safeAccountsPage <= 1}
+                  onClick={() => setAccountsPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Anterior
+                </button>
+                <span className="px-2 text-xs font-semibold">
+                  {safeAccountsPage} / {accountsTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeAccountsPage >= accountsTotalPages}
+                  onClick={() =>
+                    setAccountsPage((p) => Math.min(accountsTotalPages, p + 1))
+                  }
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                >
+                  Siguiente
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </Card>
+          )}
         </>
       )}
 

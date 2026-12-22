@@ -24,8 +24,6 @@ import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { SamiHealthResponseDTO } from "@/types/saac";
 
-type SettingsTab = "apariencia" | "cuenta" | "sami" | "sistema";
-
 function getInitials(name?: string | null): string {
   if (!name) return "US";
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -46,6 +44,8 @@ export function SettingsPage() {
     showArchivedEvents,
     setShowArchivedEvents,
     campOfflineMode,
+    settingsTab: activeTab,
+    setSettingsTab: setActiveTab,
   } = useAppStore();
 
   const { data: events = [] } = useEventsQuery(Boolean(user));
@@ -54,7 +54,6 @@ export function SettingsPage() {
     (e) => e.status === "ARCHIVED" || !e.activo
   );
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>("apariencia");
   const [healthLoading, setHealthLoading] = useState(false);
   const [health, setHealth] = useState<SamiHealthResponseDTO | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);

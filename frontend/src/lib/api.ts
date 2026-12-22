@@ -38,6 +38,8 @@ import type {
   TipoGrupo,
   TokenResponseDTO,
   TransportRosterDTO,
+  TransportVehicleCreateDTO,
+  TransportVehicleDTO,
   UserDTO,
   UserListDTO,
 } from "@/types/saac";
@@ -649,4 +651,78 @@ export const saacApi = {
   },
 
   getSamiHealth: () => request<SamiHealthResponseDTO>("/users/sami-health"),
+
+  // --- Multi-vehicle Transport ---
+  listTransportVehicles: (eventId: number) =>
+    request<TransportVehicleDTO[]>(`/events/${eventId}/transports`),
+
+  createTransportVehicle: (
+    eventId: number,
+    payload: TransportVehicleCreateDTO
+  ) =>
+    request<TransportVehicleDTO>(`/events/${eventId}/transports`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateTransportVehicle: (
+    eventId: number,
+    vehicleId: number,
+    payload: Partial<TransportVehicleCreateDTO>
+  ) =>
+    request<TransportVehicleDTO>(
+      `/events/${eventId}/transports/${vehicleId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteTransportVehicle: (eventId: number, vehicleId: number) =>
+    request<void>(`/events/${eventId}/transports/${vehicleId}`, {
+      method: "DELETE",
+    }),
+
+  assignTransportPassenger: (
+    eventId: number,
+    vehicleId: number,
+    payload: {
+      inscripcion_id: number;
+      tramo: "IDA" | "VUELTA";
+      mover?: boolean;
+      subio?: boolean;
+    }
+  ) =>
+    request<TransportVehicleDTO>(
+      `/events/${eventId}/transports/${vehicleId}/passengers`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  toggleTransportPassengerCheckIn: (
+    eventId: number,
+    vehicleId: number,
+    inscripcionId: number,
+    payload: { tramo: "IDA" | "VUELTA"; subio: boolean }
+  ) =>
+    request<TransportVehicleDTO>(
+      `/events/${eventId}/transports/${vehicleId}/passengers/${inscripcionId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  removeTransportPassenger: (
+    eventId: number,
+    vehicleId: number,
+    inscripcionId: number,
+    tramo: "IDA" | "VUELTA"
+  ) =>
+    request<void>(
+      `/events/${eventId}/transports/${vehicleId}/passengers/${inscripcionId}?tramo=${tramo}`,
+      { method: "DELETE" }
+    ),
 };

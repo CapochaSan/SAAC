@@ -73,8 +73,8 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
   if (canAccessLogistics(roles)) {
     items.push({
       id: "transport",
-      label: "Colectivo",
-      shortLabel: "Colectivo",
+      label: "Transporte",
+      shortLabel: "Transporte",
       icon: Bus,
     });
     items.push({

@@ -1,909 +1,992 @@
+import { useMemo, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type TouchEvent,
-} from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import {
+  ArrowRightLeft,
   Bus,
-  Check,
   CheckCircle2,
-  CloudUpload,
-  FileText,
-  XCircle,
+  Download,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  UserMinus,
+  UserPlus,
 } from "lucide-react";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
-import { SearchInput } from "@/components/ui/SearchInput";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
-import { useTransportRosterQuery } from "@/hooks/useSaacQueries";
-import { saacApi } from "@/lib/api";
-import {
-  cacheKeys,
-  getTotalPendingMutationsCount,
-  isLikelyNetworkError,
-  offlineDb,
-  upsertPendingTransportMutation,
-} from "@/lib/db";
+import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
+import { ApiError, saacApi } from "@/lib/api";
 import { formatDNI } from "@/lib/format";
-import { canAccessLogistics, canManageSubgroups, cn } from "@/lib/utils";
+import { canManageSubgroups, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
-import type { TransportParticipantDTO, TransportRosterDTO } from "@/types/saac";
+import type {
+  TransportVehicleDTO,
+  TransportVehicleTramo,
+  TransportVehicleType,
+} from "@/types/saac";
 
-type TransportFilter =
-  | "ALL"
-  | "IDA_VIAJA"
-  | "IDA_PENDIENTE"
-  | "VUELTA_VIAJA"
-  | "VUELTA_PENDIENTE";
+type TransportTab = "vehiculos" | "asignacion" | "pase";
 
-type SwipeLeg = "IDA" | "VUELTA";
-
-interface TransportPayload {
-  viaja_ida: boolean;
-  viaja_vuelta: boolean;
-  check_in_ida: boolean;
-  check_in_vuelta: boolean;
-  observaciones?: string | null;
-}
-
-const SWIPE_THRESHOLD_PX = 68;
-const SWIPE_MAX_OFFSET_PX = 116;
-const SYNC_DEBOUNCE_MS = 800;
-const MAX_CONCURRENT_REQUESTS = 2;
-
-interface SwipeableBusCardProps {
-  participant: TransportParticipantDTO;
-  swipeLeg: SwipeLeg;
-  canEdit: boolean;
-  isSyncingItem: boolean;
-  onSwipeConfirm: (p: TransportParticipantDTO) => void;
-  onSwipeNotBoarded: (p: TransportParticipantDTO) => void;
-  onToggleIda: (p: TransportParticipantDTO) => void;
-  onToggleVuelta: (p: TransportParticipantDTO) => void;
-}
-
-function SwipeableBusCard({
-  participant: p,
-  swipeLeg,
-  canEdit,
-  isSyncingItem,
-  onSwipeConfirm,
-  onSwipeNotBoarded,
-  onToggleIda,
-  onToggleVuelta,
-}: SwipeableBusCardProps) {
-  const [offsetX, setOffsetX] = useState(0);
-  const [dragging, setDragging] = useState(false);
-
-  const touchRef = useRef<{
-    startX: number;
-    startY: number;
-    locked: "horizontal" | "vertical" | null;
-    vibrated: boolean;
-    lastDx: number;
-  }>({
-    startX: 0,
-    startY: 0,
-    locked: null,
-    vibrated: false,
-    lastDx: 0,
-  });
-
-  const canSwipeActiveLeg =
-    canEdit && (swipeLeg === "IDA" ? p.viaja_ida : p.viaja_vuelta);
-
-  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    if (!canSwipeActiveLeg || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    touchRef.current = {
-      startX: t.clientX,
-      startY: t.clientY,
-      locked: null,
-      vibrated: false,
-      lastDx: 0,
-    };
-  };
-
-  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
-    if (!canSwipeActiveLeg || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - touchRef.current.startX;
-    const dy = t.clientY - touchRef.current.startY;
-
-    if (touchRef.current.locked === null) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      if (Math.abs(dx) > Math.abs(dy) * 1.25) {
-        touchRef.current.locked = "horizontal";
-        setDragging(true);
-      } else {
-        touchRef.current.locked = "vertical";
-        return;
-      }
-    }
-
-    if (touchRef.current.locked !== "horizontal") return;
-
-    const clamped = Math.max(
-      -SWIPE_MAX_OFFSET_PX,
-      Math.min(SWIPE_MAX_OFFSET_PX, dx)
-    );
-    touchRef.current.lastDx = clamped;
-    setOffsetX(clamped);
-
-    if (
-      Math.abs(clamped) >= SWIPE_THRESHOLD_PX &&
-      !touchRef.current.vibrated
-    ) {
-      touchRef.current.vibrated = true;
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        try {
-          navigator.vibrate(14);
-        } catch {
-          // ignore browsers blocking vibration
-        }
-      }
-    } else if (Math.abs(clamped) < SWIPE_THRESHOLD_PX - 12) {
-      touchRef.current.vibrated = false;
-    }
-  };
-
-  const finishSwipe = () => {
-    if (touchRef.current.locked === "horizontal") {
-      const finalDx = touchRef.current.lastDx;
-      if (finalDx >= SWIPE_THRESHOLD_PX) {
-        onSwipeConfirm(p);
-      } else if (finalDx <= -SWIPE_THRESHOLD_PX) {
-        onSwipeNotBoarded(p);
-      }
-    }
-    touchRef.current.locked = null;
-    touchRef.current.lastDx = 0;
-    setDragging(false);
-    setOffsetX(0);
-  };
-
-  const activeLegBoarded =
-    swipeLeg === "IDA" ? p.check_in_ida : p.check_in_vuelta;
-  const swipeReadyRight = offsetX >= SWIPE_THRESHOLD_PX;
-  const swipeReadyLeft = offsetX <= -SWIPE_THRESHOLD_PX;
-
-  return (
-    <div className="relative overflow-hidden rounded-2xl">
-      {/* Directional Swipe Backdrop */}
-      {offsetX !== 0 && (
-        <div
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-0 flex items-center justify-between rounded-2xl px-5 transition-colors",
-            offsetX > 0
-              ? swipeReadyRight
-                ? "bg-emerald-600 text-white"
-                : "bg-emerald-500/85 text-white"
-              : swipeReadyLeft
-              ? "bg-terracotta-600 text-white"
-              : "bg-amber-600/85 text-white"
-          )}
-        >
-          <div
-            className={cn(
-              "flex items-center gap-2 text-xs font-extrabold transition-opacity",
-              offsetX > 0 ? "opacity-100" : "opacity-0"
-            )}
-          >
-            <CheckCircle2 className="h-5 w-5" />
-            <span>
-              {swipeReadyRight
-                ? `Soltá: Subido (${swipeLeg})`
-                : `Confirmar ${swipeLeg}`}
-            </span>
-          </div>
-          <div
-            className={cn(
-              "flex items-center gap-2 text-xs font-extrabold transition-opacity",
-              offsetX < 0 ? "opacity-100" : "opacity-0"
-            )}
-          >
-            <span>
-              {swipeReadyLeft
-                ? `Soltá: No subido (${swipeLeg})`
-                : `Marcar no subido (${swipeLeg})`}
-            </span>
-            <XCircle className="h-5 w-5" />
-          </div>
-        </div>
-      )}
-
-      {/* Draggable Foreground Card */}
-      <div
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={finishSwipe}
-        onTouchCancel={finishSwipe}
-        style={{
-          transform: `translate3d(${offsetX}px, 0, 0)`,
-          touchAction: "pan-y",
-        }}
-        className={cn(
-          "relative z-10 will-change-transform",
-          !dragging && "transition-transform duration-200 ease-out"
-        )}
-      >
-        <Card
-          className={cn(
-            "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between",
-            activeLegBoarded &&
-              "border-emerald-200/90 dark:border-emerald-900/60"
-          )}
-        >
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                {p.nombre_completo}
-              </p>
-              <StatusBadge label={p.rol_evento} variant="neutral" />
-              {isSyncingItem && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
-                  Guardando
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-stone-500">
-              DNI {formatDNI(p.dni)}
-              {p.tutor_telefono ? ` · Tutor: ${p.tutor_telefono}` : ""}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 sm:flex">
-            <button
-              type="button"
-              disabled={!canEdit || !p.viaja_ida}
-              title={
-                !p.viaja_ida
-                  ? "Marcado como No viaja en la ida (modificalo en su tarjeta de Campamentistas)"
-                  : undefined
-              }
-              onClick={() => onToggleIda(p)}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition",
-                !p.viaja_ida
-                  ? "cursor-not-allowed border-stone-200 bg-surface-subtle text-stone-400 opacity-65 dark:border-stone-800 dark:bg-surface-darkSubtle"
-                  : p.check_in_ida
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "border-pine-200 bg-pine-50 text-pine-800 hover:bg-pine-100 dark:border-pine-900 dark:bg-pine-900/40 dark:text-pine-200"
-              )}
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {!p.viaja_ida
-                ? "IDA · No viaja"
-                : p.check_in_ida
-                ? "IDA · Subió"
-                : "IDA · No subió"}
-            </button>
-
-            <button
-              type="button"
-              disabled={!canEdit || !p.viaja_vuelta}
-              title={
-                !p.viaja_vuelta
-                  ? "Marcado como No viaja en la vuelta (modificalo en su tarjeta de Campamentistas)"
-                  : undefined
-              }
-              onClick={() => onToggleVuelta(p)}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition",
-                !p.viaja_vuelta
-                  ? "cursor-not-allowed border-stone-200 bg-surface-subtle text-stone-400 opacity-65 dark:border-stone-800 dark:bg-surface-darkSubtle"
-                  : p.check_in_vuelta
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "border-terracotta-100 bg-terracotta-50 text-terracotta-600 hover:bg-terracotta-100 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300"
-              )}
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {!p.viaja_vuelta
-                ? "VUELTA · No viaja"
-                : p.check_in_vuelta
-                ? "VUELTA · Subió"
-                : "VUELTA · No subió"}
-            </button>
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-}
+const VEHICLE_TYPES: Array<{ value: TransportVehicleType; label: string }> = [
+  { value: "COLECTIVO", label: "Colectivo" },
+  { value: "TRAFIC", label: "Trafic" },
+  { value: "COMBI", label: "Combi" },
+  { value: "AUTO", label: "Auto" },
+  { value: "OTRO", label: "Otro" },
+];
 
 export function TransportPage() {
   const roles = useEffectiveRoles();
-  const canView = canAccessLogistics(roles);
-  const canEditTransport = canManageSubgroups(roles);
-
-  const { activeEventId, isOnline, setPendingMutationsCount } = useAppStore();
+  const canEdit = canManageSubgroups(roles);
+  const { activeEventId } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
+  const [activeTab, setActiveTab] = useState<TransportTab>("vehiculos");
+  const [selectedTramo, setSelectedTramo] = useState<"IDA" | "VUELTA">("IDA");
+  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(
+    null
+  );
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [filter, setFilter] = useState<TransportFilter>("ALL");
-  const [swipeLeg, setSwipeLeg] = useState<SwipeLeg>("IDA");
-  const [downloading, setDownloading] = useState(false);
 
-  // Track participants currently pending debounced save or in-flight PUT
-  const [syncingIds, setSyncingIds] = useState<Set<number>>(() => new Set());
-  const [justSaved, setJustSaved] = useState(false);
+  // Create / Edit Vehicle Modal
+  const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [editingVehicle, setEditingVehicle] =
+    useState<TransportVehicleDTO | null>(null);
+  const [vNombre, setVNombre] = useState("");
+  const [vTipo, setVTipo] = useState<TransportVehicleType>("COLECTIVO");
+  const [vCapacidad, setVCapacidad] = useState("45");
+  const [vPatente, setVPatente] = useState("");
+  const [vObs, setVObs] = useState("");
+  const [vTramo, setVTramo] = useState<TransportVehicleTramo>("AMBOS");
+  const [savingVehicle, setSavingVehicle] = useState(false);
 
-  const debounceTimersRef = useRef<
-    Map<
+  // Move confirmation state when camper is already in another vehicle
+  const [moveConfirm, setMoveConfirm] = useState<{
+    inscripcionId: number;
+    nombre: string;
+    message: string;
+  } | null>(null);
+
+  const { data: vehicles = [], isLoading: loadingVehicles } = useQuery({
+    queryKey: ["transport-vehicles", activeEventId],
+    enabled: Boolean(activeEventId),
+    queryFn: () => saacApi.listTransportVehicles(activeEventId!),
+  });
+
+  const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
+  const activeEnrollments = useMemo(
+    () => enrollments.filter((e) => e.estado_inscripcion !== "Cancelada"),
+    [enrollments]
+  );
+
+  const currentVehicle = useMemo(() => {
+    const eligible = vehicles.filter(
+      (v) => v.tramo === "AMBOS" || v.tramo === selectedTramo
+    );
+    if (selectedVehicleId) {
+      const found = eligible.find((v) => v.id === selectedVehicleId);
+      if (found) return found;
+    }
+    return eligible[0] ?? null;
+  }, [vehicles, selectedVehicleId, selectedTramo]);
+
+  // Map inscripcion_id -> vehicle info for selectedTramo
+  const assignmentByInscription = useMemo(() => {
+    const map = new Map<
       number,
-      {
-        timer: ReturnType<typeof setTimeout>;
-        eventId: number;
-        payload: TransportPayload;
-      }
-    >
-  >(new Map());
-  const sendQueueRef = useRef<
-    Array<{
-      inscriptionId: number;
-      eventId: number;
-      payload: TransportPayload;
-    }>
-  >([]);
-  const activeWorkersRef = useRef(0);
-  const isOnlineRef = useRef(isOnline);
-  isOnlineRef.current = isOnline;
-
-  const { data: transport } = useTransportRosterQuery(activeEventId, canView);
-
-  const markIdSyncing = useCallback((inscriptionId: number, active: boolean) => {
-    setSyncingIds((prev) => {
-      const next = new Set(prev);
-      if (active) {
-        next.add(inscriptionId);
-      } else {
-        next.delete(inscriptionId);
-      }
-      return next;
-    });
-  }, []);
-
-  const persistOfflineMutation = useCallback(
-    async (
-      eventId: number,
-      inscriptionId: number,
-      payload: TransportPayload
-    ) => {
-      await upsertPendingTransportMutation({
-        inscripcion_id: inscriptionId,
-        evento_id: eventId,
-        viaja_ida: payload.viaja_ida,
-        viaja_vuelta: payload.viaja_vuelta,
-        check_in_ida: payload.check_in_ida,
-        check_in_vuelta: payload.check_in_vuelta,
-        observaciones: payload.observaciones,
-        queued_at: new Date().toISOString(),
-      });
-      setPendingMutationsCount(await getTotalPendingMutationsCount());
-    },
-    [setPendingMutationsCount]
-  );
-
-  const drainSendQueue = useCallback(() => {
-    while (
-      activeWorkersRef.current < MAX_CONCURRENT_REQUESTS &&
-      sendQueueRef.current.length > 0
-    ) {
-      const job = sendQueueRef.current.shift()!;
-      activeWorkersRef.current += 1;
-
-      (async () => {
-        try {
-          if (!isOnlineRef.current) {
-            await persistOfflineMutation(
-              job.eventId,
-              job.inscriptionId,
-              job.payload
-            );
-          } else {
-            await saacApi.updateTransport(job.inscriptionId, job.payload);
-          }
-        } catch (err) {
-          if (isLikelyNetworkError(err)) {
-            await persistOfflineMutation(
-              job.eventId,
-              job.inscriptionId,
-              job.payload
-            );
-          } else {
-            showSnackbar({
-              message:
-                err instanceof Error
-                  ? err.message
-                  : "Error guardando asistencia de colectivo.",
-              tone: "error",
-            });
-          }
-        } finally {
-          activeWorkersRef.current -= 1;
-          // Only clear syncing indicator if no newer debounced/queued job exists for this participant
-          const hasNewer =
-            debounceTimersRef.current.has(job.inscriptionId) ||
-            sendQueueRef.current.some(
-              (queued) => queued.inscriptionId === job.inscriptionId
-            );
-          if (!hasNewer) {
-            markIdSyncing(job.inscriptionId, false);
-          }
-          if (
-            activeWorkersRef.current === 0 &&
-            sendQueueRef.current.length === 0 &&
-            debounceTimersRef.current.size === 0
-          ) {
-            setJustSaved(true);
-            window.setTimeout(() => setJustSaved(false), 2200);
-          }
-          drainSendQueue();
-        }
-      })();
-    }
-  }, [markIdSyncing, persistOfflineMutation, showSnackbar]);
-
-  const enqueueBackgroundSave = useCallback(
-    (eventId: number, inscriptionId: number, payload: TransportPayload) => {
-      // Replace any waiting queued item for the same participant so only final state is sent
-      const idx = sendQueueRef.current.findIndex(
-        (item) => item.inscriptionId === inscriptionId
-      );
-      if (idx >= 0) {
-        sendQueueRef.current[idx] = { inscriptionId, eventId, payload };
-      } else {
-        sendQueueRef.current.push({ inscriptionId, eventId, payload });
-      }
-      drainSendQueue();
-    },
-    [drainSendQueue]
-  );
-
-  // Flush any pending debounced saves immediately on page hide or unmount
-  const flushDebouncedNow = useCallback(() => {
-    const entries = Array.from(debounceTimersRef.current.entries());
-    if (entries.length === 0) return;
-    debounceTimersRef.current.clear();
-    for (const [inscriptionId, entry] of entries) {
-      clearTimeout(entry.timer);
-      enqueueBackgroundSave(entry.eventId, inscriptionId, entry.payload);
-    }
-  }, [enqueueBackgroundSave]);
-
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        flushDebouncedNow();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibility);
-      flushDebouncedNow();
-    };
-  }, [flushDebouncedNow]);
-
-  const filteredBus = useMemo(() => {
-    const list = transport?.participantes ?? [];
-    const q = debouncedSearch.trim().toLowerCase();
-    return list.filter((p) => {
-      if (filter === "IDA_VIAJA" && !p.viaja_ida) return false;
-      if (filter === "IDA_PENDIENTE" && (!p.viaja_ida || p.check_in_ida)) {
-        return false;
-      }
-      if (filter === "VUELTA_VIAJA" && !p.viaja_vuelta) return false;
-      if (
-        filter === "VUELTA_PENDIENTE" &&
-        (!p.viaja_vuelta || p.check_in_vuelta)
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        p.nombre_completo.toLowerCase().includes(q) || p.dni.includes(q)
-      );
-    });
-  }, [debouncedSearch, filter, transport?.participantes]);
-
-  /**
-   * Instant optimistic state update + IndexedDB cache write + debounced async DB sync.
-   * Keeps mobile swiping / tapping at 60fps even on slow backends.
-   */
-  const scheduleTransportUpdate = useCallback(
-    (
-      participant: TransportParticipantDTO,
-      nextState: {
-        viaja_ida: boolean;
-        viaja_vuelta: boolean;
-        check_in_ida: boolean;
-        check_in_vuelta: boolean;
-      }
-    ) => {
-      if (!activeEventId || !canEditTransport) return;
-
-      const payload: TransportPayload = {
-        ...nextState,
-        observaciones: participant.observaciones,
-      };
-
-      // 1. Immediate optimistic UI update (0 ms latency, no full roster refetch)
-      const applyRosterPatch = (
-        roster: TransportRosterDTO
-      ): TransportRosterDTO => {
-        const updatedList = roster.participantes.map((item) =>
-          item.inscripcion_id === participant.inscripcion_id
-            ? { ...item, ...nextState }
-            : item
-        );
-        return {
-          ...roster,
-          total_viaja_ida: updatedList.filter((p) => p.viaja_ida).length,
-          total_viaja_vuelta: updatedList.filter((p) => p.viaja_vuelta).length,
-          total_check_in_ida: updatedList.filter((p) => p.check_in_ida).length,
-          total_check_in_vuelta: updatedList.filter((p) => p.check_in_vuelta)
-            .length,
-          participantes: updatedList,
-        };
-      };
-
-      queryClient.setQueryData<TransportRosterDTO>(
-        ["transport", activeEventId],
-        (prev) => (prev ? applyRosterPatch(prev) : prev)
-      );
-
-      // 2. Persist optimistic snapshot to IndexedDB asynchronously (never blocks UI)
-      const cacheKey = cacheKeys.transport(activeEventId);
-      offlineDb.transportRosters
-        .get(cacheKey)
-        .then((cached) => {
-          if (!cached) return;
-          const updatedRoster = applyRosterPatch(cached.data);
-          return offlineDb.transportRosters.put({
-            ...cached,
-            updated_at: new Date().toISOString(),
-            data: updatedRoster,
+      { vehicleId: number; vehicleName: string; subio: boolean }
+    >();
+    for (const v of vehicles) {
+      for (const p of v.pasajeros) {
+        if (p.tramo === selectedTramo) {
+          map.set(p.inscripcion_id, {
+            vehicleId: v.id,
+            vehicleName: v.nombre,
+            subio: p.subio,
           });
-        })
-        .catch(() => {});
-
-      // 3. Offline: queue immediately into IndexedDB (coalesced per participant)
-      if (!isOnlineRef.current) {
-        persistOfflineMutation(
-          activeEventId,
-          participant.inscripcion_id,
-          payload
-        ).catch(() => {});
-        return;
+        }
       }
+    }
+    return map;
+  }, [vehicles, selectedTramo]);
 
-      // 4. Online: debounce 800ms per participant, then sync asynchronously in background
-      markIdSyncing(participant.inscripcion_id, true);
-      setJustSaved(false);
+  const refreshVehicles = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["transport-vehicles", activeEventId],
+    });
+  };
 
-      const prevTimer = debounceTimersRef.current.get(
-        participant.inscripcion_id
-      );
-      if (prevTimer) {
-        clearTimeout(prevTimer.timer);
-      }
+  const openCreateVehicle = () => {
+    setEditingVehicle(null);
+    setVNombre("");
+    setVTipo("COLECTIVO");
+    setVCapacidad("45");
+    setVPatente("");
+    setVObs("");
+    setVTramo("AMBOS");
+    setVehicleModalOpen(true);
+  };
 
-      const timer = setTimeout(() => {
-        debounceTimersRef.current.delete(participant.inscripcion_id);
-        enqueueBackgroundSave(
+  const openEditVehicle = (v: TransportVehicleDTO) => {
+    setEditingVehicle(v);
+    setVNombre(v.nombre);
+    setVTipo(v.tipo);
+    setVCapacidad(String(v.capacidad_asientos));
+    setVPatente(v.patente_opcional ?? "");
+    setVObs(v.observaciones ?? "");
+    setVTramo(v.tramo);
+    setVehicleModalOpen(true);
+  };
+
+  const handleSaveVehicle = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId) return;
+    setSavingVehicle(true);
+    try {
+      const payload = {
+        nombre: vNombre.trim(),
+        tipo: vTipo,
+        capacidad_asientos: Number(vCapacidad) || 1,
+        patente_opcional: vPatente.trim() || undefined,
+        observaciones: vObs.trim() || undefined,
+        tramo: vTramo,
+      };
+      if (editingVehicle) {
+        await saacApi.updateTransportVehicle(
           activeEventId,
-          participant.inscripcion_id,
+          editingVehicle.id,
           payload
         );
-      }, SYNC_DEBOUNCE_MS);
-
-      debounceTimersRef.current.set(participant.inscripcion_id, {
-        timer,
-        eventId: activeEventId,
-        payload,
+        showSnackbar({
+          message: `Vehículo "${payload.nombre}" actualizado.`,
+          tone: "success",
+        });
+      } else {
+        const created = await saacApi.createTransportVehicle(
+          activeEventId,
+          payload
+        );
+        setSelectedVehicleId(created.id);
+        showSnackbar({
+          message: `Vehículo "${payload.nombre}" creado.`,
+          tone: "success",
+        });
+      }
+      await refreshVehicles();
+      setVehicleModalOpen(false);
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo guardar el vehículo.",
+        tone: "error",
       });
-    },
-    [
-      activeEventId,
-      canEditTransport,
-      enqueueBackgroundSave,
-      markIdSyncing,
-      persistOfflineMutation,
-      queryClient,
-    ]
-  );
-
-  const handleFilterChange = (nextFilter: TransportFilter) => {
-    setFilter(nextFilter);
-    if (nextFilter === "IDA_VIAJA" || nextFilter === "IDA_PENDIENTE") {
-      setSwipeLeg("IDA");
-    } else if (
-      nextFilter === "VUELTA_VIAJA" ||
-      nextFilter === "VUELTA_PENDIENTE"
-    ) {
-      setSwipeLeg("VUELTA");
+    } finally {
+      setSavingVehicle(false);
     }
   };
 
-  const handleSwipeConfirm = useCallback(
-    (p: TransportParticipantDTO) => {
-      if (swipeLeg === "IDA") {
-        if (!p.viaja_ida) return;
-        scheduleTransportUpdate(p, {
-          viaja_ida: p.viaja_ida,
-          viaja_vuelta: p.viaja_vuelta,
-          check_in_ida: true,
-          check_in_vuelta: p.check_in_vuelta,
-        });
-      } else {
-        if (!p.viaja_vuelta) return;
-        scheduleTransportUpdate(p, {
-          viaja_ida: p.viaja_ida,
-          viaja_vuelta: p.viaja_vuelta,
-          check_in_ida: p.check_in_ida,
-          check_in_vuelta: true,
-        });
-      }
-    },
-    [scheduleTransportUpdate, swipeLeg]
-  );
-
-  const handleSwipeNotBoarded = useCallback(
-    (p: TransportParticipantDTO) => {
-      if (swipeLeg === "IDA") {
-        if (!p.viaja_ida) return;
-        scheduleTransportUpdate(p, {
-          viaja_ida: p.viaja_ida,
-          viaja_vuelta: p.viaja_vuelta,
-          check_in_ida: false,
-          check_in_vuelta: p.check_in_vuelta,
-        });
-      } else {
-        if (!p.viaja_vuelta) return;
-        scheduleTransportUpdate(p, {
-          viaja_ida: p.viaja_ida,
-          viaja_vuelta: p.viaja_vuelta,
-          check_in_ida: p.check_in_ida,
-          check_in_vuelta: false,
-        });
-      }
-    },
-    [scheduleTransportUpdate, swipeLeg]
-  );
-
-  const handleToggleIda = useCallback(
-    (p: TransportParticipantDTO) => {
-      if (!p.viaja_ida) return;
-      const nextCheck = !p.check_in_ida;
-      scheduleTransportUpdate(p, {
-        viaja_ida: p.viaja_ida,
-        viaja_vuelta: p.viaja_vuelta,
-        check_in_ida: nextCheck,
-        check_in_vuelta: p.check_in_vuelta,
-      });
-    },
-    [scheduleTransportUpdate]
-  );
-
-  const handleToggleVuelta = useCallback(
-    (p: TransportParticipantDTO) => {
-      if (!p.viaja_vuelta) return;
-      const nextCheck = !p.check_in_vuelta;
-      scheduleTransportUpdate(p, {
-        viaja_ida: p.viaja_ida,
-        viaja_vuelta: p.viaja_vuelta,
-        check_in_ida: p.check_in_ida,
-        check_in_vuelta: nextCheck,
-      });
-    },
-    [scheduleTransportUpdate]
-  );
-
-  const handleDownloadBusPDF = async () => {
+  const handleDeleteVehicle = async (v: TransportVehicleDTO) => {
     if (!activeEventId) return;
-    setDownloading(true);
     try {
-      await saacApi.downloadReport(activeEventId, {
-        report_type: "transport",
-        format: "pdf",
-      });
+      await saacApi.deleteTransportVehicle(activeEventId, v.id);
+      await refreshVehicles();
       showSnackbar({
-        message: "Planilla oficial del Colectivo (PDF) descargada.",
+        message: `Vehículo "${v.nombre}" eliminado.`,
+        tone: "info",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo eliminar el vehículo.",
+        tone: "error",
+      });
+    }
+  };
+
+  const handleAssignPassenger = async (
+    inscripcionId: number,
+    nombre: string,
+    mover = false
+  ) => {
+    if (!activeEventId || !currentVehicle) return;
+    try {
+      await saacApi.assignTransportPassenger(activeEventId, currentVehicle.id, {
+        inscripcion_id: inscripcionId,
+        tramo: selectedTramo,
+        mover,
+      });
+      await refreshVehicles();
+      setMoveConfirm(null);
+      showSnackbar({
+        message: `${nombre} asignado a "${currentVehicle.nombre}" (${selectedTramo}).`,
         tone: "success",
       });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setMoveConfirm({
+          inscripcionId,
+          nombre,
+          message: err.message,
+        });
+        return;
+      }
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo asignar pasajero.",
+        tone: "error",
+      });
+    }
+  };
+
+  const handleRemovePassenger = async (
+    vehicleId: number,
+    inscripcionId: number
+  ) => {
+    if (!activeEventId) return;
+    try {
+      await saacApi.removeTransportPassenger(
+        activeEventId,
+        vehicleId,
+        inscripcionId,
+        selectedTramo
+      );
+      await refreshVehicles();
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo quitar el pasajero.",
+        tone: "error",
+      });
+    }
+  };
+
+  const handleToggleCheckIn = async (
+    vehicleId: number,
+    inscripcionId: number,
+    nextSubio: boolean
+  ) => {
+    if (!activeEventId) return;
+    try {
+      await saacApi.toggleTransportPassengerCheckIn(
+        activeEventId,
+        vehicleId,
+        inscripcionId,
+        { tramo: selectedTramo, subio: nextSubio }
+      );
+      await refreshVehicles();
     } catch (err) {
       showSnackbar({
         message:
           err instanceof Error
             ? err.message
-            : "No se pudo descargar la lista del colectivo.",
+            : "No se pudo actualizar el pase de lista.",
         tone: "error",
       });
-    } finally {
-      setDownloading(false);
     }
   };
 
+  const handleDownloadVehicleCsv = (v: TransportVehicleDTO) => {
+    const rows = [
+      ["Vehículo", "Tramo", "Apellido y Nombre", "DNI", "Rol", "Teléfono", "Subió"],
+      ...v.pasajeros.map((p) => [
+        v.nombre,
+        p.tramo,
+        p.nombre_completo,
+        p.dni,
+        p.rol_evento,
+        p.tutor_telefono ?? "",
+        p.subio ? "SI" : "NO",
+      ]),
+    ];
+    const csv = rows
+      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `transporte_${v.nombre.toLowerCase().replace(/\s+/g, "_")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredEnrollments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return activeEnrollments;
+    return activeEnrollments.filter((e) => {
+      const n = (e.persona?.nombre_completo ?? "").toLowerCase();
+      const d = (e.persona?.dni ?? "").toLowerCase();
+      return n.includes(q) || d.includes(q);
+    });
+  }, [activeEnrollments, search]);
+
+  const checkInPassengers = useMemo(() => {
+    if (!currentVehicle) return [];
+    const q = search.trim().toLowerCase();
+    return currentVehicle.pasajeros.filter((p) => {
+      if (p.tramo !== selectedTramo) return false;
+      if (!q) return true;
+      return (
+        p.nombre_completo.toLowerCase().includes(q) ||
+        p.dni.toLowerCase().includes(q)
+      );
+    });
+  }, [currentVehicle, selectedTramo, search]);
+
+  if (!activeEventId) {
+    return (
+      <Card className="p-8 text-center text-sm text-stone-500">
+        Seleccioná un campamento para gestionar sus vehículos de transporte.
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-              <Bus className="h-5 w-5 text-pine-600 dark:text-pine-400" />
-              Colectivo y Logística de Viaje
-            </h2>
-            {syncingIds.size > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
-                <CloudUpload className="h-3.5 w-3.5 animate-pulse" />
-                Sincronizando {syncingIds.size} en segundo plano...
-              </span>
-            )}
-            {syncingIds.size === 0 && justSaved && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
-                <Check className="h-3.5 w-3.5" />
-                Todo guardado
-              </span>
-            )}
-          </div>
+          <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+            <Bus className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+            Transporte
+          </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Pase de lista rápido (Tramo IDA / VUELTA) — funciona incluso sin
-            conexión
+            Gestión multi-vehículo (colectivos, trafics, combis y autos),
+            asignación por tramo y pase de lista
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={downloading || !activeEventId}
-          onClick={handleDownloadBusPDF}
-          className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-pine-700 disabled:opacity-60"
-        >
-          <FileText className="h-4 w-4" />
-          {downloading
-            ? "Generando PDF..."
-            : "Descargar Lista para el Colectivo"}
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={openCreateVehicle}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
+          >
+            <Plus className="h-4 w-4" />
+            Nuevo Transporte
+          </button>
+        )}
       </div>
 
-      {/* KPI Summary Row */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card>
-          <p className="text-[11px] font-semibold text-stone-500">Viajan IDA</p>
-          <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
-            {transport?.total_viaja_ida ?? 0}
-          </p>
-        </Card>
-        <Card className="border-emerald-200/80 dark:border-emerald-900/60">
-          <p className="text-[11px] font-semibold text-stone-500">
-            Abordaron IDA
-          </p>
-          <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
-            {transport?.total_check_in_ida ?? 0} /{" "}
-            {transport?.total_viaja_ida ?? 0}
-          </p>
-        </Card>
-        <Card>
-          <p className="text-[11px] font-semibold text-stone-500">
-            Viajan VUELTA
-          </p>
-          <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
-            {transport?.total_viaja_vuelta ?? 0}
-          </p>
-        </Card>
-        <Card className="border-terracotta-200/80 dark:border-orange-900/60">
-          <p className="text-[11px] font-semibold text-stone-500">
-            Abordaron VUELTA
-          </p>
-          <p className="mt-1 text-xl font-extrabold text-terracotta-600 dark:text-orange-400">
-            {transport?.total_check_in_vuelta ?? 0} /{" "}
-            {transport?.total_viaja_vuelta ?? 0}
-          </p>
-        </Card>
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
+        {(
+          [
+            { id: "vehiculos", label: `Resumen / Vehículos (${vehicles.length})` },
+            { id: "asignacion", label: "Asignación de Pasajeros" },
+            { id: "pase", label: "Pase de Lista" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(
+              "flex-1 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
+              activeTab === tab.id
+                ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* Filter, Swipe Leg & Search Bar */}
-      <Card className="space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { id: "ALL" as const, label: "Todos" },
-              { id: "IDA_VIAJA" as const, label: "Anotados IDA" },
-              { id: "IDA_PENDIENTE" as const, label: "Sin subir (IDA)" },
-              { id: "VUELTA_VIAJA" as const, label: "Anotados VUELTA" },
-              { id: "VUELTA_PENDIENTE" as const, label: "Sin subir (VUELTA)" },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleFilterChange(opt.id)}
-                className={cn(
-                  "rounded-xl border px-3 py-1.5 text-xs font-bold transition",
-                  filter === opt.id
-                    ? "border-pine-600 bg-pine-600 text-white"
-                    : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
-                )}
+      {/* Tab 1: Resumen / Vehículos */}
+      {activeTab === "vehiculos" && (
+        <div className="space-y-4">
+          {loadingVehicles ? (
+            <Card className="py-10 text-center text-xs text-stone-400">
+              Cargando vehículos...
+            </Card>
+          ) : vehicles.length === 0 ? (
+            <Card className="space-y-3 py-10 text-center">
+              <Bus className="mx-auto h-8 w-8 text-stone-400" />
+              <p className="text-sm font-bold text-stone-700 dark:text-stone-300">
+                Todavía no hay vehículos cargados en este campamento
+              </p>
+              <p className="text-xs text-stone-500">
+                Creá un colectivo, trafic, combi o auto para comenzar a asignar
+                pasajeros.
+              </p>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={openCreateVehicle}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white hover:bg-pine-700"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar primer vehículo
+                </button>
+              )}
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {vehicles.map((v) => {
+                const occIda = v.ocupados_ida;
+                const occVuelta = v.ocupados_vuelta;
+                const pctIda = Math.min(
+                  100,
+                  Math.round((occIda / Math.max(1, v.capacidad_asientos)) * 100)
+                );
+                const pctVuelta = Math.min(
+                  100,
+                  Math.round(
+                    (occVuelta / Math.max(1, v.capacidad_asientos)) * 100
+                  )
+                );
+
+                return (
+                  <Card key={v.id} className="space-y-3.5 p-5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                            {v.nombre}
+                          </h3>
+                          <StatusBadge label={v.tipo} variant="pine" />
+                          <StatusBadge label={v.tramo} variant="neutral" />
+                        </div>
+                        {(v.patente_opcional || v.observaciones) && (
+                          <p className="mt-1 text-[11px] text-stone-500">
+                            {v.patente_opcional
+                              ? `Patente: ${v.patente_opcional}`
+                              : ""}
+                            {v.patente_opcional && v.observaciones ? " · " : ""}
+                            {v.observaciones ?? ""}
+                          </p>
+                        )}
+                      </div>
+
+                      {canEdit && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditVehicle(v)}
+                            title="Editar vehículo"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 text-stone-600 hover:border-pine-500 dark:border-stone-700 dark:text-stone-300"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteVehicle(v)}
+                            title="Eliminar vehículo"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 text-stone-400 hover:border-red-300 hover:text-red-600 dark:border-stone-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {(v.tramo === "AMBOS" || v.tramo === "IDA") && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-xs font-semibold">
+                          <span className="text-stone-500">Ocupación IDA</span>
+                          <span className="text-stone-900 dark:text-stone-100">
+                            {occIda} / {v.capacidad_asientos} asientos
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle dark:bg-surface-darkSubtle">
+                          <div
+                            className="h-full rounded-full bg-pine-600 transition-all"
+                            style={{ width: `${pctIda}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {(v.tramo === "AMBOS" || v.tramo === "VUELTA") && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-xs font-semibold">
+                          <span className="text-stone-500">
+                            Ocupación VUELTA
+                          </span>
+                          <span className="text-stone-900 dark:text-stone-100">
+                            {occVuelta} / {v.capacidad_asientos} asientos
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-subtle dark:bg-surface-darkSubtle">
+                          <div
+                            className="h-full rounded-full bg-pine-500 transition-all"
+                            style={{ width: `${pctVuelta}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-3 dark:border-stone-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedVehicleId(v.id);
+                          setActiveTab("asignacion");
+                        }}
+                        className="text-xs font-bold text-pine-600 hover:underline dark:text-pine-400"
+                      >
+                        Asignar pasajeros →
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadVehicleCsv(v)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-stone-700 hover:bg-surface-subtle dark:border-stone-700 dark:text-stone-200"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Descargar lista
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Asignación de Pasajeros */}
+      {activeTab === "asignacion" && (
+        <div className="space-y-4">
+          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-700 dark:bg-surface-darkSubtle">
+                {(["IDA", "VUELTA"] as const).map((tr) => (
+                  <button
+                    key={tr}
+                    type="button"
+                    onClick={() => setSelectedTramo(tr)}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-bold transition",
+                      selectedTramo === tr
+                        ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                        : "text-stone-500"
+                    )}
+                  >
+                    {tr}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={currentVehicle?.id ?? ""}
+                onChange={(e) =>
+                  setSelectedVehicleId(
+                    e.target.value ? Number(e.target.value) : null
+                  )
+                }
+                aria-label="Seleccionar vehículo destino"
+                className="h-10 rounded-xl border border-stone-200 bg-surface-light px-3 text-xs font-bold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
               >
-                {opt.label}
-              </button>
-            ))}
+                {vehicles
+                  .filter(
+                    (v) => v.tramo === "AMBOS" || v.tramo === selectedTramo
+                  )
+                  .map((v) => {
+                    const occ =
+                      selectedTramo === "IDA"
+                        ? v.ocupados_ida
+                        : v.ocupados_vuelta;
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {v.nombre} ({occ}/{v.capacidad_asientos})
+                      </option>
+                    );
+                  })}
+              </select>
+            </div>
+
+            <div className="relative min-w-[220px] sm:max-w-xs sm:flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar participante..."
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-9 pr-3 text-xs dark:border-stone-700 dark:bg-surface-darkSubtle"
+              />
+            </div>
+          </Card>
+
+          {!currentVehicle ? (
+            <Card className="py-8 text-center text-xs text-stone-500">
+              Creá primero un vehículo habilitado para {selectedTramo} en la
+              pestaña Resumen / Vehículos.
+            </Card>
+          ) : (
+            <Card padded={false} className="overflow-hidden">
+              <div className="divide-y divide-stone-100 dark:divide-stone-800">
+                {filteredEnrollments.map((enr) => {
+                  const currentAssig = assignmentByInscription.get(enr.id);
+                  const isInCurrent =
+                    currentAssig?.vehicleId === currentVehicle.id;
+                  const isInOther =
+                    currentAssig && currentAssig.vehicleId !== currentVehicle.id;
+
+                  return (
+                    <div
+                      key={enr.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-stone-900 dark:text-stone-100">
+                          {enr.persona?.nombre_completo ??
+                            `Inscripción #${enr.id}`}
+                        </p>
+                        <p className="text-[11px] text-stone-500">
+                          DNI {formatDNI(enr.persona?.dni ?? "")} ·{" "}
+                          {enr.rol_evento}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {isInCurrent ? (
+                          <>
+                            <StatusBadge
+                              label={`En ${currentVehicle.nombre}`}
+                              variant="pine"
+                            />
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRemovePassenger(
+                                    currentVehicle.id,
+                                    enr.id
+                                  )
+                                }
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-[11px] font-semibold text-stone-600 hover:border-red-300 hover:text-red-600 dark:border-stone-700 dark:text-stone-300"
+                              >
+                                <UserMinus className="h-3.5 w-3.5" />
+                                Quitar
+                              </button>
+                            )}
+                          </>
+                        ) : isInOther ? (
+                          <>
+                            <StatusBadge
+                              label={`En ${currentAssig.vehicleName}`}
+                              variant="warning"
+                            />
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleAssignPassenger(
+                                    enr.id,
+                                    enr.persona?.nombre_completo ??
+                                      `#${enr.id}`,
+                                    false
+                                  )
+                                }
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                              >
+                                <ArrowRightLeft className="h-3.5 w-3.5" />
+                                Mover aquí
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          canEdit && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAssignPassenger(
+                                  enr.id,
+                                  enr.persona?.nombre_completo ?? `#${enr.id}`,
+                                  false
+                                )
+                              }
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine-600 px-3 text-[11px] font-bold text-white hover:bg-pine-700"
+                            >
+                              <UserPlus className="h-3.5 w-3.5" />
+                              Asignar
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* Tab 3: Pase de Lista */}
+      {activeTab === "pase" && (
+        <div className="space-y-4">
+          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-700 dark:bg-surface-darkSubtle">
+                {(["IDA", "VUELTA"] as const).map((tr) => (
+                  <button
+                    key={tr}
+                    type="button"
+                    onClick={() => setSelectedTramo(tr)}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-bold transition",
+                      selectedTramo === tr
+                        ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
+                        : "text-stone-500"
+                    )}
+                  >
+                    {tr}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={currentVehicle?.id ?? ""}
+                onChange={(e) =>
+                  setSelectedVehicleId(
+                    e.target.value ? Number(e.target.value) : null
+                  )
+                }
+                aria-label="Seleccionar vehículo para pase de lista"
+                className="h-10 rounded-xl border border-stone-200 bg-surface-light px-3 text-xs font-bold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+              >
+                {vehicles
+                  .filter(
+                    (v) => v.tramo === "AMBOS" || v.tramo === selectedTramo
+                  )
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.nombre}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="relative min-w-[220px] sm:max-w-xs sm:flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar en este vehículo..."
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-9 pr-3 text-xs dark:border-stone-700 dark:bg-surface-darkSubtle"
+              />
+            </div>
+          </Card>
+
+          {!currentVehicle || checkInPassengers.length === 0 ? (
+            <Card className="py-8 text-center text-xs text-stone-500">
+              No hay pasajeros asignados a este vehículo en el tramo{" "}
+              {selectedTramo}.
+            </Card>
+          ) : (
+            <Card padded={false} className="overflow-hidden">
+              <div className="divide-y divide-stone-100 dark:divide-stone-800">
+                {checkInPassengers.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-stone-900 dark:text-stone-100">
+                        {p.nombre_completo}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        DNI {formatDNI(p.dni)} · {p.rol_evento}
+                        {p.tutor_telefono ? ` · Tel: ${p.tutor_telefono}` : ""}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() =>
+                        void handleToggleCheckIn(
+                          currentVehicle.id,
+                          p.inscripcion_id,
+                          !p.subio
+                        )
+                      }
+                      className={cn(
+                        "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition",
+                        p.subio
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                          : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+                      )}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {p.subio ? "Subió" : "No subió"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* Create / Edit Vehicle Modal */}
+      <BottomSheet
+        open={vehicleModalOpen}
+        onClose={() => !savingVehicle && setVehicleModalOpen(false)}
+        title={editingVehicle ? "Editar Transporte" : "Nuevo Transporte"}
+        subtitle="Configurá el vehículo, su capacidad de asientos y el tramo habilitado"
+      >
+        <form onSubmit={handleSaveVehicle} className="space-y-3.5">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+              Nombre del Vehículo *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              value={vNombre}
+              onChange={(e) => setVNombre(e.target.value)}
+              placeholder='Ej. "Colectivo 1 - Chevallier" o "Trafic Blanca"'
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+            />
           </div>
 
-          <SearchInput
-            value={search}
-            onChange={setSearch}
-            onDebouncedChange={setDebouncedSearch}
-            placeholder="Buscar pasajero por nombre o DNI..."
-            className="lg:max-w-xs"
-          />
-        </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                Tipo
+              </label>
+              <select
+                value={vTipo}
+                onChange={(e) => setVTipo(e.target.value as TransportVehicleType)}
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+              >
+                {VEHICLE_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                Capacidad de Asientos *
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={200}
+                value={vCapacidad}
+                onChange={(e) => setVCapacidad(e.target.value)}
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+              />
+            </div>
+          </div>
 
-        {/* Mobile Swipe Mode Control + Hint */}
-        {canEditTransport && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-surface-subtle px-3 py-2 dark:border-stone-800 dark:bg-surface-darkSubtle">
-            <p className="text-[11px] text-stone-600 dark:text-stone-300">
-              En celular: deslizá{" "}
-              <strong className="text-emerald-700 dark:text-emerald-400">
-                → derecha
-              </strong>{" "}
-              para confirmar subido ·{" "}
-              <strong className="text-terracotta-600 dark:text-orange-400">
-                ← izquierda
-              </strong>{" "}
-              para marcar no subido.
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                Tramo
+              </label>
+              <select
+                value={vTramo}
+                onChange={(e) =>
+                  setVTramo(e.target.value as TransportVehicleTramo)
+                }
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+              >
+                <option value="AMBOS">IDA y VUELTA</option>
+                <option value="IDA">Solo IDA</option>
+                <option value="VUELTA">Solo VUELTA</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                Patente (opcional)
+              </label>
+              <input
+                type="text"
+                value={vPatente}
+                onChange={(e) => setVPatente(e.target.value)}
+                placeholder="Ej. AE123BC"
+                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+              Observaciones (opcional)
+            </label>
+            <input
+              type="text"
+              value={vObs}
+              onChange={(e) => setVObs(e.target.value)}
+              placeholder="Ej. Sale desde la iglesia a las 07:30"
+              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setVehicleModalOpen(false)}
+              className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingVehicle}
+              className="h-10 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-60"
+            >
+              {savingVehicle
+                ? "Guardando..."
+                : editingVehicle
+                  ? "Guardar Cambios"
+                  : "Crear Transporte"}
+            </button>
+          </div>
+        </form>
+      </BottomSheet>
+
+      {/* Move Passenger Confirmation Modal */}
+      <BottomSheet
+        open={moveConfirm !== null}
+        onClose={() => setMoveConfirm(null)}
+        title="Mover Pasajero de Vehículo"
+        subtitle={moveConfirm?.nombre}
+      >
+        {moveConfirm && currentVehicle && (
+          <div className="space-y-4">
+            <p className="text-xs text-stone-700 dark:text-stone-300">
+              {moveConfirm.message}
             </p>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-surface-light p-0.5 text-[11px] font-bold shadow-sm dark:bg-surface-dark">
-              <span className="px-2 text-stone-500">Deslizar:</span>
-              {(["IDA", "VUELTA"] as const).map((leg) => (
-                <button
-                  key={leg}
-                  type="button"
-                  onClick={() => setSwipeLeg(leg)}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 transition",
-                    swipeLeg === leg
-                      ? "bg-pine-600 text-white"
-                      : "text-stone-600 hover:text-stone-900 dark:text-stone-300"
-                  )}
-                >
-                  {leg}
-                </button>
-              ))}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMoveConfirm(null)}
+                className="h-10 rounded-xl border border-stone-200 px-4 text-xs font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleAssignPassenger(
+                    moveConfirm.inscripcionId,
+                    moveConfirm.nombre,
+                    true
+                  )
+                }
+                className="h-10 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white hover:bg-pine-700"
+              >
+                Mover a {currentVehicle.nombre}
+              </button>
             </div>
           </div>
         )}
-      </Card>
-
-      {/* Tactile Swipeable Bus Check-In List */}
-      <div className="space-y-2.5">
-        {filteredBus.length === 0 ? (
-          <Card className="py-10 text-center text-sm text-stone-500">
-            No hay pasajeros para los filtros seleccionados.
-          </Card>
-        ) : (
-          filteredBus.map((p) => (
-            <SwipeableBusCard
-              key={p.inscripcion_id}
-              participant={p}
-              swipeLeg={swipeLeg}
-              canEdit={canEditTransport}
-              isSyncingItem={syncingIds.has(p.inscripcion_id)}
-              onSwipeConfirm={handleSwipeConfirm}
-              onSwipeNotBoarded={handleSwipeNotBoarded}
-              onToggleIda={handleToggleIda}
-              onToggleVuelta={handleToggleVuelta}
-            />
-          ))
-        )}
-      </div>
+      </BottomSheet>
     </div>
   );
 }
