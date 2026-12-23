@@ -180,7 +180,7 @@ export function CamperInstallmentSection({
               onChange={(e) => setSelectedTemplateId(e.target.value)}
               className="h-9 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
             >
-              <option value="">Plan general del campamento</option>
+              <option value="">Sin plan de cuotas</option>
               {templates.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.nombre} ({t.cuotas.length} cuota
@@ -283,8 +283,8 @@ export function CamperInstallmentSection({
 
       {cuotas.length === 0 ? (
         <p className="text-xs text-stone-400">
-          Sin plan de cuotas asignado (puedes asignar una plantilla o armar un
-          plan personalizado).
+          Sin plan de cuotas asignado. Podés registrar pagos libres o asignar una
+          plantilla estándar / plan personalizado.
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

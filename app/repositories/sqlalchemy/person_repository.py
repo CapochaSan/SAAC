@@ -43,6 +43,7 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
                 f"No se encontró la persona con id={person.id}."
             )
 
+        model.dni = person.dni
         model.nombre_completo = person.nombre_completo
         model.fecha_nacimiento = person.fecha_nacimiento
         model.sexo = person.sexo.value

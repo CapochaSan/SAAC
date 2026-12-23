@@ -492,43 +492,6 @@ async def _resolve_installment_plan_for_enrollment(
             ).scalars().all()
             return ("TEMPLATE", tpl.id, tpl.nombre, tpl_rows)
 
-    legacy_rows = (
-        await session.execute(
-            select(EventInstallmentPlanModel)
-            .where(
-                EventInstallmentPlanModel.evento_id == enrollment.evento_id,
-                EventInstallmentPlanModel.template_id.is_(None),
-            )
-            .order_by(
-                EventInstallmentPlanModel.orden.asc(),
-                EventInstallmentPlanModel.fecha_vencimiento.asc(),
-            )
-        )
-    ).scalars().all()
-    if legacy_rows:
-        return ("DEFAULT", None, "Plan general", legacy_rows)
-
-    default_tpl = (
-        await session.execute(
-            select(InstallmentTemplateModel).where(
-                InstallmentTemplateModel.evento_id == enrollment.evento_id,
-                InstallmentTemplateModel.es_default.is_(True),
-            )
-        )
-    ).scalar_one_or_none()
-    if default_tpl is not None:
-        tpl_rows = (
-            await session.execute(
-                select(EventInstallmentPlanModel)
-                .where(EventInstallmentPlanModel.template_id == default_tpl.id)
-                .order_by(
-                    EventInstallmentPlanModel.orden.asc(),
-                    EventInstallmentPlanModel.fecha_vencimiento.asc(),
-                )
-            )
-        ).scalars().all()
-        return ("DEFAULT", default_tpl.id, default_tpl.nombre, tpl_rows)
-
     return ("NONE", None, None, [])
 
 

@@ -87,7 +87,16 @@ async def test_installment_plans_status_and_payment_receipt_pdf(
     )
     assert p3.status_code == 201, p3.text
 
-    # Pay 30,000 -> Cuota 1 PAGADA (20k), Cuota 2 PARCIAL (10k), Cuota 3 VENCIDA (0k)
+    # Initially, without an explicitly assigned plan, the camper has mode NONE and no cuotas
+    initial_plan = await client.get(
+        f"/api/v1/inscriptions/{inscripcion_id}/installment-plan",
+        headers=admin_headers,
+    )
+    assert initial_plan.status_code == 200, initial_plan.text
+    assert initial_plan.json()["mode"] == "NONE"
+    assert initial_plan.json()["cuotas"] == []
+
+    # Pay 30,000 -> free payment before assigning any plan
     pay_resp = await client.post(
         "/api/v1/payments",
         headers=admin_headers,
@@ -104,6 +113,43 @@ async def test_installment_plans_status_and_payment_receipt_pdf(
     payment_id = pay_resp.json()["id"]
     assert pay_resp.json()["cuota_id"] == cuota1_id
     assert pay_resp.json()["concepto"] == "Cuota 1 + adelanto"
+
+    # Without an assigned plan, installment-status is empty
+    status_none = await client.get(
+        f"/api/v1/inscriptions/{inscripcion_id}/installment-status",
+        headers=admin_headers,
+    )
+    assert status_none.status_code == 200, status_none.text
+    assert status_none.json() == []
+
+    # Assign a custom 3-installment plan -> Cuota 1 PAGADA (20k), Cuota 2 PARCIAL (10k), Cuota 3 VENCIDA (0k)
+    assign_custom = await client.put(
+        f"/api/v1/inscriptions/{inscripcion_id}/installment-plan",
+        headers=admin_headers,
+        json={
+            "custom_cuotas": [
+                {
+                    "nombre": "Cuota 1",
+                    "monto": "20000.00",
+                    "fecha_vencimiento": "2025-01-10",
+                    "orden": 1,
+                },
+                {
+                    "nombre": "Cuota 2",
+                    "monto": "20000.00",
+                    "fecha_vencimiento": "2099-02-10",
+                    "orden": 2,
+                },
+                {
+                    "nombre": "Cuota 3",
+                    "monto": "20000.00",
+                    "fecha_vencimiento": "2025-03-10",
+                    "orden": 3,
+                },
+            ]
+        },
+    )
+    assert assign_custom.status_code == 200, assign_custom.text
 
     status_resp = await client.get(
         f"/api/v1/inscriptions/{inscripcion_id}/installment-status",
@@ -205,3 +251,46 @@ async def test_installment_plans_status_and_payment_receipt_pdf(
     assert em_get.status_code == 200, em_get.text
     assert len(em_get.json()["contactos"]) == 1
     assert len(em_get.json()["hospitales"]) == 1
+
+    # Clear installment plan back to NONE
+    clear_plan = await client.put(
+        f"/api/v1/inscriptions/{inscripcion_id}/installment-plan",
+        headers=admin_headers,
+        json={"template_id": None},
+    )
+    assert clear_plan.status_code == 200, clear_plan.text
+    assert clear_plan.json()["mode"] == "NONE"
+    assert clear_plan.json()["cuotas"] == []
+
+    # Edit DNI (normalizes dots) & reject duplicate DNI from another person
+    enr2 = await client.post(
+        "/api/v1/enrollments/",
+        headers=admin_headers,
+        json={
+            "evento_id": event_id,
+            "persona": {
+                "dni": "39999448",
+                "nombre_completo": "Rivara Matías",
+                "fecha_nacimiento": "2008-05-12",
+                "sexo": "M",
+            },
+            "rol_evento": "Acampante",
+        },
+    )
+    assert enr2.status_code == 201, enr2.text
+    enr2_id = enr2.json()["id"]
+
+    upd_dni = await client.put(
+        f"/api/v1/enrollments/{enr2_id}",
+        headers=admin_headers,
+        json={"dni": "49.999.448"},
+    )
+    assert upd_dni.status_code == 200, upd_dni.text
+    assert upd_dni.json()["persona"]["dni"] == "49999448"
+
+    dup_dni = await client.put(
+        f"/api/v1/enrollments/{enr2_id}",
+        headers=admin_headers,
+        json={"dni": "40111222"},
+    )
+    assert dup_dni.status_code == 409, dup_dni.text
