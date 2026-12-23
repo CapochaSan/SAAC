@@ -17,7 +17,7 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import { CamperProfileSheet } from "@/components/modals/CamperProfileSheet";
+import { CamperProfilePage } from "@/pages/CamperProfilePage";
 import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -96,6 +96,8 @@ export function CampersPage() {
   const canManageSami = canManageUsers(effectiveRoles);
   const {
     activeEventId,
+    activeCamperId,
+    setActiveCamperId,
     isOnline,
     setQuickEnrollOpen,
     openQuickPayment,
@@ -127,7 +129,6 @@ export function CampersPage() {
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Edit BottomSheet state
-  const [profileTarget, setProfileTarget] = useState<EnrollmentDTO | null>(null);
   const [editing, setEditing] = useState<EnrollmentDTO | null>(null);
   const [editTab, setEditTab] = useState<EditTab>("personales");
   const [editNombre, setEditNombre] = useState("");
@@ -590,6 +591,17 @@ export function CampersPage() {
 
   return (
     <div className="space-y-5">
+      {activeCamperId !== null && activeEventId !== null ? (
+        <CamperProfilePage
+          eventId={activeEventId}
+          enrollmentId={activeCamperId}
+          enrollment={enrollments.find((e) => e.id === activeCamperId) ?? null}
+          isLoading={isLoading}
+          onBack={() => setActiveCamperId(null)}
+          onEditCamper={canEdit ? openEditSheet : undefined}
+        />
+      ) : (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
@@ -885,7 +897,7 @@ export function CampersPage() {
                   return (
                     <tr
                       key={enr.id}
-                      onClick={() => setProfileTarget(enr)}
+                      onClick={() => setActiveCamperId(enr.id)}
                       className={cn(
                         "cursor-pointer transition hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60",
                         isAbsent && "opacity-70"
@@ -989,7 +1001,10 @@ export function CampersPage() {
                     "opacity-75 border-red-200/80 dark:border-red-900/60"
                 )}
               >
-                <div className="min-w-0">
+                <div
+                  className="min-w-0 cursor-pointer"
+                  onClick={() => setActiveCamperId(enr.id)}
+                >
                   <div className="flex flex-wrap items-center gap-2">
                     <p
                       className={cn(
@@ -1129,6 +1144,8 @@ export function CampersPage() {
             </button>
           </div>
         </Card>
+      )}
+        </>
       )}
 
       {/* Tabbed Edit Camper Sheet */}
@@ -1443,13 +1460,6 @@ export function CampersPage() {
         open={sendSamiModalOpen}
         onClose={() => setSendSamiModalOpen(false)}
         eventId={activeEventId}
-      />
-
-      <CamperProfileSheet
-        enrollment={profileTarget}
-        eventId={activeEventId}
-        onClose={() => setProfileTarget(null)}
-        onEditCamper={openEditSheet}
       />
     </div>
   );

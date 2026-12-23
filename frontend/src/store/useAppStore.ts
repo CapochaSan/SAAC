@@ -10,6 +10,7 @@ interface AppState {
   brandTheme: BrandThemeId;
   activeSection: AppSection;
   activeEventId: number | null;
+  activeCamperId: number | null;
   showArchivedEvents: boolean;
   campOfflineMode: boolean;
   isOnline: boolean;
@@ -31,6 +32,7 @@ interface AppState {
   setTheme: (theme: ThemeMode) => void;
   setBrandTheme: (brandTheme: BrandThemeId) => void;
   setActiveSection: (section: AppSection) => void;
+  setActiveCamperId: (camperId: number | null) => void;
   setSettingsTab: (tab: "apariencia" | "cuenta" | "sami" | "sistema") => void;
   openMyProfile: () => void;
   setActiveEventId: (eventId: number | null) => void;
@@ -58,6 +60,7 @@ export const useAppStore = create<AppState>()(
       brandTheme: "crema-bosque",
       activeSection: "dashboard",
       activeEventId: null,
+      activeCamperId: null,
       showArchivedEvents: false,
       campOfflineMode: false,
       isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -109,11 +112,18 @@ export const useAppStore = create<AppState>()(
           theme: meta.isDark ? "dark" : "light",
         });
       },
-      setActiveSection: (activeSection) => set({ activeSection }),
+      setActiveSection: (activeSection) =>
+        set({ activeSection, activeCamperId: null }),
+      setActiveCamperId: (activeCamperId) => set({ activeCamperId }),
       setSettingsTab: (settingsTab) => set({ settingsTab }),
       openMyProfile: () =>
-        set({ activeSection: "settings", settingsTab: "cuenta" }),
-      setActiveEventId: (activeEventId) => set({ activeEventId }),
+        set({
+          activeSection: "settings",
+          settingsTab: "cuenta",
+          activeCamperId: null,
+        }),
+      setActiveEventId: (activeEventId) =>
+        set({ activeEventId, activeCamperId: null }),
       setShowArchivedEvents: (showArchivedEvents) => set({ showArchivedEvents }),
       setCampOfflineMode: (campOfflineMode) => set({ campOfflineMode }),
       setIsOnline: (isOnline) => set({ isOnline }),

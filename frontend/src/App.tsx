@@ -38,6 +38,8 @@ export function App() {
     setActiveSection,
     activeEventId,
     setActiveEventId,
+    activeCamperId,
+    setActiveCamperId,
     showArchivedEvents,
     setIsOnline,
     setPendingMutationsCount,
@@ -109,12 +111,22 @@ export function App() {
       setActiveSection("reports");
       return;
     }
+    const camperDetailMatch = path.match(
+      /^\/events\/(\d+)\/campers\/(\d+)\/?$/
+    );
+    if (camperDetailMatch) {
+      setActiveEventId(Number(camperDetailMatch[1]));
+      setActiveSection("campers");
+      setActiveCamperId(Number(camperDetailMatch[2]));
+      return;
+    }
     const campersMatch = path.match(/^\/events\/(\d+)\/campers\/?$/);
     if (campersMatch) {
       setActiveEventId(Number(campersMatch[1]));
       setActiveSection("campers");
+      setActiveCamperId(null);
     }
-  }, [setActiveEventId, setActiveSection]);
+  }, [setActiveCamperId, setActiveEventId, setActiveSection]);
 
   useEffect(() => {
     if (ssoStatus !== "idle") return;
@@ -128,12 +140,14 @@ export function App() {
     } else if (activeSection === "reports" && activeEventId) {
       targetPath = `/events/${activeEventId}/reports`;
     } else if (activeSection === "campers" && activeEventId) {
-      targetPath = `/events/${activeEventId}/campers`;
+      targetPath = activeCamperId
+        ? `/events/${activeEventId}/campers/${activeCamperId}`
+        : `/events/${activeEventId}/campers`;
     }
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, "", targetPath);
     }
-  }, [activeEventId, activeSection]);
+  }, [activeCamperId, activeEventId, activeSection, ssoStatus]);
 
   const { flushPendingMutations } = useOfflineSync();
   const { data: events = [], isFetched: eventsFetched } = useEventsQuery(
