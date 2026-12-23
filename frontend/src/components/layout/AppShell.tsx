@@ -86,6 +86,7 @@ export function AppShell({ children }: AppShellProps) {
     triggerNewSubgroupModal,
     openMyProfile,
   } = useAppStore();
+  const mobilePagerMode = useAppStore((s) => s.mobilePagerCount > 0);
 
   const { data: events = [] } = useEventsQuery(Boolean(user));
   const { isSyncing, toggleCampOfflineMode, flushPendingMutations } =
@@ -582,9 +583,21 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         {/* Page Container */}
-        <main className="ios-main-bottom-space mx-auto w-full max-w-7xl flex-1 px-4 py-3 sm:px-6 md:py-5">
+        <main
+          className={cn(
+            "mx-auto w-full max-w-7xl flex-1 sm:px-6 md:py-5",
+            mobilePagerMode
+              ? "max-md:overflow-hidden max-md:p-0 max-md:pb-0 md:ios-main-bottom-space"
+              : "ios-main-bottom-space px-4 py-3"
+          )}
+        >
           {isOfflineSession && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-100">
+            <div
+              className={cn(
+                "mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-100",
+                mobilePagerMode && "max-md:mx-4 max-md:mt-2 max-md:mb-2"
+              )}
+            >
               <div className="flex items-center gap-2">
                 <WifiOff className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
                 <span>

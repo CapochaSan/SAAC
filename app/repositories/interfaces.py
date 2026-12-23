@@ -95,6 +95,10 @@ class UserRepositoryInterface(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def delete_user(self, user_id: int) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
     async def get_roles_by_names(
         self, role_names: Sequence[RoleName]
     ) -> List[RoleEntity]:

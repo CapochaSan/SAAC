@@ -24,8 +24,7 @@ import {
 } from "@/components/mobile/FilterBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/Card";
@@ -363,14 +362,6 @@ export function ReportsAnalyticsPage() {
     setPendingPage(1);
   };
 
-  const reportTabIds = useMemo(
-    () =>
-      canViewFinance
-        ? (["estadisticas", "saldos", "exportaciones"] as const)
-        : (["estadisticas", "exportaciones"] as const),
-    [canViewFinance]
-  );
-
   const handleExport = async (
     reportType: "insurance" | "transport" | "subgroups" | "financial",
     format: "pdf" | "xlsx"
@@ -408,58 +399,10 @@ export function ReportsAnalyticsPage() {
     Math.max(0, toNumber(summary?.porcentaje_ejecucion_presupuesto ?? 0))
   );
 
-  return (
-    <div className="space-y-5">
-      {/* Header */}
-      <MobilePageHeader title="Reportes" />
-
-      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
-        <div className="flex items-center gap-3">
-          <BrandLogo variant="compact" />
-          <div>
-          <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            <BarChart3 className="h-5 w-5 text-pine-600 dark:text-pine-400" />
-            Reportes
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Gráficos de gastos, ingresos, cuentas pendientes y descargas en PDF
-            y Excel
-          </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Single-row underline tabs */}
-      <SegmentedTabs
-        ariaLabel="Secciones de reportes"
-        value={reportsTab}
-        onChange={setReportsTab}
-        tabs={
-          canViewFinance
-            ? [
-                { id: "estadisticas", label: "Estadísticas" },
-                {
-                  id: "saldos",
-                  label: "Saldos",
-                  count: pendingData?.total_pendientes ?? 0,
-                },
-                { id: "exportaciones", label: "Seguro" },
-              ]
-            : [
-                { id: "estadisticas", label: "Estadísticas" },
-                { id: "exportaciones", label: "Seguro" },
-              ]
-        }
-      />
-
-      <SwipeableTabPanel
-        tabs={reportTabIds}
-        activeTab={reportsTab}
-        onChange={setReportsTab}
-        className="space-y-4"
-      >
+  const renderReportsTabContent = (tabId: "estadisticas" | "saldos" | "exportaciones") => (
+    <div className="space-y-4">
       {/* TAB 3: PLANILLA DEL SEGURO Y EXPORTACIONES */}
-      {reportsTab === "exportaciones" && (
+      {tabId === "exportaciones" && (
       <div className="space-y-4">
       <Card className="p-4">
         <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -523,7 +466,7 @@ export function ReportsAnalyticsPage() {
       )}
 
       {/* TAB 1: REPORTES Y ESTADÍSTICAS */}
-      {reportsTab === "estadisticas" && (
+      {tabId === "estadisticas" && (
         <div className="space-y-4">
           <Card className="space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -632,7 +575,7 @@ export function ReportsAnalyticsPage() {
       )}
 
       {/* Financial Analytics Suite */}
-      {reportsTab === "estadisticas" && canViewFinance && summary && (
+      {tabId === "estadisticas" && canViewFinance && summary && (
         <>
           {/* Global Budget Progress Card */}
           <Card className="p-5">
@@ -716,7 +659,7 @@ export function ReportsAnalyticsPage() {
       )}
 
       {/* TAB 2: SALDOS PENDIENTES */}
-      {reportsTab === "saldos" && canViewFinance && (
+      {tabId === "saldos" && canViewFinance && (
         <div className="space-y-3 md:space-y-0">
           {/* Mobile 1-row search + FilterBottomSheet */}
           <div className="space-y-2 md:hidden">
@@ -1007,7 +950,7 @@ export function ReportsAnalyticsPage() {
       )}
 
       {/* Collapsible Official Insurance Roster Preview */}
-      {reportsTab === "exportaciones" && canViewLogistics && (
+      {tabId === "exportaciones" && canViewLogistics && (
         <Card padded={false} className="overflow-hidden">
           <button
             type="button"
@@ -1104,7 +1047,70 @@ export function ReportsAnalyticsPage() {
           )}
         </Card>
       )}
-      </SwipeableTabPanel>
+    </div>
+  );
+
+  return (
+    <div>
+      <SwipeableTabPager
+        ariaLabel="Secciones de reportes"
+        activeTabId={reportsTab}
+        onTabChange={setReportsTab}
+        headerSlot={
+          <div className="space-y-2 pb-2 md:space-y-0 md:pb-0">
+            <MobilePageHeader title="Reportes" />
+
+            <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+              <div className="flex items-center gap-3">
+                <BrandLogo variant="compact" />
+                <div>
+                  <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                    <BarChart3 className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+                    Reportes
+                  </h2>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Gráficos de gastos, ingresos, cuentas pendientes y descargas en PDF
+                    y Excel
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+        tabs={
+          canViewFinance
+            ? [
+                {
+                  id: "estadisticas",
+                  label: "Estadísticas",
+                  render: () => renderReportsTabContent("estadisticas"),
+                },
+                {
+                  id: "saldos",
+                  label: "Saldos",
+                  count: pendingData?.total_pendientes ?? 0,
+                  render: () => renderReportsTabContent("saldos"),
+                },
+                {
+                  id: "exportaciones",
+                  label: "Seguro",
+                  render: () => renderReportsTabContent("exportaciones"),
+                },
+              ]
+            : [
+                {
+                  id: "estadisticas",
+                  label: "Estadísticas",
+                  render: () => renderReportsTabContent("estadisticas"),
+                },
+                {
+                  id: "exportaciones",
+                  label: "Seguro",
+                  render: () => renderReportsTabContent("exportaciones"),
+                },
+              ]
+        }
+      />
 
       <BottomSheet
         open={busModalOpen}

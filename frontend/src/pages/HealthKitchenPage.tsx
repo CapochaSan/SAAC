@@ -26,8 +26,7 @@ import {
 } from "@/components/mobile/FilterBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { PageCardsSkeleton } from "@/components/ui/Skeleton";
@@ -306,98 +305,81 @@ export function HealthKitchenPage() {
   ];
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      <MobilePageHeader
-        title="Salud y Cocina"
-        overflowTitle="Exportar Salud y Cocina"
-        overflowActions={[
-          {
-            id: "hk-pdf",
-            label: "Exportar Cocina PDF",
-            description: "Planilla imprimible de dietas y alergias",
-            icon: FileText,
-            tone: "terracotta",
-            onClick: () => void handleExportKitchen("pdf"),
-          },
-          {
-            id: "hk-xlsx",
-            label: "Exportar Cocina Excel",
-            description: "Archivo .xlsx de restricciones alimentarias",
-            icon: FileSpreadsheet,
-            tone: "pine",
-            onClick: () => void handleExportKitchen("xlsx"),
-          },
-        ]}
-      />
-
-      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
-        <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            Fichas Médicas y Cocina
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Fichas médicas y alertas alimentarias disponibles incluso sin conexión
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleExportKitchen("pdf")}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
-          >
-            <Download className="h-3.5 w-3.5 text-red-600" strokeWidth={1.75} />
-            Cocina PDF
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportKitchen("xlsx")}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
-          >
-            <Download className="h-3.5 w-3.5 text-emerald-700" strokeWidth={1.75} />
-            Cocina Excel
-          </button>
-        </div>
-      </div>
-
-      {/* Single-row underline tabs */}
-      <SegmentedTabs
+    <div>
+      <SwipeableTabPager
         ariaLabel="Secciones de Salud y Cocina"
-        value={healthTab}
-        onChange={setHealthTab}
+        activeTabId={healthTab}
+        onTabChange={setHealthTab}
+        headerSlot={
+          <div className="space-y-2 pb-2 md:space-y-0 md:pb-0">
+            <MobilePageHeader
+              title="Salud y Cocina"
+              overflowTitle="Exportar Salud y Cocina"
+              overflowActions={[
+                {
+                  id: "hk-pdf",
+                  label: "Exportar Cocina PDF",
+                  description: "Planilla imprimible de dietas y alergias",
+                  icon: FileText,
+                  tone: "terracotta",
+                  onClick: () => void handleExportKitchen("pdf"),
+                },
+                {
+                  id: "hk-xlsx",
+                  label: "Exportar Cocina Excel",
+                  description: "Archivo .xlsx de restricciones alimentarias",
+                  icon: FileSpreadsheet,
+                  tone: "pine",
+                  onClick: () => void handleExportKitchen("xlsx"),
+                },
+              ]}
+            />
+
+            <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+              <div>
+                <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                  Fichas Médicas y Cocina
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Fichas médicas y alertas alimentarias disponibles incluso sin conexión
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportKitchen("pdf")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+                >
+                  <Download className="h-3.5 w-3.5 text-red-600" strokeWidth={1.75} />
+                  Cocina PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportKitchen("xlsx")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-700" strokeWidth={1.75} />
+                  Cocina Excel
+                </button>
+              </div>
+            </div>
+          </div>
+        }
         tabs={[
           {
             id: "cocina",
             label: "Cocina",
             count: kitchenData?.total_con_restricciones_o_menu_especial ?? 0,
             icon: <Utensils className="h-3.5 w-3.5" strokeWidth={1.75} />,
-          },
-          {
-            id: "fichas",
-            label: "Fichas",
-            count: medicalData?.items.length ?? 0,
-            icon: <HeartPulse className="h-3.5 w-3.5" strokeWidth={1.75} />,
-          },
-          {
-            id: "emergencias",
-            label: "Emergencias",
-            icon: <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />,
-          },
-        ]}
-      />
-
-      <SwipeableTabPanel
-        tabs={["cocina", "fichas", "emergencias"] as const}
-        activeTab={healthTab}
-        onChange={setHealthTab}
-        className="space-y-4 md:space-y-5"
-      >
-      {/* TAB 1: ALERTAS Y COCINA */}
-      {healthTab === "cocina" && (
-        <>
+            render: () => (
+        <div className="space-y-4">
           {/* Mobile compact strip + clean divide-y list */}
           <div className="space-y-3 md:hidden">
-            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
+            <div
+              data-no-swipe="true"
+              className="no-scrollbar flex touch-pan-x items-center gap-2 overflow-x-auto overscroll-x-contain pb-0.5"
+            >
               <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--text)]">
                 Total:{" "}
                 <strong className="ml-1">
@@ -548,11 +530,15 @@ export function HealthKitchenPage() {
               </p>
             )}
           </Card>
-        </>
-      )}
-
-      {/* TAB 2: FICHAS MÉDICAS */}
-      {healthTab === "fichas" && (
+        </div>
+            ),
+          },
+          {
+            id: "fichas",
+            label: "Fichas",
+            count: medicalData?.items.length ?? 0,
+            icon: <HeartPulse className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
       <div className="space-y-4 md:space-y-5">
       {/* Mobile Search + FilterSheet */}
       <div className="space-y-2 md:hidden">
@@ -830,10 +816,13 @@ export function HealthKitchenPage() {
         </>
       )}
       </div>
-      )}
-
-      {/* TAB 3: EMERGENCIAS Y HOSPITALES */}
-      {healthTab === "emergencias" && (
+            ),
+          },
+          {
+            id: "emergencias",
+            label: "Emergencias",
+            icon: <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {/* Contactos de Emergencia */}
           <Card className="space-y-4 p-5">
@@ -1095,8 +1084,10 @@ export function HealthKitchenPage() {
             </form>
           </Card>
         </div>
-      )}
-      </SwipeableTabPanel>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

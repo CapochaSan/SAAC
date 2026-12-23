@@ -13,8 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
@@ -87,41 +86,33 @@ export function SettingsPage() {
   const currentTheme = getBrandTheme(brandTheme);
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      <MobilePageHeader title="Configuración" />
-
-      <div className="hidden md:block">
-        <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-          <Settings className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
-          Configuración de SAAC
-        </h2>
-        <p className="text-xs text-stone-500 dark:text-stone-400">
-          Identidad visual, cuenta personal, integración SAMI y estado del
-          sistema
-        </p>
-      </div>
-
-      {/* Single-row underline tabs (same pattern as the rest of SAAC) */}
-      <SegmentedTabs
+    <div>
+      <SwipeableTabPager
         ariaLabel="Secciones de configuración de SAAC"
-        value={activeTab}
-        onChange={setActiveTab}
+        activeTabId={activeTab}
+        onTabChange={setActiveTab}
+        headerSlot={
+          <div className="space-y-2 pb-2 md:space-y-0 md:pb-0">
+            <MobilePageHeader title="Configuración" />
+
+            <div className="hidden md:block">
+              <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                <Settings className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                Configuración de SAAC
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Identidad visual, cuenta personal, integración SAMI y estado del
+                sistema
+              </p>
+            </div>
+          </div>
+        }
         tabs={[
-          { id: "apariencia", label: "Apariencia", icon: <Palette className="h-3.5 w-3.5" strokeWidth={1.75} /> },
-          { id: "cuenta", label: "Mi Cuenta", icon: <User className="h-3.5 w-3.5" strokeWidth={1.75} /> },
-          { id: "sami", label: "Integración SAMI", icon: <Link2 className="h-3.5 w-3.5" strokeWidth={1.75} /> },
-          { id: "sistema", label: "Sistema", icon: <Tent className="h-3.5 w-3.5" strokeWidth={1.75} /> },
-        ]}
-      />
-
-      <SwipeableTabPanel
-        tabs={["apariencia", "cuenta", "sami", "sistema"] as const}
-        activeTab={activeTab}
-        onChange={setActiveTab}
-      >
-
-      {/* Tab 1: Apariencia y Tema */}
-      {activeTab === "apariencia" && (
+          {
+            id: "apariencia",
+            label: "Apariencia",
+            icon: <Palette className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
         <Card className="space-y-3.5 p-3.5 md:space-y-4 md:p-5">
           <div>
             <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
@@ -243,10 +234,13 @@ export function SettingsPage() {
             })}
           </div>
         </Card>
-      )}
-
-      {/* Tab 2: Mi Cuenta */}
-      {activeTab === "cuenta" && (
+            ),
+          },
+          {
+            id: "cuenta",
+            label: "Mi Cuenta",
+            icon: <User className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
         <Card className="space-y-4 p-5">
           <div className="flex flex-wrap items-center gap-4">
             {user?.avatar_url ? (
@@ -292,10 +286,13 @@ export function SettingsPage() {
             </div>
           </div>
         </Card>
-      )}
-
-      {/* Tab 3: Integración SAMI */}
-      {activeTab === "sami" && (
+            ),
+          },
+          {
+            id: "sami",
+            label: "Integración SAMI",
+            icon: <Link2 className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
         <Card className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -378,10 +375,13 @@ export function SettingsPage() {
             </div>
           ) : null}
         </Card>
-      )}
-
-      {/* Tab 4: Sistema / Campamento activo */}
-      {activeTab === "sistema" && (
+            ),
+          },
+          {
+            id: "sistema",
+            label: "Sistema",
+            icon: <Tent className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card className="space-y-3 p-5">
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
@@ -451,8 +451,10 @@ export function SettingsPage() {
             </div>
           </Card>
         </div>
-      )}
-      </SwipeableTabPanel>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

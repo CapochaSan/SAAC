@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Sequence
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,7 +14,18 @@ from app.repositories.sqlalchemy.mappers import (
     role_model_to_entity,
     user_model_to_entity,
 )
-from app.repositories.sqlalchemy.models import RoleModel, UserModel
+from app.models.event_access import EventInvitationModel, UserEventRoleModel
+from app.models.financial import ExpenseTransactionModel
+from app.repositories.sqlalchemy.models import (
+    EnrollmentModel,
+    EventModel,
+    OfferingAssignmentModel,
+    OfferingFundModel,
+    PaymentModel,
+    RoleModel,
+    SalesCreditModel,
+    UserModel,
+)
 
 DEFAULT_ROLE_DESCRIPTIONS: Dict[RoleName, str] = {
     RoleName.ADMIN: "Administrador general del sistema SAAC",
@@ -210,6 +221,76 @@ class SQLAlchemyUserRepository(UserRepositoryInterface):
         await self._session.flush()
         await self._session.refresh(model, attribute_names=["roles"])
         return user_model_to_entity(model)
+
+    async def delete_user(self, user_id: int) -> None:
+        stmt = (
+            select(UserModel)
+            .options(selectinload(UserModel.roles))
+            .where(UserModel.id == user_id)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
+        if model is None:
+            raise EntityNotFoundError(
+                f"No se encontró el usuario con id={user_id}."
+            )
+
+        # Nullify historical foreign keys so deletion never fails with IntegrityError
+        await self._session.execute(
+            update(EventModel)
+            .where(EventModel.creado_por_id == user_id)
+            .values(creado_por_id=None)
+        )
+        await self._session.execute(
+            update(EnrollmentModel)
+            .where(EnrollmentModel.tarifa_override_por_id == user_id)
+            .values(tarifa_override_por_id=None)
+        )
+        await self._session.execute(
+            update(PaymentModel)
+            .where(PaymentModel.registrado_por_id == user_id)
+            .values(registrado_por_id=None)
+        )
+        await self._session.execute(
+            update(SalesCreditModel)
+            .where(SalesCreditModel.registrado_por_id == user_id)
+            .values(registrado_por_id=None)
+        )
+        await self._session.execute(
+            update(OfferingFundModel)
+            .where(OfferingFundModel.registrado_por_id == user_id)
+            .values(registrado_por_id=None)
+        )
+        await self._session.execute(
+            update(OfferingAssignmentModel)
+            .where(OfferingAssignmentModel.asignado_por_id == user_id)
+            .values(asignado_por_id=None)
+        )
+        await self._session.execute(
+            update(ExpenseTransactionModel)
+            .where(ExpenseTransactionModel.created_by_id == user_id)
+            .values(created_by_id=None)
+        )
+        await self._session.execute(
+            update(UserEventRoleModel)
+            .where(UserEventRoleModel.invitado_por_id == user_id)
+            .values(invitado_por_id=None)
+        )
+        await self._session.execute(
+            update(EventInvitationModel)
+            .where(EventInvitationModel.invitado_por_id == user_id)
+            .values(invitado_por_id=None)
+        )
+
+        # Remove owned event-access link rows explicitly (SQLite FK safety)
+        await self._session.execute(
+            delete(UserEventRoleModel).where(UserEventRoleModel.user_id == user_id)
+        )
+
+        # Clear secondary user_roles rows via ORM to avoid StaleDataError
+        model.roles.clear()
+        await self._session.delete(model)
+        await self._session.flush()
 
     async def get_roles_by_names(
         self, role_names: Sequence[RoleName]

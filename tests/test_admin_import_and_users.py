@@ -157,3 +157,101 @@ async def test_users_crud_and_excel_import_workflow(client: AsyncClient) -> None
     assert report2["personas_creadas"] == 0
     assert report2["personas_actualizadas"] == 65
     assert report2["registros_financieros_cargados"] == 0
+
+
+@pytest.mark.asyncio
+async def test_delete_user_guards_and_fk_safety(
+    client: AsyncClient, session_factory
+) -> None:
+    admin_token = await _login(client, "admin_test", "Password123!")
+    profe_token = await _login(client, "profe_test", "Password123!")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    profe_headers = {"Authorization": f"Bearer {profe_token}"}
+
+    me_admin = (await client.get("/api/v1/auth/me", headers=admin_headers)).json()
+    admin_id = me_admin["id"]
+
+    # 1. Create a second active admin so we can test both self-delete & last-admin guards
+    second_admin_resp = await client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={
+            "nombre_completo": "Admin Temporal",
+            "email": "admin.temp@saac.org",
+            "password": "TempPassword123!",
+            "roles": ["Admin"],
+        },
+    )
+    assert second_admin_resp.status_code == 201
+    second_admin_id = second_admin_resp.json()["id"]
+    second_admin_token = await _login(client, "admin.temp@saac.org", "TempPassword123!")
+    second_admin_headers = {"Authorization": f"Bearer {second_admin_token}"}
+
+    # 2. RBAC: non-admin cannot delete users
+    assert (
+        await client.delete(f"/api/v1/users/{second_admin_id}", headers=profe_headers)
+    ).status_code == 403
+
+    # 3. Guard: admin cannot delete their own account
+    self_del = await client.delete(
+        f"/api/v1/users/{admin_id}", headers=admin_headers
+    )
+    assert self_del.status_code == 400
+    assert "propia cuenta" in self_del.json()["detail"].lower()
+
+    # 4. Create historical records authored by second_admin (event + expense)
+    ev_resp = await client.post(
+        "/api/v1/events",
+        headers=second_admin_headers,
+        json={
+            "nombre": "Campa Guard Test",
+            "año": 2027,
+            "ubicacion": "Predio",
+            "costo_base": "100000.00",
+            "costo_profe": "50000.00",
+            "fecha_inicio": "2027-01-10",
+            "fecha_fin": "2027-01-14",
+        },
+    )
+    assert ev_resp.status_code == 201
+    ev_id = ev_resp.json()["id"]
+
+    exp_resp = await client.post(
+        f"/api/v1/events/{ev_id}/expenses",
+        headers=second_admin_headers,
+        json={
+            "amount": "5000.00",
+            "concept": "Compra prueba",
+            "category": "OTROS",
+            "payment_method": "EFECTIVO",
+            "date": "2027-01-10",
+        },
+    )
+    assert exp_resp.status_code == 201
+
+    # 5. Delete second_admin succeeds (FKs nulified, historical records preserved)
+    del_ok = await client.delete(
+        f"/api/v1/users/{second_admin_id}", headers=admin_headers
+    )
+    assert del_ok.status_code == 204
+
+    users_after = (await client.get("/api/v1/users", headers=admin_headers)).json()["items"]
+    assert all(u["id"] != second_admin_id for u in users_after)
+
+    # Event and expense still exist after deleting creator
+    assert (await client.get(f"/api/v1/events/", headers=admin_headers)).status_code == 200
+    exp_list = (
+        await client.get(f"/api/v1/events/{ev_id}/expenses", headers=admin_headers)
+    ).json()
+    assert exp_list["total_count"] == 1
+    assert exp_list["items"][0]["created_by_id"] is None
+
+    # 6. Guard: last active admin cannot be deleted (test service guard directly too)
+    from app.core.exceptions import BusinessRuleViolationError
+    from app.repositories.sqlalchemy.user_repository import SQLAlchemyUserRepository
+    from app.services.auth_service import AuthService
+
+    async with session_factory() as session:
+        service = AuthService(SQLAlchemyUserRepository(session))
+        with pytest.raises(BusinessRuleViolationError, match="al menos un administrador activo"):
+            await service.delete_user(admin_id, actor_user_id=999999)

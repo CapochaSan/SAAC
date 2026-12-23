@@ -49,8 +49,9 @@ export function ActiveFilterChips({
 
   return (
     <div
+      data-no-swipe="true"
       className={cn(
-        "no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5",
+        "no-scrollbar flex touch-pan-x items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5",
         className
       )}
     >

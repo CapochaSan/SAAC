@@ -22,8 +22,7 @@ import {
   Users,
 } from "lucide-react";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -368,8 +367,8 @@ export function EventSettingsPage() {
     }
   };
 
-  return (
-    <div className="space-y-4 md:space-y-5">
+  const settingsHeader = (
+    <div className="space-y-2 pb-2 md:space-y-0 md:pb-0">
       <MobilePageHeader
         title="Config. Campamento"
         overflowTitle="Acciones del campamento"
@@ -458,41 +457,96 @@ export function EventSettingsPage() {
           </div>
         )}
       </div>
+    </div>
+  );
 
+  const archivedEventsCard = (
+      <Card className="p-5">
+        <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+          <Archive className="h-4 w-4 text-stone-500" />
+          Campamentos Históricos / Archivados ({archivedEvents.length})
+        </h3>
+
+        {archivedEvents.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-stone-200 py-5 text-center text-xs text-stone-400 dark:border-stone-800">
+            No tenés campamentos archivados todavía.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {archivedEvents.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-surface-subtle p-3.5 dark:border-stone-800 dark:bg-surface-darkSubtle sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                    {ev.nombre} ({ev.año})
+                  </p>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    {formatDateAR(ev.fecha_inicio)} al {formatDateAR(ev.fecha_fin)}
+                    {ev.ubicacion ? ` · ${ev.ubicacion}` : ""} · Base{" "}
+                    {formatARS(ev.costo_base)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowArchivedEvents(true);
+                      setActiveEventId(ev.id);
+                    }}
+                    className="rounded-xl border border-stone-200 bg-surface-light px-3 py-1.5 text-xs font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200"
+                  >
+                    Consultar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingStatus}
+                    onClick={() => handleToggleArchive(ev)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-pine-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-pine-700"
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    Reactivar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+  );
+
+  return (
+    <div>
       {!currentEvent ? (
-        <Card className="py-10 text-center text-sm text-stone-500">
-          Seleccioná un campamento en la barra superior o creá uno nuevo para
-          editar su configuración.
-        </Card>
+        <div className="space-y-4">
+          {settingsHeader}
+          <Card className="py-10 text-center text-sm text-stone-500">
+            Seleccioná un campamento en la barra superior o creá uno nuevo para
+            editar su configuración.
+          </Card>
+          {archivedEventsCard}
+        </div>
       ) : (
-        <>
-          {/* Single-row underline tabs */}
-          <SegmentedTabs
-            ariaLabel="Secciones de configuración del campamento"
-            value={settingsTab}
-            onChange={setSettingsTab}
-            tabs={[
-              { id: "general", label: "General" },
-              { id: "importacion", label: "Importación y Sync" },
-              { id: "peligro", label: "Zona de Peligro", tone: "terracotta" },
-            ]}
-          />
+        <SwipeableTabPager
+          ariaLabel="Secciones de configuración del campamento"
+          activeTabId={settingsTab}
+          onTabChange={setSettingsTab}
+          headerSlot={settingsHeader}
+          tabs={[
+            {
+              id: "general",
+              label: "General",
+              render: () => {
+                const ambitoSummary = esGeneralIglesia
+                  ? "Retiro General"
+                  : ministerioNombre.trim() || "Ministerio";
+                const ubicacionSummary = ubicacion.trim() || "Sin predio";
+                const tarifasSummary = costoBase
+                  ? formatARS(Number(costoBase))
+                  : "Sin definir";
 
-          <SwipeableTabPanel
-            tabs={["general", "importacion", "peligro"] as const}
-            activeTab={settingsTab}
-            onChange={setSettingsTab}
-          >
-          {settingsTab === "general" && (() => {
-            const ambitoSummary = esGeneralIglesia
-              ? "Retiro General"
-              : ministerioNombre.trim() || "Ministerio";
-            const ubicacionSummary = ubicacion.trim() || "Sin predio";
-            const tarifasSummary = costoBase
-              ? formatARS(Number(costoBase))
-              : "Sin definir";
-
-            return (
+                return (
               <>
                 {/* Mobile 4-accordion layout (< md) */}
                 <form
@@ -1081,10 +1135,13 @@ export function EventSettingsPage() {
             </form>
                 </Card>
               </>
-            );
-          })()}
-
-          {settingsTab === "importacion" && (
+                );
+              },
+            },
+            {
+              id: "importacion",
+              label: "Importación y Sync",
+              render: () => (
           <div className="space-y-4">
           {canManageSami && (
             <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
@@ -1293,9 +1350,13 @@ export function EventSettingsPage() {
             </div>
           </Card>
           </div>
-          )}
-
-          {settingsTab === "peligro" && (
+              ),
+            },
+            {
+              id: "peligro",
+              label: "Zona de Peligro",
+              tone: "terracotta" as const,
+              render: () => (
           <div className="space-y-4">
           {/* Archive / Restore Card */}
           <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between md:p-5">
@@ -1367,66 +1428,15 @@ export function EventSettingsPage() {
               </button>
             </div>
           </Card>
+          {archivedEventsCard}
           </div>
-          )}
-          </SwipeableTabPanel>
-        </>
+              ),
+            },
+          ]}
+        />
       )}
 
-      {/* Historical / Archived Camps Section */}
-      <Card className="p-5">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-          <Archive className="h-4 w-4 text-stone-500" />
-          Campamentos Históricos / Archivados ({archivedEvents.length})
-        </h3>
-
-        {archivedEvents.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-stone-200 py-5 text-center text-xs text-stone-400 dark:border-stone-800">
-            No tenés campamentos archivados todavía.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {archivedEvents.map((ev) => (
-              <div
-                key={ev.id}
-                className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-surface-subtle p-3.5 dark:border-stone-800 dark:bg-surface-darkSubtle sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                    {ev.nombre} ({ev.año})
-                  </p>
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
-                    {formatDateAR(ev.fecha_inicio)} al {formatDateAR(ev.fecha_fin)}
-                    {ev.ubicacion ? ` · ${ev.ubicacion}` : ""} · Base{" "}
-                    {formatARS(ev.costo_base)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowArchivedEvents(true);
-                      setActiveEventId(ev.id);
-                    }}
-                    className="rounded-xl border border-stone-200 bg-surface-light px-3 py-1.5 text-xs font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200"
-                  >
-                    Consultar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={togglingStatus}
-                    onClick={() => handleToggleArchive(ev)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-pine-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-pine-700"
-                  >
-                    <ArchiveRestore className="h-3.5 w-3.5" />
-                    Reactivar
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+      {/* Permanent Delete Confirmation BottomSheet */}
 
       {/* Excel Import Summary Modal */}
       <BottomSheet

@@ -19,6 +19,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { CamperInstallmentSection } from "@/components/finance/CamperInstallmentSection";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PaymentStatusBadge, StatusBadge } from "@/components/ui/StatusBadge";
@@ -263,125 +264,106 @@ export function CamperProfilePage({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Back navigation */}
-      <div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-stone-600 transition hover:text-pine-700 dark:text-stone-400 dark:hover:text-pine-300 md:min-h-0"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Volver a Campamentistas
-        </button>
-      </div>
-
-      {/* SAMI-style Header Card */}
-      <Card className="p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-2xl">
-                {person?.nombre_completo ?? `Inscripción #${enrollment.id}`}
-              </h1>
-              <StatusBadge label={enrollment.rol_evento} variant="neutral" />
-              <StatusBadge
-                label={isAbsent ? "No asiste" : "Asiste"}
-                variant={isAbsent ? "danger" : "pine"}
-              />
-              <StatusBadge
-                label={isSamiLinked ? "Vinculado SAMI" : "Sin vínculo SAMI"}
-                variant={isSamiLinked ? "pine" : "neutral"}
-                icon={<Link2 className="h-3 w-3" />}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600 dark:text-stone-400">
-              <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold tabular-nums dark:bg-surface-darkSubtle">
-                {hasRealDni ? `DNI ${formatDNI(person?.dni ?? "")}` : "Sin DNI"}
-              </span>
-              {age !== null && (
-                <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold tabular-nums dark:bg-surface-darkSubtle">
-                  {age} años
-                </span>
-              )}
-              {teamName && (
-                <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold dark:bg-surface-darkSubtle">
-                  Equipo: {teamName}
-                </span>
-              )}
-              {roomName && (
-                <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold dark:bg-surface-darkSubtle">
-                  Habitación: {roomName}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            {whatsAppUrl && (
-              <a
-                href={whatsAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 md:h-10"
-              >
-                <MessageCircle className="h-4 w-4" />
-                WhatsApp
-              </a>
-            )}
-            {onEditCamper && (
+    <div>
+      <SwipeableTabPager
+        ariaLabel="Secciones de la ficha"
+        activeTabId={tab}
+        onTabChange={setTab}
+        headerSlot={
+          <div className="space-y-2.5 pb-2 md:space-y-4 md:pb-0">
+            {/* Back navigation */}
+            <div>
               <button
                 type="button"
-                onClick={() => onEditCamper(enrollment)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 md:h-10"
+                onClick={onBack}
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-bold text-stone-600 transition hover:text-pine-700 dark:text-stone-400 dark:hover:text-pine-300 md:min-h-0"
               >
-                <Edit3 className="h-4 w-4" />
-                Editar datos
+                <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+                Volver a Campamentistas
               </button>
-            )}
+            </div>
+
+            {/* SAMI-style Header Card */}
+            <Card className="p-3.5 md:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between md:gap-4">
+                <div className="min-w-0 space-y-1.5 md:space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
+                    <h1 className="text-[18px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 md:text-2xl">
+                      {person?.nombre_completo ?? `Inscripción #${enrollment.id}`}
+                    </h1>
+                    <StatusBadge label={enrollment.rol_evento} variant="neutral" />
+                    <StatusBadge
+                      label={isAbsent ? "No asiste" : "Asiste"}
+                      variant={isAbsent ? "danger" : "pine"}
+                    />
+                    <span className="hidden sm:inline-flex">
+                      <StatusBadge
+                        label={isSamiLinked ? "Vinculado SAMI" : "Sin vínculo SAMI"}
+                        variant={isSamiLinked ? "pine" : "neutral"}
+                        icon={<Link2 className="h-3 w-3" />}
+                      />
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400 md:gap-2">
+                    <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2 py-0.5 font-semibold tabular-nums dark:bg-surface-darkSubtle md:px-2.5 md:py-1">
+                      {hasRealDni ? `DNI ${formatDNI(person?.dni ?? "")}` : "Sin DNI"}
+                    </span>
+                    {age !== null && (
+                      <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2 py-0.5 font-semibold tabular-nums dark:bg-surface-darkSubtle md:px-2.5 md:py-1">
+                        {age} años
+                      </span>
+                    )}
+                    {teamName && (
+                      <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2 py-0.5 font-semibold dark:bg-surface-darkSubtle md:px-2.5 md:py-1">
+                        Equipo: {teamName}
+                      </span>
+                    )}
+                    {roomName && (
+                      <span className="hidden items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold dark:bg-surface-darkSubtle sm:inline-flex">
+                        Habitación: {roomName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:items-center">
+                  {whatsAppUrl && (
+                    <a
+                      href={whatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 md:h-10 md:px-4"
+                    >
+                      <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
+                      WhatsApp
+                    </a>
+                  )}
+                  {onEditCamper && (
+                    <button
+                      type="button"
+                      onClick={() => onEditCamper(enrollment)}
+                      className={cn(
+                        "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white transition hover:bg-pine-700 md:h-10 md:px-4",
+                        !whatsAppUrl && "col-span-2"
+                      )}
+                    >
+                      <Edit3 className="h-4 w-4" strokeWidth={1.75} />
+                      Editar datos
+                    </button>
+                  )}
+                </div>
+              </div>
+            </Card>
           </div>
-        </div>
-      </Card>
-
-      {/* Underline Tabs (SAMI style) */}
-      <div className="border-b border-stone-200 dark:border-stone-800">
-        <nav
-          className="no-scrollbar -mb-px flex gap-4 overflow-x-auto sm:gap-6"
-          aria-label="Secciones de la ficha"
-        >
-          {(
-            [
-              { id: "datos", label: "Datos y Logística", short: "Datos", icon: User },
-              { id: "salud", label: "Salud y Contacto", short: "Salud", icon: HeartPulse },
-              { id: "cuenta", label: "Cuenta y Financiación", short: "Cuenta", icon: Wallet },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1 py-2.5 text-xs font-bold transition sm:gap-2",
-                  active
-                    ? "border-pine-600 text-pine-700 dark:border-pine-400 dark:text-pine-300"
-                    : "border-transparent text-stone-500 hover:border-stone-300 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                <span className="sm:hidden">{t.short}</span>
-                <span className="hidden sm:inline">{t.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
-
-      {/* TAB 1: DATOS Y LOGÍSTICA */}
-      {tab === "datos" && (
+        }
+        tabs={[
+          {
+            id: "datos",
+            label: "Datos y Logística",
+            shortLabel: "Datos",
+            icon: <User className="h-4 w-4 shrink-0" strokeWidth={1.75} />,
+            render: () => (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card className="space-y-4 p-5 text-xs">
             <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-stone-500">
@@ -530,10 +512,14 @@ export function CamperProfilePage({
             </Card>
           </div>
         </div>
-      )}
-
-      {/* TAB 2: SALUD Y CONTACTO */}
-      {tab === "salud" && (
+            ),
+          },
+          {
+            id: "salud",
+            label: "Salud y Contacto",
+            shortLabel: "Salud",
+            icon: <HeartPulse className="h-4 w-4 shrink-0" strokeWidth={1.75} />,
+            render: () => (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 text-xs">
           <Card className="space-y-3 p-5">
             <div className="flex items-center justify-between gap-2">
@@ -664,10 +650,14 @@ export function CamperProfilePage({
             </div>
           </Card>
         </div>
-      )}
-
-      {/* TAB 3: CUENTA Y FINANCIACIÓN */}
-      {tab === "cuenta" && (
+            ),
+          },
+          {
+            id: "cuenta",
+            label: "Cuenta y Financiación",
+            shortLabel: "Cuenta",
+            icon: <Wallet className="h-4 w-4 shrink-0" strokeWidth={1.75} />,
+            render: () => (
         <div className="space-y-4">
           {statementLoading && !statement ? (
             <Card className="space-y-3 p-5">
@@ -877,7 +867,10 @@ export function CamperProfilePage({
             </Card>
           )}
         </div>
-      )}
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

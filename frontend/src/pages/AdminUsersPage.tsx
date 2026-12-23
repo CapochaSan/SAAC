@@ -10,7 +10,9 @@ import {
   KeyRound,
   MoreHorizontal,
   Search,
+  Shield,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -24,8 +26,7 @@ import {
   type ActiveFilterChip,
 } from "@/components/mobile/FilterBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -177,6 +178,13 @@ export function AdminUsersPage() {
   const [resetTarget, setResetTarget] = useState<UserDTO | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetting, setResetting] = useState(false);
+
+  // Delete User Sheet
+  const [deleteTarget, setDeleteTarget] = useState<UserDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [expandedRolesByUser, setExpandedRolesByUser] = useState<
+    Record<number, boolean>
+  >({});
 
   const { data: usersData, isLoading } = useQuery({
     queryKey: ["admin-users", roleFilter, statusFilter, debouncedSearch],
@@ -345,6 +353,30 @@ export function AdminUsersPage() {
     }
   };
 
+  const confirmDeleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await saacApi.deleteUser(deleteTarget.id);
+      await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      showSnackbar({
+        message: `Usuario "${deleteTarget.nombre_completo}" eliminado de SAAC.`,
+        tone: "success",
+      });
+      setDeleteTarget(null);
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo eliminar el usuario.",
+        tone: "error",
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   if (!isAdmin) {
     return (
       <Card className="p-8 text-center">
@@ -386,57 +418,51 @@ export function AdminUsersPage() {
   };
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      <MobilePageHeader
-        title="Equipo y Usuarios"
-        primaryAction={{
-          label: "Nuevo",
-          icon: UserPlus,
-          onClick: openCreateModal,
-        }}
-      />
-
-      {/* Desktop Header */}
-      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            <ShieldCheck className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
-            Equipo, Usuarios y Roles
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Gestión de cuentas, accesos al campamento y matriz de permisos
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
-        >
-          <UserPlus className="h-4 w-4" strokeWidth={1.75} />
-          Nuevo Usuario
-        </button>
-      </div>
-
-      {/* Single-row underline tabs */}
-      <SegmentedTabs
+    <div>
+      <SwipeableTabPager
         ariaLabel="Secciones de equipo y usuarios"
-        value={activeTab}
-        onChange={setActiveTab}
-        tabs={[
-          { id: "usuarios", label: "Usuarios", count: totalUsers },
-          { id: "accesos", label: "Accesos" },
-          { id: "roles", label: "Roles", count: ROLE_CATALOG.length },
-        ]}
-      />
+        activeTabId={activeTab}
+        onTabChange={setActiveTab}
+        headerSlot={
+          <div className="space-y-3 pb-2 md:space-y-0 md:pb-0">
+            <MobilePageHeader
+              title="Equipo y Usuarios"
+              primaryAction={{
+                label: "Nuevo",
+                icon: UserPlus,
+                onClick: openCreateModal,
+              }}
+            />
 
-      <SwipeableTabPanel
-        tabs={["usuarios", "accesos", "roles"] as const}
-        activeTab={activeTab}
-        onChange={setActiveTab}
-      >
-      {/* Tab 1: Usuarios Activos */}
-      {activeTab === "usuarios" && (
+            {/* Desktop Header */}
+            <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+              <div>
+                <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                  <ShieldCheck className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Equipo, Usuarios y Roles
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Gestión de cuentas, accesos al campamento y matriz de permisos
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
+              >
+                <UserPlus className="h-4 w-4" strokeWidth={1.75} />
+                Nuevo Usuario
+              </button>
+            </div>
+          </div>
+        }
+        tabs={[
+          {
+            id: "usuarios",
+            label: "Usuarios",
+            count: totalUsers,
+            render: () => (
         <div className="space-y-3 md:space-y-4">
           {/* Mobile Search + FilterBottomSheet */}
           <div className="space-y-2 md:hidden">
@@ -561,46 +587,53 @@ export function AdminUsersPage() {
               <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                 {paginatedUsers.map((u) => {
                   const isSelf = currentUser?.id === u.id;
+                  const rolesExpanded = Boolean(expandedRolesByUser[u.id]);
+                  const visibleRoles = rolesExpanded
+                    ? u.roles
+                    : u.roles.slice(0, 2);
+                  const hiddenRolesCount = Math.max(0, u.roles.length - 2);
                   return (
                     <div key={u.id} className="px-3.5 py-3">
-                      <div className="flex items-start gap-3">
-                        {u.avatar_url ? (
-                          <img
-                            src={u.avatar_url}
-                            alt={u.nombre_completo}
-                            className="h-10 w-10 shrink-0 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pine-600 text-xs font-semibold text-white">
-                            {getInitials(u.nombre_completo)}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <p className="truncate text-[15px] font-medium text-[var(--text)]">
-                              {u.nombre_completo}
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          {u.avatar_url ? (
+                            <img
+                              src={u.avatar_url}
+                              alt={u.nombre_completo}
+                              className="h-9 w-9 shrink-0 rounded-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-pine-600 text-[12px] font-semibold text-white">
+                              {getInitials(u.nombre_completo)}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-[15px] font-medium text-[var(--text)]">
+                                {u.nombre_completo}
+                              </p>
+                              {isSelf && (
+                                <span className="shrink-0 text-[11px] font-medium text-pine-700 dark:text-pine-300">
+                                  (Vos)
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-[12px] text-[var(--text-muted)]">
+                              {u.email}
                             </p>
-                            {isSelf && (
-                              <span className="shrink-0 text-[11px] font-medium text-pine-700 dark:text-pine-300">
-                                (Vos)
-                              </span>
-                            )}
                           </div>
-                          <p className="truncate text-[13px] text-[var(--text-muted)]">
-                            {u.email}
-                          </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => setMobileManageUser(u)}
                           aria-label={`Gestionar ${u.nombre_completo}`}
-                          className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 text-[12px] font-medium text-[var(--text)]"
+                          className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text)]"
                         >
                           <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} />
                         </button>
                       </div>
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-[52px]">
-                        {u.roles.map((r) => {
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[46px]">
+                        {visibleRoles.map((r) => {
                           const meta = getRoleMeta(r.nombre);
                           return (
                             <span
@@ -611,6 +644,21 @@ export function AdminUsersPage() {
                             </span>
                           );
                         })}
+                        {hiddenRolesCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedRolesByUser((prev) => ({
+                                ...prev,
+                                [u.id]: !prev[u.id],
+                              }))
+                            }
+                            aria-expanded={rolesExpanded}
+                            className="inline-flex min-h-[26px] items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[11px] font-semibold tabular-nums text-[var(--text-muted)] transition hover:text-[var(--text)]"
+                          >
+                            {rolesExpanded ? "Menos" : `+${hiddenRolesCount}`}
+                          </button>
+                        )}
                         <span
                           className={cn(
                             "inline-flex items-center gap-1 text-[11px] font-medium",
@@ -802,7 +850,7 @@ export function AdminUsersPage() {
                                     className={cn(
                                       "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
                                       u.activo
-                                        ? "text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
+                                        ? "text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
                                         : "text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
                                     )}
                                   >
@@ -817,6 +865,19 @@ export function AdminUsersPage() {
                                         Activar cuenta
                                       </>
                                     )}
+                                  </button>
+                                  <div className="my-1 border-t border-stone-100 dark:border-stone-800" />
+                                  <button
+                                    type="button"
+                                    disabled={isSelf}
+                                    onClick={() => {
+                                      setOpenMenuUserId(null);
+                                      setDeleteTarget(u);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-300 dark:hover:bg-red-950/40"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Eliminar usuario
                                   </button>
                                 </div>
                               )}
@@ -877,10 +938,12 @@ export function AdminUsersPage() {
             )}
           </Card>
         </div>
-      )}
-
-      {/* Tab 2: Invitaciones / Accesos */}
-      {activeTab === "accesos" && (
+            ),
+          },
+          {
+            id: "accesos",
+            label: "Accesos",
+            render: () => (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card className="flex flex-col justify-between gap-4 p-5">
             <div>
@@ -927,10 +990,13 @@ export function AdminUsersPage() {
             </button>
           </Card>
         </div>
-      )}
-
-      {/* Tab 3: Roles y Permisos */}
-      {activeTab === "roles" && (
+            ),
+          },
+          {
+            id: "roles",
+            label: "Roles",
+            count: ROLE_CATALOG.length,
+            render: () => (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {ROLE_CATALOG.map((role) => (
             <Card key={role.value} className="space-y-3 p-5">
@@ -957,8 +1023,10 @@ export function AdminUsersPage() {
             </Card>
           ))}
         </div>
-      )}
-      </SwipeableTabPanel>
+            ),
+          },
+        ]}
+      />
 
       {/* Mobile User ActionBottomSheet */}
       <ActionBottomSheet
@@ -971,9 +1039,9 @@ export function AdminUsersPage() {
             ? [
                 {
                   id: "edit",
-                  label: "Editar / Cambiar Rol",
+                  label: "Editar roles y permisos",
                   description: "Modificar datos y permisos multi-rol",
-                  icon: Edit3,
+                  icon: Shield,
                   tone: "pine",
                   onClick: () => openEditModal(mobileManageUser),
                 },
@@ -1000,9 +1068,21 @@ export function AdminUsersPage() {
                         ? "Revocar acceso al sistema"
                         : "Restaurar acceso al sistema",
                   icon: mobileManageUser.activo ? UserX : UserCheck,
-                  tone: mobileManageUser.activo ? "danger" : "pine",
+                  tone: mobileManageUser.activo ? "terracotta" : "pine",
                   disabled: currentUser?.id === mobileManageUser.id,
                   onClick: () => setToggleTarget(mobileManageUser),
+                },
+                {
+                  id: "delete",
+                  label: "Eliminar usuario",
+                  description:
+                    currentUser?.id === mobileManageUser.id
+                      ? "No podés eliminar tu propia cuenta"
+                      : "Quitar definitivamente de SAAC",
+                  icon: Trash2,
+                  tone: "danger",
+                  disabled: currentUser?.id === mobileManageUser.id,
+                  onClick: () => setDeleteTarget(mobileManageUser),
                 },
               ]
             : []
@@ -1240,6 +1320,47 @@ export function AdminUsersPage() {
             </button>
           </div>
         </form>
+      </BottomSheet>
+
+      {/* Confirm Delete User BottomSheet */}
+      <BottomSheet
+        open={deleteTarget !== null}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Eliminar usuario de SAAC"
+        subtitle={deleteTarget?.email}
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/75 p-3.5 text-[13px] leading-snug text-red-900 dark:border-red-900/60 dark:bg-red-950/35 dark:text-red-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <p>
+                Vas a eliminar a <strong>{deleteTarget.nombre_completo}</strong> (
+                {deleteTarget.email}). Perderá el acceso a SAAC de forma
+                permanente, sin afectar su cuenta en SAMI ni los registros
+                históricos de campamentos.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-[14px] font-medium text-[var(--text)] disabled:opacity-50 sm:flex-none"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDeleteUser()}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 text-[14px] font-semibold text-white transition hover:bg-red-700 disabled:opacity-60 sm:flex-none"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                {deleting ? "Eliminando..." : "Eliminar usuario"}
+              </button>
+            </div>
+          </div>
+        )}
       </BottomSheet>
     </div>
   );

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { ActionBottomSheet } from "@/components/mobile/ActionBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { PageCardsSkeleton } from "@/components/ui/Skeleton";
@@ -421,60 +421,58 @@ export function TransportPage() {
   }
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <MobilePageHeader
-        title="Transporte"
-        count={vehicles.length}
-        primaryAction={
-          canEdit
-            ? {
-                label: "Nuevo",
-                icon: Plus,
-                onClick: openCreateVehicle,
-              }
-            : undefined
-        }
-      />
-
-      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            <Bus className="h-5 w-5 text-pine-600 dark:text-pine-400" />
-            Transporte
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Gestión multi-vehículo (colectivos, trafics, combis y autos),
-            asignación por tramo y pase de lista
-          </p>
-        </div>
-
-        {canEdit && (
-          <button
-            type="button"
-            onClick={openCreateVehicle}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
-          >
-            <Plus className="h-4 w-4" />
-            Nuevo Transporte
-          </button>
-        )}
-      </div>
-
-      {/* Single-row underline tabs */}
-      <SegmentedTabs
+    <div>
+      <SwipeableTabPager
         ariaLabel="Secciones de transporte"
-        value={activeTab}
-        onChange={setActiveTab}
-        tabs={[
-          { id: "vehiculos", label: "Resumen", count: vehicles.length },
-          { id: "asignacion", label: "Asignación" },
-          { id: "pase", label: "Pase de Lista" },
-        ]}
-      />
+        activeTabId={activeTab}
+        onTabChange={setActiveTab}
+        headerSlot={
+          <div className="space-y-2 pb-2 md:space-y-0 md:pb-0">
+            <MobilePageHeader
+              title="Transporte"
+              count={vehicles.length}
+              primaryAction={
+                canEdit
+                  ? {
+                      label: "Nuevo",
+                      icon: Plus,
+                      onClick: openCreateVehicle,
+                    }
+                  : undefined
+              }
+            />
 
-      {/* Tab 1: Resumen / Vehículos */}
-      {activeTab === "vehiculos" && (
+            <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+              <div>
+                <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                  <Bus className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+                  Transporte
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Gestión multi-vehículo (colectivos, trafics, combis y autos),
+                  asignación por tramo y pase de lista
+                </p>
+              </div>
+
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={openCreateVehicle}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
+                >
+                  <Plus className="h-4 w-4" />
+                  Nuevo Transporte
+                </button>
+              )}
+            </div>
+          </div>
+        }
+        tabs={[
+          {
+            id: "vehiculos",
+            label: "Resumen",
+            count: vehicles.length,
+            render: () => (
         <div className="space-y-4">
           {loadingVehicles ? (
             <PageCardsSkeleton cards={4} />
@@ -933,10 +931,12 @@ export function TransportPage() {
             );
           })()}
         </div>
-      )}
-
-      {/* Tab 2: Asignación de Pasajeros */}
-      {activeTab === "asignacion" && (
+            ),
+          },
+          {
+            id: "asignacion",
+            label: "Asignación",
+            render: () => (
         <div className="space-y-4">
           <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
@@ -1159,10 +1159,12 @@ export function TransportPage() {
             </Card>
           )}
         </div>
-      )}
-
-      {/* Tab 3: Pase de Lista */}
-      {activeTab === "pase" && (
+            ),
+          },
+          {
+            id: "pase",
+            label: "Pase de Lista",
+            render: () => (
         <div className="space-y-4">
           <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
@@ -1322,7 +1324,10 @@ export function TransportPage() {
             </Card>
           )}
         </div>
-      )}
+            ),
+          },
+        ]}
+      />
 
       {/* Create / Edit Vehicle Modal */}
       <BottomSheet

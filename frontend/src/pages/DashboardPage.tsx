@@ -9,7 +9,6 @@ import {
   Wallet,
 } from "lucide-react";
 import { CompactStatRow } from "@/components/mobile/CompactStatRow";
-import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { BentoItem } from "@/components/ui/BentoItem";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -216,8 +215,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <MobilePageHeader title="Inicio" />
-
       <div className="hidden flex-wrap items-end justify-between gap-2 md:flex">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-[var(--text)]">

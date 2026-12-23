@@ -18,8 +18,7 @@ import {
   type ActiveFilterChip,
 } from "@/components/mobile/FilterBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import {
   TEAM_COLOR_PRESETS,
   TeamColorPicker,
@@ -91,6 +90,181 @@ interface PreviousAssignmentSnapshot {
   sexo_permitido?: Sexo | null;
 }
 
+interface SubgroupDimensionPanelProps {
+  eventId: number | null;
+  dimension: TipoGrupo;
+  drafts: DraftGroupMeta[];
+  enrollments: ReturnType<typeof useEventEnrollmentsQuery>["data"];
+  enrollmentsLoading: boolean;
+  sexFilter: "ALL" | Sexo;
+  selectedGroupFilterName: string;
+  groupSearch: string;
+  unifiedMobileQuery: string;
+  groupFilter: "ALL" | "LIBRES" | "LLENOS";
+  canEdit: boolean;
+  searchQuery: string;
+  viewMode: "compact" | "expanded";
+  mobileSubView: "unassigned" | "groups";
+  isBusy: boolean;
+  onAssignMembers: (
+    participants: BoardParticipant[],
+    targetGroupName: string,
+    options?: {
+      es_capitan?: boolean;
+      cupo_maximo?: number | null;
+      color?: string | null;
+      sexo_permitido?: Sexo | null;
+    }
+  ) => void | Promise<boolean>;
+  onRemoveMembers: (participants: BoardParticipant[]) => void | Promise<boolean>;
+  onToggleCaptain: (participant: BoardParticipant, groupName: string) => void;
+  onRenameTeam: (groupName: string) => void;
+}
+
+function SubgroupDimensionPanel({
+  eventId,
+  dimension,
+  drafts,
+  enrollments = [],
+  enrollmentsLoading,
+  sexFilter,
+  selectedGroupFilterName,
+  groupSearch,
+  unifiedMobileQuery,
+  groupFilter,
+  canEdit,
+  searchQuery,
+  viewMode,
+  mobileSubView,
+  isBusy,
+  onAssignMembers,
+  onRemoveMembers,
+  onToggleCaptain,
+  onRenameTeam,
+}: SubgroupDimensionPanelProps) {
+  const { data: subgroupsData, isLoading: subgroupsLoading } =
+    useSubgroupsQuery(eventId, dimension);
+
+  const { columns, unassigned } = useMemo(() => {
+    const serverGroups = subgroupsData?.grupos ?? [];
+    const assignedIds = new Set<number>();
+    const colMap = new Map<string, BoardColumn>();
+
+    for (const draft of drafts) {
+      colMap.set(draft.nombre_grupo, {
+        nombre_grupo: draft.nombre_grupo,
+        color: draft.color ?? null,
+        cupo_maximo: draft.cupo_maximo ?? null,
+        sexo_permitido: draft.sexo_permitido ?? null,
+        members: [],
+      });
+    }
+
+    for (const grp of serverGroups) {
+      const members: BoardParticipant[] = grp.integrantes.map((m) => {
+        assignedIds.add(m.inscripcion_id);
+        return {
+          inscripcion_id: m.inscripcion_id,
+          nombre_completo: m.nombre_completo,
+          dni: m.dni,
+          sexo: m.sexo,
+          rol_evento: m.rol_evento,
+          es_capitan: m.es_capitan,
+        };
+      });
+
+      colMap.set(grp.nombre_grupo, {
+        nombre_grupo: grp.nombre_grupo,
+        color: grp.color ?? colMap.get(grp.nombre_grupo)?.color ?? null,
+        cupo_maximo:
+          grp.cupo_maximo ?? colMap.get(grp.nombre_grupo)?.cupo_maximo ?? null,
+        sexo_permitido:
+          grp.sexo_permitido ??
+          colMap.get(grp.nombre_grupo)?.sexo_permitido ??
+          null,
+        members,
+      });
+    }
+
+    let cols = Array.from(colMap.values());
+    if (sexFilter !== "ALL") {
+      cols = cols.filter(
+        (c) =>
+          c.sexo_permitido === sexFilter ||
+          (!c.sexo_permitido && c.members.some((m) => m.sexo === sexFilter))
+      );
+    }
+    if (selectedGroupFilterName !== "ALL") {
+      cols = cols.filter((c) => c.nombre_grupo === selectedGroupFilterName);
+    }
+    const gq = (groupSearch.trim() || unifiedMobileQuery.trim()).toLowerCase();
+    if (gq) {
+      cols = cols.filter(
+        (c) =>
+          c.nombre_grupo.toLowerCase().includes(gq) ||
+          (Boolean(unifiedMobileQuery.trim()) &&
+            c.members.some(
+              (m) =>
+                m.nombre_completo.toLowerCase().includes(gq) ||
+                m.dni.toLowerCase().includes(gq)
+            ))
+      );
+    }
+    if (groupFilter === "LIBRES") {
+      cols = cols.filter(
+        (c) => c.cupo_maximo == null || c.members.length < c.cupo_maximo
+      );
+    } else if (groupFilter === "LLENOS") {
+      cols = cols.filter(
+        (c) => c.cupo_maximo != null && c.members.length >= c.cupo_maximo
+      );
+    }
+
+    const unassignedList: BoardParticipant[] = enrollments
+      .filter((enr) => !assignedIds.has(enr.id) && enr.persona)
+      .filter((enr) => sexFilter === "ALL" || enr.persona?.sexo === sexFilter)
+      .map((enr) => ({
+        inscripcion_id: enr.id,
+        nombre_completo: enr.persona!.nombre_completo,
+        dni: enr.persona!.dni,
+        sexo: enr.persona!.sexo,
+        rol_evento: enr.rol_evento,
+      }));
+
+    return { columns: cols, unassigned: unassignedList };
+  }, [
+    drafts,
+    enrollments,
+    groupFilter,
+    groupSearch,
+    selectedGroupFilterName,
+    sexFilter,
+    subgroupsData?.grupos,
+    unifiedMobileQuery,
+  ]);
+
+  if ((subgroupsLoading || enrollmentsLoading) && !subgroupsData) {
+    return <PageListSkeleton rows={6} withStats={false} />;
+  }
+
+  return (
+    <DragDropBoard
+      tipoGrupo={dimension}
+      unassigned={unassigned}
+      columns={columns}
+      canEdit={canEdit}
+      searchQuery={searchQuery}
+      viewMode={viewMode}
+      mobileSubView={mobileSubView}
+      isBusy={isBusy}
+      onAssignMembers={onAssignMembers}
+      onRemoveMembers={onRemoveMembers}
+      onToggleCaptain={onToggleCaptain}
+      onRenameTeam={onRenameTeam}
+    />
+  );
+}
+
 export function SubgroupsPage() {
   const roles = useEffectiveRoles();
   const canEdit = canManageSubgroups(roles);
@@ -146,8 +320,7 @@ export function SubgroupsPage() {
 
   const { data: enrollments = [], isLoading: enrollmentsLoading } =
     useEventEnrollmentsQuery(activeEventId);
-  const { data: subgroupsData, isLoading: subgroupsLoading } =
-    useSubgroupsQuery(activeEventId, tipoGrupo);
+  const { data: subgroupsData } = useSubgroupsQuery(activeEventId, tipoGrupo);
 
   const { columns, allGroupNames, unassigned, currentGroupByInscription } = useMemo(() => {
     const serverGroups = subgroupsData?.grupos ?? [];
@@ -660,11 +833,6 @@ export function SubgroupsPage() {
     }
   };
 
-  const DIMENSION_IDS = useMemo(
-    () => DIMENSIONS.map((d) => d.id),
-    []
-  );
-
   useEffect(() => {
     setSelectedGroupFilterName("ALL");
   }, [tipoGrupo]);
@@ -725,82 +893,85 @@ export function SubgroupsPage() {
       : "Nuevo Grupo";
 
   return (
-    <div className="space-y-3.5 md:space-y-5">
-      <MobilePageHeader
-        title="Grupos"
-        primaryAction={
-          canEdit
-            ? {
-                label: "Nuevo",
-                icon: Plus,
-                onClick: () => setNewGroupOpen(true),
+    <div>
+      <SwipeableTabPager
+        ariaLabel="Categorías de grupos"
+        activeTabId={tipoGrupo}
+        onTabChange={setTipoGrupo}
+        hideTabBarOnDesktop={true}
+        headerSlot={
+          <div className="space-y-2 pb-2 md:space-y-4 md:pb-0">
+            <MobilePageHeader
+              title="Grupos"
+              primaryAction={
+                canEdit
+                  ? {
+                      label: "Nuevo",
+                      icon: Plus,
+                      onClick: () => setNewGroupOpen(true),
+                    }
+                  : undefined
               }
-            : undefined
+              overflowTitle="Acciones de Grupos"
+              overflowActions={[
+                {
+                  id: "grp-export-pdf",
+                  label: exportingPdf ? "Generando PDF..." : "Exportar PDF",
+                  description: `Descargar listado de ${DIMENSIONS.find((d) => d.id === tipoGrupo)?.label.toLowerCase() ?? "grupos"}`,
+                  icon: FileText,
+                  tone: "terracotta",
+                  disabled: exportingPdf || !activeEventId,
+                  onClick: () => void handleExportTeamsPdf(),
+                },
+              ]}
+            />
+
+            <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+              <div>
+                <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                  Grupos
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Organizá equipos con capitanes, habitaciones, devocionales y turnos
+                  de servicio
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportingPdf || !activeEventId}
+                  onClick={handleExportTeamsPdf}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 disabled:opacity-60 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+                >
+                  <FileText className="h-3.5 w-3.5 text-terracotta-500" strokeWidth={1.75} />
+                  {exportingPdf ? "Generando..." : "Exportar PDF"}
+                </button>
+
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setNewGroupOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {newGroupLabel}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         }
-        overflowTitle="Acciones de Grupos"
-        overflowActions={[
-          {
-            id: "grp-export-pdf",
-            label: exportingPdf ? "Generando PDF..." : "Exportar PDF",
-            description: `Descargar listado de ${DIMENSIONS.find((d) => d.id === tipoGrupo)?.label.toLowerCase() ?? "grupos"}`,
-            icon: FileText,
-            tone: "terracotta",
-            disabled: exportingPdf || !activeEventId,
-            onClick: () => void handleExportTeamsPdf(),
-          },
-        ]}
-      />
-
-      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
-        <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            Grupos
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Organizá equipos con capitanes, habitaciones, devocionales y turnos
-            de servicio
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={exportingPdf || !activeEventId}
-            onClick={handleExportTeamsPdf}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 disabled:opacity-60 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
-          >
-            <FileText className="h-3.5 w-3.5 text-terracotta-500" strokeWidth={1.75} />
-            {exportingPdf ? "Generando..." : "Exportar PDF"}
-          </button>
-
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => setNewGroupOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {newGroupLabel}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile: 1-row SegmentedTabs + compact 2-row search/filter/view */}
-      <div className="space-y-2.5 md:hidden">
-        <SegmentedTabs
-          ariaLabel="Categorías de grupos"
-          value={tipoGrupo}
-          onChange={setTipoGrupo}
-          tabs={DIMENSIONS.map((dim) => {
-            const Icon = dim.icon;
-            return {
-              id: dim.id,
-              label: dim.label,
-              icon: <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />,
-            };
-          })}
-        />
+        tabs={DIMENSIONS.map((dim) => {
+          const Icon = dim.icon;
+          return {
+            id: dim.id,
+            label: dim.label,
+            icon: <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            render: () => (
+              <div className="space-y-2.5 md:space-y-4">
+                {/* Mobile: compact 2-row search/filter/view */}
+                <div className="space-y-2.5 md:hidden">
 
         {/* Row 1: unified search + Filters sheet trigger */}
         <div className="flex items-center gap-2">
@@ -1060,31 +1231,32 @@ export function SubgroupsPage() {
         </div>
       </Card>
 
-      {/* Drag & Drop + Multi-Select + Quick Move/Remove Board (Swipeable across dimensions on mobile) */}
-      <SwipeableTabPanel
-        tabs={DIMENSION_IDS}
-        activeTab={tipoGrupo}
-        onChange={setTipoGrupo}
-      >
-        {(subgroupsLoading || enrollmentsLoading) && !subgroupsData ? (
-          <PageListSkeleton rows={6} withStats={false} />
-        ) : (
-          <DragDropBoard
-            tipoGrupo={tipoGrupo}
-            unassigned={unassigned}
-            columns={columns}
-            canEdit={canEdit}
-            searchQuery={effectiveSearchQuery}
-            viewMode={viewMode}
-            mobileSubView={mobileSubView}
-            isBusy={mutating}
-            onAssignMembers={handleAssignMembers}
-            onRemoveMembers={handleRemoveMembers}
-            onToggleCaptain={handleToggleCaptain}
-            onRenameTeam={handleOpenRenameTeam}
-          />
-        )}
-      </SwipeableTabPanel>
+                <SubgroupDimensionPanel
+                  eventId={activeEventId}
+                  dimension={dim.id}
+                  drafts={draftGroups[dim.id]}
+                  enrollments={enrollments}
+                  enrollmentsLoading={enrollmentsLoading}
+                  sexFilter={sexFilter}
+                  selectedGroupFilterName={selectedGroupFilterName}
+                  groupSearch={groupSearch}
+                  unifiedMobileQuery={unifiedMobileQuery}
+                  groupFilter={groupFilter}
+                  canEdit={canEdit}
+                  searchQuery={effectiveSearchQuery}
+                  viewMode={viewMode}
+                  mobileSubView={mobileSubView}
+                  isBusy={mutating}
+                  onAssignMembers={handleAssignMembers}
+                  onRemoveMembers={handleRemoveMembers}
+                  onToggleCaptain={handleToggleCaptain}
+                  onRenameTeam={handleOpenRenameTeam}
+                />
+              </div>
+            ),
+          };
+        })}
+      />
 
       {/* Rename & Customize Group BottomSheet (works for ALL 4 dimensions!) */}
       <BottomSheet

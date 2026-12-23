@@ -104,6 +104,19 @@ async def reset_user_password(
     return UserResponse.model_validate(updated)
 
 
+@router.delete(
+    "/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar usuario de forma segura (solo Admin)",
+)
+async def delete_user(
+    user_id: int,
+    auth_service: AuthService = Depends(get_auth_service),
+    current_user: UserEntity = Depends(require_roles(RoleName.ADMIN)),
+) -> None:
+    await auth_service.delete_user(user_id, actor_user_id=current_user.id)
+
+
 class SamiHealthResponse(BaseModel):
     configured: bool
     reachable: bool

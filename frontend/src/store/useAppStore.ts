@@ -28,6 +28,7 @@ interface AppState {
   quickEnrollOpen: boolean;
   quickNewSubgroupTick: number;
   settingsTab: "apariencia" | "cuenta" | "sami" | "sistema";
+  mobilePagerCount: number;
 
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
@@ -56,6 +57,8 @@ interface AppState {
   setQuickExpenseOpen: (open: boolean) => void;
   setQuickEnrollOpen: (open: boolean) => void;
   triggerNewSubgroupModal: () => void;
+  pushMobilePagerMode: () => void;
+  popMobilePagerMode: () => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -83,6 +86,7 @@ export const useAppStore = create<AppState>()(
       quickEnrollOpen: false,
       quickNewSubgroupTick: 0,
       settingsTab: "apariencia",
+      mobilePagerCount: 0,
 
       toggleTheme: () =>
         set((state) => {
@@ -159,6 +163,14 @@ export const useAppStore = create<AppState>()(
       triggerNewSubgroupModal: () =>
         set((state) => ({
           quickNewSubgroupTick: state.quickNewSubgroupTick + 1,
+        })),
+      pushMobilePagerMode: () =>
+        set((state) => ({
+          mobilePagerCount: state.mobilePagerCount + 1,
+        })),
+      popMobilePagerMode: () =>
+        set((state) => ({
+          mobilePagerCount: Math.max(0, state.mobilePagerCount - 1),
         })),
     }),
     {

@@ -223,6 +223,11 @@ export const saacApi = {
       body: JSON.stringify({ new_password }),
     }),
 
+  deleteUser: (userId: number) =>
+    request<void>(`/users/${userId}`, {
+      method: "DELETE",
+    }),
+
   importExcel: (file: File, eventoId?: number | null) => {
     const formData = new FormData();
     formData.append("file", file);

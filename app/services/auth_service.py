@@ -418,6 +418,34 @@ class AuthService:
             role_names=unique_roles,
         )
 
+    async def delete_user(
+        self,
+        user_id: int,
+        *,
+        actor_user_id: Optional[int] = None,
+    ) -> None:
+        if actor_user_id is not None and actor_user_id == user_id:
+            raise BusinessRuleViolationError(
+                "No podés eliminar tu propia cuenta."
+            )
+
+        existing = await self._user_repo.get_by_id(user_id)
+        if existing is None:
+            raise EntityNotFoundError(
+                f"No se encontró el usuario con id={user_id}."
+            )
+
+        if existing.activo and existing.has_role(RoleName.ADMIN):
+            active_admins = await self._user_repo.list_users(
+                role=RoleName.ADMIN, activo=True
+            )
+            if len(active_admins) <= 1:
+                raise BusinessRuleViolationError(
+                    "Debe quedar al menos un administrador activo."
+                )
+
+        await self._user_repo.delete_user(user_id)
+
     async def reset_user_password(
         self, user_id: int, new_password: str
     ) -> UserEntity:

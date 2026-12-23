@@ -30,8 +30,7 @@ import {
 import { CompactStatRow } from "@/components/mobile/CompactStatRow";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
-import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
-import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
+import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
 import { CamperInstallmentSection } from "@/components/finance/CamperInstallmentSection";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -574,122 +573,10 @@ export function FinancePage() {
       : []),
   ];
 
-  return (
-    <div className="space-y-4 md:space-y-5">
-      <MobilePageHeader
-        title="Finanzas"
-        primaryAction={
-          isFinanceAdmin
-            ? {
-                label: "Ingreso",
-                icon: Plus,
-                onClick: () => openQuickPayment(-1),
-              }
-            : undefined
-        }
-        overflowTitle="Acciones de Finanzas"
-        overflowActions={
-          isFinanceAdmin
-            ? [
-                {
-                  id: "fin-expense",
-                  label: "Cargar Egreso",
-                  description: "Registrar un gasto o salida de caja",
-                  icon: ArrowUpRight,
-                  tone: "terracotta",
-                  onClick: () => setQuickExpenseOpen(true),
-                },
-                {
-                  id: "fin-offering",
-                  label: "Pozo Ofrenda",
-                  description: "Registrar fondo de ofrenda o beca",
-                  icon: HeartHandshake,
-                  tone: "pine",
-                  onClick: () => setOfferingModalOpen(true),
-                },
-              ]
-            : []
-        }
-      />
-
-      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
-        <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            Finanzas y Cuentas Corrientes
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Saldo Faltante = Tarifa Asignada - (Pagos Directos + Ventas +
-            Ofrendas)
-          </p>
-        </div>
-
-        {isFinanceAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOfferingModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
-            >
-              <Gift className="h-3.5 w-3.5 text-terracotta-500" strokeWidth={1.75} />
-              Pozo Ofrenda
-            </button>
-            <button
-              type="button"
-              onClick={() => setQuickExpenseOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-terracotta-600"
-            >
-              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Cargar Egreso
-            </button>
-            <button
-              type="button"
-              onClick={() => openQuickPayment(-1)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Registrar Ingreso
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Single-row underline tabs */}
-      {isFinanceAdmin && (
-        <SegmentedTabs
-          ariaLabel="Secciones de finanzas"
-          value={financeTab}
-          onChange={setFinanceTab}
-          tabs={[
-            { id: "resumen", label: "Resumen" },
-            { id: "cuentas", label: "Cuentas", count: enrollments.length },
-            {
-              id: "cuotas",
-              label: "Planes",
-              count: installmentTemplates.length,
-            },
-            {
-              id: "egresos",
-              label: "Egresos",
-              count: expensesData?.total_count ?? 0,
-              tone: "terracotta",
-            },
-          ]}
-        />
-      )}
-
-      <SwipeableTabPanel
-        tabs={
-          isFinanceAdmin
-            ? (["resumen", "cuentas", "cuotas", "egresos"] as const)
-            : (["cuentas"] as const)
-        }
-        activeTab={financeTab}
-        onChange={setFinanceTab}
-        enabled={isFinanceAdmin}
-        className="space-y-4"
-      >
+  const renderFinanceTabContent = (tabId: "resumen" | "cuentas" | "cuotas" | "egresos") => (
+    <div className="space-y-4">
       {/* TAB 1: RESUMEN */}
-      {isFinanceAdmin && financeTab === "resumen" && (
+      {isFinanceAdmin && tabId === "resumen" && (
         <div className="space-y-4">
           {summary && (
             <>
@@ -942,7 +829,7 @@ export function FinancePage() {
       )}
 
       {/* TAB 3: PLANES DE CUOTAS */}
-      {isFinanceAdmin && financeTab === "cuotas" && (
+      {isFinanceAdmin && tabId === "cuotas" && (
         <div className="space-y-4">
           <Card className="space-y-4 p-5">
             <div>
@@ -1421,7 +1308,7 @@ export function FinancePage() {
         </div>
       )}
 
-      {financeTab === "egresos" && isFinanceAdmin ? (
+      {tabId === "egresos" && isFinanceAdmin ? (
         <div className="space-y-4">
           {/* Category Breakdown Row */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
@@ -1620,7 +1507,7 @@ export function FinancePage() {
             </Card>
           )}
         </div>
-      ) : financeTab === "cuentas" ? (
+      ) : tabId === "cuentas" ? (
         <>
           {/* Mobile Search + FilterSheet Trigger */}
           <div className="space-y-2 md:hidden">
@@ -1924,7 +1811,131 @@ export function FinancePage() {
           )}
         </>
       ) : null}
-      </SwipeableTabPanel>
+    </div>
+  );
+
+  const financeHeaderSlot = (
+    <div className="space-y-2 pb-2 md:space-y-0 md:pb-0">
+      <MobilePageHeader
+        title="Finanzas"
+        primaryAction={
+          isFinanceAdmin
+            ? {
+                label: "Ingreso",
+                icon: Plus,
+                onClick: () => openQuickPayment(-1),
+              }
+            : undefined
+        }
+        overflowTitle="Acciones de Finanzas"
+        overflowActions={
+          isFinanceAdmin
+            ? [
+                {
+                  id: "fin-expense",
+                  label: "Cargar Egreso",
+                  description: "Registrar un gasto o salida de caja",
+                  icon: ArrowUpRight,
+                  tone: "terracotta",
+                  onClick: () => setQuickExpenseOpen(true),
+                },
+                {
+                  id: "fin-offering",
+                  label: "Pozo Ofrenda",
+                  description: "Registrar fondo de ofrenda o beca",
+                  icon: HeartHandshake,
+                  tone: "pine",
+                  onClick: () => setOfferingModalOpen(true),
+                },
+              ]
+            : []
+        }
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+        <div>
+          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+            Finanzas y Cuentas Corrientes
+          </h2>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            Saldo Faltante = Tarifa Asignada - (Pagos Directos + Ventas +
+            Ofrendas)
+          </p>
+        </div>
+
+        {isFinanceAdmin && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOfferingModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
+            >
+              <Gift className="h-3.5 w-3.5 text-terracotta-500" strokeWidth={1.75} />
+              Pozo Ofrenda
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickExpenseOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-terracotta-600"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Cargar Egreso
+            </button>
+            <button
+              type="button"
+              onClick={() => openQuickPayment(-1)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Registrar Ingreso
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      {isFinanceAdmin ? (
+        <SwipeableTabPager
+          ariaLabel="Secciones de finanzas"
+          activeTabId={financeTab}
+          onTabChange={setFinanceTab}
+          headerSlot={financeHeaderSlot}
+          tabs={[
+            {
+              id: "resumen",
+              label: "Resumen",
+              render: () => renderFinanceTabContent("resumen"),
+            },
+            {
+              id: "cuentas",
+              label: "Cuentas",
+              count: enrollments.length,
+              render: () => renderFinanceTabContent("cuentas"),
+            },
+            {
+              id: "cuotas",
+              label: "Planes",
+              count: installmentTemplates.length,
+              render: () => renderFinanceTabContent("cuotas"),
+            },
+            {
+              id: "egresos",
+              label: "Egresos",
+              count: expensesData?.total_count ?? 0,
+              tone: "terracotta",
+              render: () => renderFinanceTabContent("egresos"),
+            },
+          ]}
+        />
+      ) : (
+        <div className="space-y-4 md:space-y-5">
+          {financeHeaderSlot}
+          {renderFinanceTabContent("cuentas")}
+        </div>
+      )}
 
       {/* Individual Statement Bottom Sheet */}
       <BottomSheet
