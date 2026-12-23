@@ -17,6 +17,7 @@ import {
   UserX,
   X,
 } from "lucide-react";
+import { CamperProfileSheet } from "@/components/modals/CamperProfileSheet";
 import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -126,6 +127,7 @@ export function CampersPage() {
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Edit BottomSheet state
+  const [profileTarget, setProfileTarget] = useState<EnrollmentDTO | null>(null);
   const [editing, setEditing] = useState<EnrollmentDTO | null>(null);
   const [editTab, setEditTab] = useState<EditTab>("personales");
   const [editNombre, setEditNombre] = useState("");
@@ -883,8 +885,9 @@ export function CampersPage() {
                   return (
                     <tr
                       key={enr.id}
+                      onClick={() => setProfileTarget(enr)}
                       className={cn(
-                        "transition hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60",
+                        "cursor-pointer transition hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60",
                         isAbsent && "opacity-70"
                       )}
                     >
@@ -924,7 +927,10 @@ export function CampersPage() {
                         )}
                       </td>
                       {canEdit && (
-                        <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="whitespace-nowrap px-4 py-2.5 text-right"
+                        >
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -1437,6 +1443,13 @@ export function CampersPage() {
         open={sendSamiModalOpen}
         onClose={() => setSendSamiModalOpen(false)}
         eventId={activeEventId}
+      />
+
+      <CamperProfileSheet
+        enrollment={profileTarget}
+        eventId={activeEventId}
+        onClose={() => setProfileTarget(null)}
+        onEditCamper={openEditSheet}
       />
     </div>
   );

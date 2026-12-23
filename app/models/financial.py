@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -56,6 +57,26 @@ class ExpenseTransactionModel(Base):
     )
 
 
+class InstallmentTemplateModel(Base):
+    """ORM model for reusable camp installment plan templates (e.g. Contado, 3 cuotas, 6 cuotas)."""
+
+    __tablename__ = "installment_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    nombre: Mapped[str] = mapped_column(String(100), nullable=False)
+    descripcion: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    es_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
 class EventInstallmentPlanModel(Base):
     """ORM model for optional camp installment plans (Cuotas)."""
 
@@ -69,6 +90,37 @@ class EventInstallmentPlanModel(Base):
     evento_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    template_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("installment_templates.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    nombre: Mapped[str] = mapped_column(String(100), nullable=False)
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    fecha_vencimiento: Mapped[date] = mapped_column(Date, nullable=False)
+    orden: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class CustomEnrollmentInstallmentModel(Base):
+    """ORM model for per-camper custom installment schedules."""
+
+    __tablename__ = "enrollment_installments"
+    __table_args__ = (
+        CheckConstraint("monto > 0", name="ck_enrollment_installments_monto_positive"),
+        Index("ix_enrollment_installments_insc_orden", "inscripcion_id", "orden"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    inscripcion_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("enrollments.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )

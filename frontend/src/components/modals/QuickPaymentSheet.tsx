@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Gift, Pizza } from "lucide-react";
+import { AlertTriangle, Banknote, Gift, Pizza } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { triggerPaymentCelebration } from "@/components/ui/CelebrationBurst";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
@@ -51,6 +51,46 @@ export function QuickPaymentSheet() {
     enabled: Boolean(activeEventId && isOpen && tab === "payment"),
     queryFn: () => saacApi.listInstallmentPlans(activeEventId!),
   });
+
+  const { data: camperInstallments = [] } = useQuery({
+    queryKey: ["installment-status", Number(selectedInscriptionId)],
+    enabled: Boolean(
+      Number(selectedInscriptionId) > 0 && isOpen && tab === "payment"
+    ),
+    queryFn: () =>
+      saacApi.getInscriptionInstallmentStatus(Number(selectedInscriptionId)),
+  });
+
+  const cuotaOptions =
+    camperInstallments.length > 0
+      ? camperInstallments.map((c) => ({
+          id: c.id,
+          nombre: c.nombre,
+          monto: c.monto,
+          pendiente: Number(c.pendiente),
+        }))
+      : installmentPlans.map((p) => ({
+          id: p.id,
+          nombre: p.nombre,
+          monto: p.monto,
+          pendiente: Number(p.monto),
+        }));
+
+  const selectedCuota = cuotaOptions.find((c) => String(c.id) === cuotaId);
+  const numericMontoPreview = Number(monto);
+  const showPartialAlert =
+    tab === "payment" &&
+    selectedCuota !== undefined &&
+    selectedCuota.pendiente > 0 &&
+    Number.isFinite(numericMontoPreview) &&
+    numericMontoPreview > 0 &&
+    numericMontoPreview < selectedCuota.pendiente;
+  const showExcessAlert =
+    tab === "payment" &&
+    selectedCuota !== undefined &&
+    selectedCuota.pendiente > 0 &&
+    Number.isFinite(numericMontoPreview) &&
+    numericMontoPreview > selectedCuota.pendiente;
 
   useEffect(() => {
     if (quickPaymentInscriptionId && quickPaymentInscriptionId > 0) {
@@ -394,6 +434,47 @@ export function QuickPaymentSheet() {
 
         {tab === "payment" && (
           <div className="space-y-3">
+            {showPartialAlert && selectedCuota && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Pago parcial: estás cubriendo{" "}
+                  <strong>
+                    ${numericMontoPreview.toLocaleString("es-AR")}
+                  </strong>{" "}
+                  de{" "}
+                  <strong>
+                    ${selectedCuota.pendiente.toLocaleString("es-AR")}
+                  </strong>
+                  . Restarán{" "}
+                  <strong>
+                    $
+                    {(
+                      selectedCuota.pendiente - numericMontoPreview
+                    ).toLocaleString("es-AR")}
+                  </strong>{" "}
+                  pendientes en {selectedCuota.nombre}.
+                </span>
+              </div>
+            )}
+
+            {showExcessAlert && selectedCuota && (
+              <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50/80 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                <span>
+                  El monto ingresado supera el pendiente de{" "}
+                  <strong>{selectedCuota.nombre}</strong> por{" "}
+                  <strong>
+                    $
+                    {(
+                      numericMontoPreview - selectedCuota.pendiente
+                    ).toLocaleString("es-AR")}
+                  </strong>
+                  . El excedente se acreditará al saldo siguiente.
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
@@ -423,7 +504,7 @@ export function QuickPaymentSheet() {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {installmentPlans.length > 0 && (
+              {cuotaOptions.length > 0 && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
                     Asociar a Cuota
@@ -433,26 +514,32 @@ export function QuickPaymentSheet() {
                     onChange={(e) => {
                       const val = e.target.value;
                       setCuotaId(val);
-                      const found = installmentPlans.find(
+                      const found = cuotaOptions.find(
                         (p) => String(p.id) === val
                       );
                       if (found) {
                         setConcepto(found.nombre);
-                        if (!monto) setMonto(String(found.monto));
+                        if (!monto && found.pendiente > 0) {
+                          setMonto(String(found.pendiente));
+                        }
                       }
                     }}
                     className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
                   >
                     <option value="">Pago a cuenta / Concepto libre</option>
-                    {installmentPlans.map((p) => (
+                    {cuotaOptions.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.nombre} (${p.monto})
+                        {p.nombre} ($
+                        {p.pendiente > 0
+                          ? `${p.pendiente.toLocaleString("es-AR")} pend.`
+                          : `${p.monto} pagada`}
+                        )
                       </option>
                     ))}
                   </select>
                 </div>
               )}
-              <div className={installmentPlans.length > 0 ? "" : "sm:col-span-2"}>
+              <div className={cuotaOptions.length > 0 ? "" : "sm:col-span-2"}>
                 <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
                   Concepto (opcional)
                 </label>

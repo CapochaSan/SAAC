@@ -24,6 +24,10 @@ import type {
   InsuranceRosterDTO,
   KitchenSummaryDTO,
   EstadoInscripcion,
+  EventEmergencyInfoDTO,
+  EventInstallmentsOverviewDTO,
+  InscriptionInstallmentPlanDTO,
+  InstallmentTemplateDTO,
   MedicalRecordDTO,
   MetodoPago,
   PendingBalancesDTO,
@@ -459,6 +463,72 @@ export const saacApi = {
     request<InstallmentStatusItemDTO[]>(
       `/inscriptions/${inscriptionId}/installment-status`
     ),
+
+  listInstallmentTemplates: (eventId: number) =>
+    request<InstallmentTemplateDTO[]>(`/events/${eventId}/installment-templates`),
+
+  createInstallmentTemplate: (
+    eventId: number,
+    payload: {
+      nombre: string;
+      descripcion?: string | null;
+      es_default?: boolean;
+      cuotas: Array<{
+        nombre: string;
+        monto: string;
+        fecha_vencimiento: string;
+        orden: number;
+      }>;
+    }
+  ) =>
+    request<InstallmentTemplateDTO>(`/events/${eventId}/installment-templates`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteInstallmentTemplate: (eventId: number, templateId: number) =>
+    request<void>(`/events/${eventId}/installment-templates/${templateId}`, {
+      method: "DELETE",
+    }),
+
+  getInscriptionInstallmentPlan: (inscriptionId: number) =>
+    request<InscriptionInstallmentPlanDTO>(
+      `/inscriptions/${inscriptionId}/installment-plan`
+    ),
+
+  assignInscriptionInstallmentPlan: (
+    inscriptionId: number,
+    payload: {
+      template_id?: number | null;
+      custom_cuotas?: Array<{
+        nombre: string;
+        monto: string;
+        fecha_vencimiento: string;
+        orden: number;
+      }> | null;
+    }
+  ) =>
+    request<InscriptionInstallmentPlanDTO>(
+      `/inscriptions/${inscriptionId}/installment-plan`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  getEventInstallmentsOverview: (eventId: number) =>
+    request<EventInstallmentsOverviewDTO>(
+      `/events/${eventId}/installments-overview`
+    ),
+
+  getEventEmergencyInfo: (eventId: number) =>
+    request<EventEmergencyInfoDTO>(`/events/${eventId}/emergency-info`),
+
+  upsertEventEmergencyInfo: (eventId: number, payload: EventEmergencyInfoDTO) =>
+    request<EventEmergencyInfoDTO>(`/events/${eventId}/emergency-info`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   downloadPaymentReceipt: async (
     paymentId: number,

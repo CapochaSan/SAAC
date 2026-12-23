@@ -19,7 +19,11 @@ from app.core.exceptions import EntityNotFoundError
 from app.core.permissions import FINANCIAL_ADMIN_ROLES, FINANCIAL_STATEMENT_ROLES
 from app.domain.entities import UserEntity
 from app.domain.enums import ExpenseCategory
-from app.models.financial import EventInstallmentPlanModel
+from app.models.financial import (
+    CustomEnrollmentInstallmentModel,
+    EventInstallmentPlanModel,
+    InstallmentTemplateModel,
+)
 from app.repositories.sqlalchemy.models import (
     EnrollmentModel,
     EventModel,
@@ -29,12 +33,17 @@ from app.repositories.sqlalchemy.models import (
 from app.schemas.financial import (
     AccountStatementResponse,
     EventFinancialSummaryResponse,
+    EventInstallmentsOverviewResponse,
     ExpenseCreate,
     ExpenseListResponse,
     ExpenseResponse,
+    InscriptionInstallmentAssignRequest,
+    InscriptionInstallmentPlanResponse,
     InstallmentPlanCreate,
     InstallmentPlanResponse,
     InstallmentStatusItemResponse,
+    InstallmentTemplateCreate,
+    InstallmentTemplateResponse,
     OfferingAssignCreate,
     OfferingAssignmentResponse,
     OfferingFundCreate,
@@ -373,7 +382,10 @@ async def list_installment_plans(
     rows = (
         await session.execute(
             select(EventInstallmentPlanModel)
-            .where(EventInstallmentPlanModel.evento_id == event_id)
+            .where(
+                EventInstallmentPlanModel.evento_id == event_id,
+                EventInstallmentPlanModel.template_id.is_(None),
+            )
             .order_by(
                 EventInstallmentPlanModel.orden.asc(),
                 EventInstallmentPlanModel.fecha_vencimiento.asc(),
@@ -443,40 +455,89 @@ async def delete_installment_plan(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get(
-    "/inscriptions/{inscription_id}/installment-status",
-    response_model=List[InstallmentStatusItemResponse],
-    summary="Estado de cuotas de un inscripto (Pagada / Parcial / Pendiente / Vencida)",
-)
-async def get_inscription_installment_status(
-    inscription_id: int,
-    financial_service: FinancialService = Depends(get_financial_service),
-    session: AsyncSession = Depends(get_db_session),
-    current_user: UserEntity = Depends(get_current_user),
-) -> List[InstallmentStatusItemResponse]:
-    await assert_event_access_roles(
-        session,
-        current_user,
-        FINANCIAL_STATEMENT_ROLES,
-        inscription_id=inscription_id,
-        resource_name="estado de cuotas",
-    )
-    statement = await financial_service.get_inscription_statement(inscription_id)
-    plans = (
+async def _resolve_installment_plan_for_enrollment(
+    session: AsyncSession, enrollment: EnrollmentModel
+) -> tuple:
+    custom_rows = (
+        await session.execute(
+            select(CustomEnrollmentInstallmentModel)
+            .where(CustomEnrollmentInstallmentModel.inscripcion_id == enrollment.id)
+            .order_by(
+                CustomEnrollmentInstallmentModel.orden.asc(),
+                CustomEnrollmentInstallmentModel.fecha_vencimiento.asc(),
+            )
+        )
+    ).scalars().all()
+    if custom_rows:
+        return ("CUSTOM", None, "Plan personalizado", custom_rows)
+
+    if enrollment.installment_template_id is not None:
+        tpl = (
+            await session.execute(
+                select(InstallmentTemplateModel).where(
+                    InstallmentTemplateModel.id == enrollment.installment_template_id
+                )
+            )
+        ).scalar_one_or_none()
+        if tpl is not None:
+            tpl_rows = (
+                await session.execute(
+                    select(EventInstallmentPlanModel)
+                    .where(EventInstallmentPlanModel.template_id == tpl.id)
+                    .order_by(
+                        EventInstallmentPlanModel.orden.asc(),
+                        EventInstallmentPlanModel.fecha_vencimiento.asc(),
+                    )
+                )
+            ).scalars().all()
+            return ("TEMPLATE", tpl.id, tpl.nombre, tpl_rows)
+
+    legacy_rows = (
         await session.execute(
             select(EventInstallmentPlanModel)
-            .where(EventInstallmentPlanModel.evento_id == statement.evento_id)
+            .where(
+                EventInstallmentPlanModel.evento_id == enrollment.evento_id,
+                EventInstallmentPlanModel.template_id.is_(None),
+            )
             .order_by(
                 EventInstallmentPlanModel.orden.asc(),
                 EventInstallmentPlanModel.fecha_vencimiento.asc(),
             )
         )
     ).scalars().all()
+    if legacy_rows:
+        return ("DEFAULT", None, "Plan general", legacy_rows)
 
+    default_tpl = (
+        await session.execute(
+            select(InstallmentTemplateModel).where(
+                InstallmentTemplateModel.evento_id == enrollment.evento_id,
+                InstallmentTemplateModel.es_default.is_(True),
+            )
+        )
+    ).scalar_one_or_none()
+    if default_tpl is not None:
+        tpl_rows = (
+            await session.execute(
+                select(EventInstallmentPlanModel)
+                .where(EventInstallmentPlanModel.template_id == default_tpl.id)
+                .order_by(
+                    EventInstallmentPlanModel.orden.asc(),
+                    EventInstallmentPlanModel.fecha_vencimiento.asc(),
+                )
+            )
+        ).scalars().all()
+        return ("DEFAULT", default_tpl.id, default_tpl.nombre, tpl_rows)
+
+    return ("NONE", None, None, [])
+
+
+def _compute_installment_statuses(
+    plans: list, total_acreditado: Decimal
+) -> List[InstallmentStatusItemResponse]:
     if not plans:
         return []
-
-    remaining_paid = Decimal(str(statement.total_acreditado or 0))
+    remaining_paid = Decimal(str(total_acreditado or 0))
     today = date.today()
     result: List[InstallmentStatusItemResponse] = []
     for plan in plans:
@@ -507,6 +568,342 @@ async def get_inscription_installment_status(
             )
         )
     return result
+
+
+@router.get(
+    "/inscriptions/{inscription_id}/installment-status",
+    response_model=List[InstallmentStatusItemResponse],
+    summary="Estado de cuotas de un inscripto (Pagada / Parcial / Pendiente / Vencida)",
+)
+async def get_inscription_installment_status(
+    inscription_id: int,
+    financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> List[InstallmentStatusItemResponse]:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        inscription_id=inscription_id,
+        resource_name="estado de cuotas",
+    )
+    statement = await financial_service.get_inscription_statement(inscription_id)
+    enrollment = (
+        await session.execute(
+            select(EnrollmentModel).where(EnrollmentModel.id == inscription_id)
+        )
+    ).scalar_one_or_none()
+    if enrollment is None:
+        return []
+    _, _, _, plans = await _resolve_installment_plan_for_enrollment(
+        session, enrollment
+    )
+    return _compute_installment_statuses(plans, statement.total_acreditado)
+
+
+@router.get(
+    "/events/{event_id}/installment-templates",
+    response_model=List[InstallmentTemplateResponse],
+    summary="Listar plantillas de planes de cuotas del campamento",
+)
+async def list_installment_templates(
+    event_id: int,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> List[InstallmentTemplateResponse]:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        event_id=event_id,
+        resource_name="planes de cuotas",
+    )
+    templates = (
+        await session.execute(
+            select(InstallmentTemplateModel)
+            .where(InstallmentTemplateModel.evento_id == event_id)
+            .order_by(InstallmentTemplateModel.id.asc())
+        )
+    ).scalars().all()
+    all_cuotas = (
+        await session.execute(
+            select(EventInstallmentPlanModel)
+            .where(
+                EventInstallmentPlanModel.evento_id == event_id,
+                EventInstallmentPlanModel.template_id.is_not(None),
+            )
+            .order_by(
+                EventInstallmentPlanModel.orden.asc(),
+                EventInstallmentPlanModel.fecha_vencimiento.asc(),
+            )
+        )
+    ).scalars().all()
+    cuotas_by_tpl: dict = {}
+    for c in all_cuotas:
+        cuotas_by_tpl.setdefault(c.template_id, []).append(
+            InstallmentPlanResponse.model_validate(c)
+        )
+    return [
+        InstallmentTemplateResponse(
+            id=t.id,
+            evento_id=t.evento_id,
+            nombre=t.nombre,
+            descripcion=t.descripcion,
+            es_default=t.es_default,
+            cuotas=cuotas_by_tpl.get(t.id, []),
+        )
+        for t in templates
+    ]
+
+
+@router.post(
+    "/events/{event_id}/installment-templates",
+    response_model=InstallmentTemplateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Crear plantilla de plan de cuotas con sus cuotas",
+)
+async def create_installment_template(
+    event_id: int,
+    payload: InstallmentTemplateCreate,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> InstallmentTemplateResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_ADMIN_ROLES,
+        event_id=event_id,
+        resource_name="plantillas de cuotas",
+    )
+    if payload.es_default:
+        await session.execute(
+            update(InstallmentTemplateModel)
+            .where(InstallmentTemplateModel.evento_id == event_id)
+            .values(es_default=False)
+        )
+    tpl = InstallmentTemplateModel(
+        evento_id=event_id,
+        nombre=payload.nombre.strip(),
+        descripcion=payload.descripcion.strip() if payload.descripcion else None,
+        es_default=payload.es_default,
+    )
+    session.add(tpl)
+    await session.flush()
+
+    created_cuotas: List[InstallmentPlanResponse] = []
+    for idx, c in enumerate(payload.cuotas, start=1):
+        row = EventInstallmentPlanModel(
+            evento_id=event_id,
+            template_id=tpl.id,
+            nombre=c.nombre.strip(),
+            monto=c.monto,
+            fecha_vencimiento=c.fecha_vencimiento,
+            orden=c.orden or idx,
+        )
+        session.add(row)
+        await session.flush()
+        created_cuotas.append(InstallmentPlanResponse.model_validate(row))
+
+    await session.commit()
+    return InstallmentTemplateResponse(
+        id=tpl.id,
+        evento_id=tpl.evento_id,
+        nombre=tpl.nombre,
+        descripcion=tpl.descripcion,
+        es_default=tpl.es_default,
+        cuotas=created_cuotas,
+    )
+
+
+@router.delete(
+    "/events/{event_id}/installment-templates/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar plantilla de plan de cuotas",
+)
+async def delete_installment_template(
+    event_id: int,
+    template_id: int,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> Response:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_ADMIN_ROLES,
+        event_id=event_id,
+        resource_name="plantillas de cuotas",
+    )
+    await session.execute(
+        delete(InstallmentTemplateModel).where(
+            InstallmentTemplateModel.id == template_id,
+            InstallmentTemplateModel.evento_id == event_id,
+        )
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/inscriptions/{inscription_id}/installment-plan",
+    response_model=InscriptionInstallmentPlanResponse,
+    summary="Obtener plan de cuotas asignado/personalizado de un inscripto",
+)
+async def get_inscription_installment_plan(
+    inscription_id: int,
+    financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> InscriptionInstallmentPlanResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        inscription_id=inscription_id,
+        resource_name="plan de cuotas del inscripto",
+    )
+    enrollment = (
+        await session.execute(
+            select(EnrollmentModel).where(EnrollmentModel.id == inscription_id)
+        )
+    ).scalar_one_or_none()
+    if enrollment is None:
+        raise EntityNotFoundError(
+            f"No se encontró la inscripción con id={inscription_id}."
+        )
+    statement = await financial_service.get_inscription_statement(inscription_id)
+    mode, tpl_id, tpl_nombre, plans = await _resolve_installment_plan_for_enrollment(
+        session, enrollment
+    )
+    return InscriptionInstallmentPlanResponse(
+        inscripcion_id=inscription_id,
+        mode=mode,
+        template_id=tpl_id,
+        template_nombre=tpl_nombre,
+        cuotas=_compute_installment_statuses(plans, statement.total_acreditado),
+    )
+
+
+@router.put(
+    "/inscriptions/{inscription_id}/installment-plan",
+    response_model=InscriptionInstallmentPlanResponse,
+    summary="Asignar plantilla estándar o plan personalizado de cuotas a un inscripto",
+)
+async def assign_inscription_installment_plan(
+    inscription_id: int,
+    payload: InscriptionInstallmentAssignRequest,
+    financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> InscriptionInstallmentPlanResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_ADMIN_ROLES,
+        inscription_id=inscription_id,
+        resource_name="asignación de plan de cuotas",
+    )
+    enrollment = (
+        await session.execute(
+            select(EnrollmentModel).where(EnrollmentModel.id == inscription_id)
+        )
+    ).scalar_one_or_none()
+    if enrollment is None:
+        raise EntityNotFoundError(
+            f"No se encontró la inscripción con id={inscription_id}."
+        )
+
+    await session.execute(
+        delete(CustomEnrollmentInstallmentModel).where(
+            CustomEnrollmentInstallmentModel.inscripcion_id == inscription_id
+        )
+    )
+
+    if payload.custom_cuotas is not None and len(payload.custom_cuotas) > 0:
+        enrollment.installment_template_id = None
+        for idx, c in enumerate(payload.custom_cuotas, start=1):
+            session.add(
+                CustomEnrollmentInstallmentModel(
+                    inscripcion_id=inscription_id,
+                    nombre=c.nombre.strip(),
+                    monto=c.monto,
+                    fecha_vencimiento=c.fecha_vencimiento,
+                    orden=c.orden or idx,
+                )
+            )
+    else:
+        enrollment.installment_template_id = payload.template_id
+
+    await session.commit()
+    statement = await financial_service.get_inscription_statement(inscription_id)
+    mode, tpl_id, tpl_nombre, plans = await _resolve_installment_plan_for_enrollment(
+        session, enrollment
+    )
+    return InscriptionInstallmentPlanResponse(
+        inscripcion_id=inscription_id,
+        mode=mode,
+        template_id=tpl_id,
+        template_nombre=tpl_nombre,
+        cuotas=_compute_installment_statuses(plans, statement.total_acreditado),
+    )
+
+
+@router.get(
+    "/events/{event_id}/installments-overview",
+    response_model=EventInstallmentsOverviewResponse,
+    summary="Resumen de estado de cuotas del campamento",
+)
+async def get_event_installments_overview(
+    event_id: int,
+    financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> EventInstallmentsOverviewResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        event_id=event_id,
+        resource_name="resumen de cuotas",
+    )
+    enrollments = (
+        await session.execute(
+            select(EnrollmentModel).where(
+                EnrollmentModel.evento_id == event_id,
+                EnrollmentModel.estado_inscripcion != "Cancelada",
+            )
+        )
+    ).scalars().all()
+
+    total_al_dia = 0
+    total_con_vencidas = 0
+    total_con_parciales = 0
+    total_sin_plan = 0
+
+    for enr in enrollments:
+        _, _, _, plans = await _resolve_installment_plan_for_enrollment(
+            session, enr
+        )
+        if not plans:
+            total_sin_plan += 1
+            continue
+        stmt = await financial_service.get_inscription_statement(enr.id)
+        statuses = _compute_installment_statuses(plans, stmt.total_acreditado)
+        has_overdue = any(s.estado == "VENCIDA" for s in statuses)
+        has_partial = any(s.estado == "PARCIAL" for s in statuses)
+        if has_overdue:
+            total_con_vencidas += 1
+        elif has_partial:
+            total_con_parciales += 1
+        else:
+            total_al_dia += 1
+
+    return EventInstallmentsOverviewResponse(
+        total_al_dia=total_al_dia,
+        total_con_vencidas=total_con_vencidas,
+        total_con_parciales=total_con_parciales,
+        total_sin_plan=total_sin_plan,
+    )
 
 
 @router.get(

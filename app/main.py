@@ -50,6 +50,24 @@ def _ensure_schema_columns(sync_conn) -> None:
             sync_conn.execute(
                 text("ALTER TABLE payments ADD COLUMN concepto VARCHAR(120)")
             )
+    if "event_installment_plans" in inspector.get_table_names():
+        ip_cols = {
+            c["name"] for c in inspector.get_columns("event_installment_plans")
+        }
+        if "template_id" not in ip_cols:
+            sync_conn.execute(
+                text(
+                    "ALTER TABLE event_installment_plans ADD COLUMN template_id INTEGER"
+                )
+            )
+    if "enrollments" in inspector.get_table_names():
+        e_cols = {c["name"] for c in inspector.get_columns("enrollments")}
+        if "installment_template_id" not in e_cols:
+            sync_conn.execute(
+                text(
+                    "ALTER TABLE enrollments ADD COLUMN installment_template_id INTEGER"
+                )
+            )
 
 
 @asynccontextmanager

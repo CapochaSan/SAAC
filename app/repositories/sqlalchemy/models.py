@@ -247,6 +247,12 @@ class EnrollmentModel(Base):
     tarifa_asignada: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, default=Decimal("0.00")
     )
+    installment_template_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("installment_templates.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     tarifa_override_motivo: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True
     )
@@ -447,6 +453,9 @@ class OfferingAssignmentModel(Base):
 
 
 from app.models.financial import (  # noqa: E402, F401
+    CustomEnrollmentInstallmentModel,
     EventInstallmentPlanModel,
     ExpenseTransactionModel,
+    InstallmentTemplateModel,
 )
+from app.models.medical import EventEmergencyInfoModel  # noqa: E402, F401

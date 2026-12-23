@@ -599,6 +599,52 @@ export interface InstallmentStatusItemDTO {
   estado: "PAGADA" | "PARCIAL" | "PENDIENTE" | "VENCIDA";
 }
 
+export interface InstallmentTemplateDTO {
+  id: number;
+  evento_id: number;
+  nombre: string;
+  descripcion?: string | null;
+  es_default: boolean;
+  cuotas: InstallmentPlanDTO[];
+}
+
+export interface InscriptionInstallmentPlanDTO {
+  inscripcion_id: number;
+  mode: "CUSTOM" | "TEMPLATE" | "DEFAULT" | "NONE" | string;
+  template_id?: number | null;
+  template_nombre?: string | null;
+  cuotas: InstallmentStatusItemDTO[];
+}
+
+export interface EventInstallmentsOverviewDTO {
+  total_al_dia: number;
+  total_con_vencidas: number;
+  total_con_parciales: number;
+  total_sin_plan: number;
+}
+
+export interface EmergencyContactDTO {
+  id: string;
+  nombre: string;
+  rol: string;
+  telefono: string;
+  observaciones?: string | null;
+}
+
+export interface EmergencyHospitalDTO {
+  id: string;
+  nombre: string;
+  direccion: string;
+  telefono?: string | null;
+  observaciones?: string | null;
+  maps_url?: string | null;
+}
+
+export interface EventEmergencyInfoDTO {
+  contactos: EmergencyContactDTO[];
+  hospitales: EmergencyHospitalDTO[];
+}
+
 export interface SamiHealthResponseDTO {
   configured: boolean;
   reachable: boolean;

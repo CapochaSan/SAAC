@@ -84,6 +84,44 @@ class InstallmentStatusItemResponse(BaseModel):
     estado: str  # PAGADA | PARCIAL | PENDIENTE | VENCIDA
 
 
+class InstallmentTemplateCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=100)
+    descripcion: Optional[str] = Field(default=None, max_length=255)
+    es_default: bool = False
+    cuotas: List[InstallmentPlanCreate] = Field(default_factory=list, max_length=24)
+
+
+class InstallmentTemplateResponse(BaseModel):
+    id: int
+    evento_id: int
+    nombre: str
+    descripcion: Optional[str] = None
+    es_default: bool = False
+    cuotas: List[InstallmentPlanResponse] = Field(default_factory=list)
+
+
+class InscriptionInstallmentAssignRequest(BaseModel):
+    template_id: Optional[int] = Field(default=None, gt=0)
+    custom_cuotas: Optional[List[InstallmentPlanCreate]] = Field(
+        default=None, max_length=24
+    )
+
+
+class InscriptionInstallmentPlanResponse(BaseModel):
+    inscripcion_id: int
+    mode: str  # CUSTOM | TEMPLATE | DEFAULT | NONE
+    template_id: Optional[int] = None
+    template_nombre: Optional[str] = None
+    cuotas: List[InstallmentStatusItemResponse] = Field(default_factory=list)
+
+
+class EventInstallmentsOverviewResponse(BaseModel):
+    total_al_dia: int
+    total_con_vencidas: int
+    total_con_parciales: int
+    total_sin_plan: int
+
+
 class SalesCreditCreate(BaseModel):
     """DTO for crediting self-financing fundraising sales (e.g., pizzas, locro)."""
 

@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Building2,
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   HeartPulse,
+  MapPin,
   Phone,
+  Plus,
+  ShieldAlert,
+  Trash2,
   Utensils,
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
@@ -17,16 +24,26 @@ import {
   useMedicalRecordsQuery,
 } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
-import { canAccessHealth } from "@/lib/utils";
+import { canAccessHealth, cn } from "@/lib/utils";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
+import type {
+  EmergencyContactDTO,
+  EmergencyHospitalDTO,
+  EventEmergencyInfoDTO,
+} from "@/types/saac";
 
 export function HealthKitchenPage() {
   const roles = useEffectiveRoles();
   const canRead = canAccessHealth(roles);
   const { activeEventId, openQuickMedical } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
+
+  const [healthTab, setHealthTab] = useState<
+    "cocina" | "fichas" | "emergencias"
+  >("cocina");
+  const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -39,6 +56,114 @@ export function HealthKitchenPage() {
   const { data: medicalData, isLoading: medicalLoading } =
     useMedicalRecordsQuery(activeEventId, canRead);
   const { data: kitchenData } = useKitchenSummaryQuery(activeEventId, canRead);
+
+  const emergencyCacheKey = activeEventId
+    ? `saac_emergency_info_${activeEventId}`
+    : "";
+
+  const { data: emergencyInfo } = useQuery<EventEmergencyInfoDTO>({
+    queryKey: ["emergency-info", activeEventId],
+    enabled: Boolean(activeEventId && canRead),
+    queryFn: async () => {
+      try {
+        const res = await saacApi.getEventEmergencyInfo(activeEventId!);
+        if (emergencyCacheKey) {
+          localStorage.setItem(emergencyCacheKey, JSON.stringify(res));
+        }
+        return res;
+      } catch (err) {
+        if (emergencyCacheKey) {
+          const cached = localStorage.getItem(emergencyCacheKey);
+          if (cached) {
+            return JSON.parse(cached) as EventEmergencyInfoDTO;
+          }
+        }
+        throw err;
+      }
+    },
+  });
+
+  const [contactNombre, setContactNombre] = useState("");
+  const [contactRol, setContactRol] = useState("");
+  const [contactTel, setContactTel] = useState("");
+  const [contactObs, setContactObs] = useState("");
+
+  const [hospNombre, setHospNombre] = useState("");
+  const [hospDir, setHospDir] = useState("");
+  const [hospTel, setHospTel] = useState("");
+  const [hospObs, setHospObs] = useState("");
+  const [hospMaps, setHospMaps] = useState("");
+  const [savingEmergency, setSavingEmergency] = useState(false);
+
+  const saveEmergencyPayload = async (nextPayload: EventEmergencyInfoDTO) => {
+    if (!activeEventId) return;
+    setSavingEmergency(true);
+    if (emergencyCacheKey) {
+      localStorage.setItem(emergencyCacheKey, JSON.stringify(nextPayload));
+    }
+    queryClient.setQueryData(["emergency-info", activeEventId], nextPayload);
+    try {
+      await saacApi.upsertEventEmergencyInfo(activeEventId, nextPayload);
+      showSnackbar({
+        message: "Información de emergencia guardada.",
+        tone: "success",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Guardado localmente; se sincronizará al volver la conexión.",
+        tone: "warning",
+      });
+    } finally {
+      setSavingEmergency(false);
+    }
+  };
+
+  const handleAddContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactNombre.trim() || !contactTel.trim()) return;
+    const current = emergencyInfo ?? { contactos: [], hospitales: [] };
+    const nextItem: EmergencyContactDTO = {
+      id: `c-${Date.now()}`,
+      nombre: contactNombre.trim(),
+      rol: contactRol.trim(),
+      telefono: contactTel.trim(),
+      observaciones: contactObs.trim() || null,
+    };
+    setContactNombre("");
+    setContactRol("");
+    setContactTel("");
+    setContactObs("");
+    await saveEmergencyPayload({
+      ...current,
+      contactos: [...current.contactos, nextItem],
+    });
+  };
+
+  const handleAddHospital = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hospNombre.trim()) return;
+    const current = emergencyInfo ?? { contactos: [], hospitales: [] };
+    const nextItem: EmergencyHospitalDTO = {
+      id: `h-${Date.now()}`,
+      nombre: hospNombre.trim(),
+      direccion: hospDir.trim(),
+      telefono: hospTel.trim() || null,
+      observaciones: hospObs.trim() || null,
+      maps_url: hospMaps.trim() || null,
+    };
+    setHospNombre("");
+    setHospDir("");
+    setHospTel("");
+    setHospObs("");
+    setHospMaps("");
+    await saveEmergencyPayload({
+      ...current,
+      hospitales: [...current.hospitales, nextItem],
+    });
+  };
 
   const filteredRecords = useMemo(() => {
     const items = medicalData?.items ?? [];
@@ -162,7 +287,45 @@ export function HealthKitchenPage() {
         </div>
       </div>
 
-      {/* Kitchen Summary High-Visibility Card */}
+      {/* 3 Subsections Tabs */}
+      <div className="grid grid-cols-1 gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark sm:grid-cols-3">
+        {(
+          [
+            { id: "cocina", label: "Alertas y Cocina", icon: Utensils },
+            {
+              id: "fichas",
+              label: `Fichas Médicas (${medicalData?.items.length ?? 0})`,
+              icon: HeartPulse,
+            },
+            {
+              id: "emergencias",
+              label: "Emergencias y Hospitales",
+              icon: ShieldAlert,
+            },
+          ] as const
+        ).map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setHealthTab(t.id)}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition",
+                healthTab === t.id
+                  ? "bg-pine-600 text-white"
+                  : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: ALERTAS Y COCINA */}
+      {healthTab === "cocina" && (
       <Card className="border-red-200 dark:border-red-900/70">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -239,7 +402,11 @@ export function HealthKitchenPage() {
           </p>
         )}
       </Card>
+      )}
 
+      {/* TAB 2: FICHAS MÉDICAS */}
+      {healthTab === "fichas" && (
+      <>
       {/* Search & Filter */}
       <Card className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -408,6 +575,273 @@ export function HealthKitchenPage() {
             </div>
           </div>
         </>
+      )}
+      </>
+      )}
+
+      {/* TAB 3: EMERGENCIAS Y HOSPITALES */}
+      {healthTab === "emergencias" && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {/* Contactos de Emergencia */}
+          <Card className="space-y-4 p-5">
+            <div className="flex items-center gap-2">
+              <Phone className="h-4 w-4 text-red-600" />
+              <div>
+                <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                  Contactos de Emergencia de la Zona
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Ambulancia, policía, bomberos, médico del campamento (disponible
+                  offline)
+                </p>
+              </div>
+            </div>
+
+            {(emergencyInfo?.contactos ?? []).length > 0 ? (
+              <div className="space-y-2">
+                {(emergencyInfo?.contactos ?? []).map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-surface-subtle/50 px-3.5 py-2.5 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-stone-900 dark:text-stone-100">
+                        {c.nombre}
+                        {c.rol ? (
+                          <span className="ml-1.5 font-normal text-stone-500">
+                            · {c.rol}
+                          </span>
+                        ) : null}
+                      </p>
+                      {c.observaciones && (
+                        <p className="text-[11px] text-stone-500">
+                          {c.observaciones}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <a
+                        href={`tel:${c.telefono}`}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700"
+                      >
+                        <Phone className="h-3 w-3" />
+                        {c.telefono}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveEmergencyPayload({
+                            contactos: (emergencyInfo?.contactos ?? []).filter(
+                              (x) => x.id !== c.id
+                            ),
+                            hospitales: emergencyInfo?.hospitales ?? [],
+                          })
+                        }
+                        className="text-stone-400 hover:text-red-600"
+                        title="Eliminar contacto"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-xs text-stone-400 dark:border-stone-800">
+                Todavía no hay contactos de emergencia cargados.
+              </p>
+            )}
+
+            <form
+              onSubmit={handleAddContact}
+              className="space-y-2 border-t border-stone-200/80 pt-3 dark:border-stone-800"
+            >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={contactNombre}
+                  onChange={(e) => setContactNombre(e.target.value)}
+                  placeholder="Nombre (ej. Emergencias 107)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <input
+                  type="text"
+                  value={contactRol}
+                  onChange={(e) => setContactRol(e.target.value)}
+                  placeholder="Rol (ej. Ambulancia / Médico)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={contactTel}
+                  onChange={(e) => setContactTel(e.target.value)}
+                  placeholder="Teléfono (ej. 107 o +549...)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <input
+                  type="text"
+                  value={contactObs}
+                  onChange={(e) => setContactObs(e.target.value)}
+                  placeholder="Observaciones (opcional)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingEmergency}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Agregar contacto
+              </button>
+            </form>
+          </Card>
+
+          {/* Hospitales Cercanos */}
+          <Card className="space-y-4 p-5">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              <div>
+                <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                  Hospitales y Centros de Salud Cercanos
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Guardia 24hs, dirección y acceso directo a Google Maps
+                </p>
+              </div>
+            </div>
+
+            {(emergencyInfo?.hospitales ?? []).length > 0 ? (
+              <div className="space-y-2">
+                {(emergencyInfo?.hospitales ?? []).map((h) => {
+                  const mapsHref =
+                    h.maps_url ||
+                    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      `${h.nombre} ${h.direccion}`
+                    )}`;
+                  return (
+                    <div
+                      key={h.id}
+                      className="space-y-1.5 rounded-xl border border-stone-200/80 bg-surface-subtle/50 px-3.5 py-2.5 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-stone-900 dark:text-stone-100">
+                            {h.nombre}
+                          </p>
+                          {h.direccion && (
+                            <p className="flex items-center gap-1 text-[11px] text-stone-500">
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              {h.direccion}
+                            </p>
+                          )}
+                          {h.observaciones && (
+                            <p className="text-[11px] text-stone-600 dark:text-stone-400">
+                              {h.observaciones}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void saveEmergencyPayload({
+                              contactos: emergencyInfo?.contactos ?? [],
+                              hospitales: (
+                                emergencyInfo?.hospitales ?? []
+                              ).filter((x) => x.id !== h.id),
+                            })
+                          }
+                          className="text-stone-400 hover:text-red-600"
+                          title="Eliminar hospital"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {h.telefono && (
+                          <a
+                            href={`tel:${h.telefono}`}
+                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 text-[11px] font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+                          >
+                            <Phone className="h-3 w-3" />
+                            {h.telefono}
+                          </a>
+                        )}
+                        <a
+                          href={mapsHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Abrir en Google Maps
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-xs text-stone-400 dark:border-stone-800">
+                Todavía no hay hospitales o centros de salud cargados.
+              </p>
+            )}
+
+            <form
+              onSubmit={handleAddHospital}
+              className="space-y-2 border-t border-stone-200/80 pt-3 dark:border-stone-800"
+            >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={hospNombre}
+                  onChange={(e) => setHospNombre(e.target.value)}
+                  placeholder="Nombre (ej. Hospital Regional)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <input
+                  type="text"
+                  value={hospDir}
+                  onChange={(e) => setHospDir(e.target.value)}
+                  placeholder="Dirección"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <input
+                  type="tel"
+                  value={hospTel}
+                  onChange={(e) => setHospTel(e.target.value)}
+                  placeholder="Teléfono guardia (opcional)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <input
+                  type="text"
+                  value={hospObs}
+                  onChange={(e) => setHospObs(e.target.value)}
+                  placeholder="Notas (ej. Guardia 24hs · 12 min)"
+                  className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+              </div>
+              <input
+                type="url"
+                value={hospMaps}
+                onChange={(e) => setHospMaps(e.target.value)}
+                placeholder="Link de Google Maps o coordenadas (opcional)"
+                className="h-9 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+              />
+              <button
+                type="submit"
+                disabled={savingEmergency}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Agregar hospital
+              </button>
+            </form>
+          </Card>
+        </div>
       )}
     </div>
   );

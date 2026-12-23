@@ -96,3 +96,23 @@ class MedicalRecordModel(Base):
         back_populates="ficha_medica",
         lazy="select",
     )
+
+
+class EventEmergencyInfoModel(Base):
+    """ORM model for event-level emergency contacts and nearby hospitals."""
+
+    __tablename__ = "event_emergency_info"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    contactos_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    hospitales_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )

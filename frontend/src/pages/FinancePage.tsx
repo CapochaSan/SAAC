@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   Banknote,
   Calendar,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -22,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
+import { CamperInstallmentSection } from "@/components/finance/CamperInstallmentSection";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -52,9 +52,9 @@ export function FinancePage() {
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
-  const [financeTab, setFinanceTab] = useState<"accounts" | "expenses">(
-    "accounts"
-  );
+  const [financeTab, setFinanceTab] = useState<
+    "resumen" | "cuentas" | "cuotas" | "egresos"
+  >(isFinanceAdmin ? "resumen" : "cuentas");
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState<
     ExpenseCategory | "ALL"
   >("ALL");
@@ -86,8 +86,19 @@ export function FinancePage() {
   const [overrideMotivo, setOverrideMotivo] = useState("");
   const [overrideSaving, setOverrideSaving] = useState(false);
 
-  // Installment plans & receipt menu state
-  const [plansExpanded, setPlansExpanded] = useState(false);
+  // Installment templates & receipt menu state
+  const [tplNombre, setTplNombre] = useState("");
+  const [tplEsDefault, setTplEsDefault] = useState(false);
+  const [tplCuotas, setTplCuotas] = useState<
+    Array<{ nombre: string; monto: string; fecha_vencimiento: string }>
+  >([
+    {
+      nombre: "Cuota 1",
+      monto: "",
+      fecha_vencimiento: new Date().toISOString().slice(0, 10),
+    },
+  ]);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [planNombre, setPlanNombre] = useState("");
   const [planMonto, setPlanMonto] = useState("");
   const [planVencimiento, setPlanVencimiento] = useState(() =>
@@ -102,12 +113,95 @@ export function FinancePage() {
     queryFn: () => saacApi.listInstallmentPlans(activeEventId!),
   });
 
-  const { data: installmentStatuses = [] } = useQuery({
-    queryKey: ["installment-status", statementInscriptionId],
-    enabled: Boolean(statementInscriptionId),
-    queryFn: () =>
-      saacApi.getInscriptionInstallmentStatus(statementInscriptionId!),
+  const { data: installmentTemplates = [] } = useQuery({
+    queryKey: ["installment-templates", activeEventId],
+    enabled: Boolean(activeEventId && isFinanceAdmin),
+    queryFn: () => saacApi.listInstallmentTemplates(activeEventId!),
   });
+
+  const { data: installmentsOverview } = useQuery({
+    queryKey: ["installments-overview", activeEventId],
+    enabled: Boolean(activeEventId && isFinanceAdmin),
+    queryFn: () => saacApi.getEventInstallmentsOverview(activeEventId!),
+  });
+
+  const handleCreateTemplate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId || !tplNombre.trim()) return;
+    const validCuotas = tplCuotas.filter(
+      (c) => c.nombre.trim() && Number(c.monto) > 0 && c.fecha_vencimiento
+    );
+    if (validCuotas.length === 0) {
+      showSnackbar({
+        message: "Agregá al menos una cuota con monto válido.",
+        tone: "warning",
+      });
+      return;
+    }
+    setSavingTemplate(true);
+    try {
+      await saacApi.createInstallmentTemplate(activeEventId, {
+        nombre: tplNombre.trim(),
+        es_default: tplEsDefault,
+        cuotas: validCuotas.map((c, idx) => ({
+          nombre: c.nombre.trim(),
+          monto: Number(c.monto).toFixed(2),
+          fecha_vencimiento: c.fecha_vencimiento,
+          orden: idx + 1,
+        })),
+      });
+      setTplNombre("");
+      setTplEsDefault(false);
+      setTplCuotas([
+        {
+          nombre: "Cuota 1",
+          monto: "",
+          fecha_vencimiento: new Date().toISOString().slice(0, 10),
+        },
+      ]);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["installment-templates", activeEventId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["installments-overview", activeEventId],
+        }),
+      ]);
+      showSnackbar({
+        message: "Plantilla de plan de cuotas creada.",
+        tone: "success",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo crear la plantilla.",
+        tone: "error",
+      });
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: number) => {
+    if (!activeEventId) return;
+    try {
+      await saacApi.deleteInstallmentTemplate(activeEventId, templateId);
+      await queryClient.invalidateQueries({
+        queryKey: ["installment-templates", activeEventId],
+      });
+      showSnackbar({ message: "Plantilla eliminada.", tone: "info" });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error
+            ? err.message
+            : "No se pudo eliminar la plantilla.",
+        tone: "error",
+      });
+    }
+  };
 
   const handleCreateInstallmentPlan = async (e: FormEvent) => {
     e.preventDefault();
@@ -438,247 +532,459 @@ export function FinancePage() {
         )}
       </div>
 
-      {/* Phase 8: Net Cash Flow Highlight Row (Ingresos / Egresos / Caja Neta) */}
-      {isFinanceAdmin && summary && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Card className="border-emerald-200/80 dark:border-emerald-900/60">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  Total Ingresos
-                </p>
-                <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
-              </div>
-              <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
-                {formatARS(
-                  summary.total_ingresos ?? summary.total_recaudado_imputado
-                )}
-              </p>
-              <p className="mt-0.5 text-[11px] text-stone-500">
-                Directos ({formatARS(summary.total_pagos_directos)}) + Ventas +
-                Ofrendas
-              </p>
-            </Card>
+      {/* Segmented View Tabs (4 Subsections) */}
+      {isFinanceAdmin && (
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark sm:grid-cols-4">
+          {(
+            [
+              { id: "resumen", label: "Resumen" },
+              { id: "cuentas", label: `Cuentas (${enrollments.length})` },
+              {
+                id: "cuotas",
+                label: `Planes de Cuotas (${installmentTemplates.length})`,
+              },
+              {
+                id: "egresos",
+                label: `Egresos (${expensesData?.total_count ?? 0})`,
+              },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setFinanceTab(t.id)}
+              className={cn(
+                "rounded-xl px-3 py-2 text-xs font-bold transition",
+                financeTab === t.id
+                  ? t.id === "egresos"
+                    ? "bg-terracotta-500 text-white"
+                    : "bg-pine-600 text-white"
+                  : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-            <Card className="border-terracotta-200/80 dark:border-orange-900/60">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  Total Egresos
-                </p>
-                <ArrowUpRight className="h-4 w-4 text-terracotta-500" />
-              </div>
-              <p className="mt-1 text-xl font-extrabold text-terracotta-600 dark:text-orange-400">
-                {formatARS(summary.total_egresos ?? 0)}
-              </p>
-              <p className="mt-0.5 text-[11px] text-stone-500">
-                Efectivo: {formatARS(summary.egresos_efectivo ?? 0)} · Transf.:{" "}
-                {formatARS(summary.egresos_transferencia ?? 0)}
-              </p>
-            </Card>
-
-            <Card className="border-pine-200/90 dark:border-pine-800/80">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  Balance Neto en Caja
-                </p>
-                <Wallet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-              </div>
-              <p
-                className={cn(
-                  "mt-1 text-xl font-extrabold",
-                  toNumber(summary.balance_neto_caja ?? 0) < 0
-                    ? "text-red-600 dark:text-red-400"
-                    : "text-pine-700 dark:text-pine-300"
-                )}
-              >
-                {formatARS(
-                  summary.balance_neto_caja ?? summary.total_pagos_directos
-                )}
-              </p>
-              <p className="mt-0.5 text-[11px] text-stone-500">
-                Ingresos Directos - Egresos acumulados
-              </p>
-            </Card>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Card>
-              <p className="text-[11px] font-semibold text-stone-500">
-                Cobros Efectivo
-              </p>
-              <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
-                {formatARS(summary.total_efectivo)}
-              </p>
-            </Card>
-            <Card>
-              <p className="text-[11px] font-semibold text-stone-500">
-                Transferencias
-              </p>
-              <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
-                {formatARS(summary.total_transferencias)}
-              </p>
-            </Card>
-            <Card>
-              <p className="text-[11px] font-semibold text-stone-500">
-                Crédito Ventas
-              </p>
-              <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
-                {formatARS(summary.total_ventas_autogestion)}
-              </p>
-            </Card>
-            <Card>
-              <p className="text-[11px] font-semibold text-stone-500">
-                Ofrendas (Asig. / Disp.)
-              </p>
-              <p className="mt-1 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                {formatARS(summary.total_ofrendas_asignadas)}{" "}
-                <span className="text-xs font-semibold text-stone-500">
-                  / {formatARS(summary.total_ofrendas_sin_asignar)}
-                </span>
-              </p>
-            </Card>
-            <Card className="col-span-2 lg:col-span-1">
-              <p className="text-[11px] font-semibold text-stone-500">
-                Ejecución Global
-              </p>
-              <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
-                {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
-              </p>
-            </Card>
-          </div>
-
-          {/* Plan de Cuotas (Opcional) */}
-          <Card className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setPlansExpanded((p) => !p)}
-                className="flex items-center gap-2 text-left"
-              >
-                <Calendar className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                <div>
-                  <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
-                    Plan de Cuotas del Campamento ({installmentPlans.length})
-                  </h3>
-                  <p className="text-[11px] text-stone-500">
-                    Opcional: configurá vencimientos (Seña, Cuota 1, Cuota 2...)
-                  </p>
-                </div>
-                <ChevronDown
-                  className={cn(
-                    "h-4 w-4 text-stone-400 transition-transform",
-                    plansExpanded && "rotate-180"
-                  )}
-                />
-              </button>
-            </div>
-
-            {plansExpanded && (
-              <div className="mt-3 space-y-3 border-t border-stone-200/80 pt-3 dark:border-stone-800">
-                {installmentPlans.length > 0 && (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {installmentPlans.map((pl) => (
-                      <div
-                        key={pl.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-surface-subtle/60 px-3 py-2 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle"
-                      >
-                        <div>
-                          <p className="font-bold text-stone-900 dark:text-stone-100">
-                            {pl.nombre}
-                          </p>
-                          <p className="text-[11px] text-stone-500">
-                            {formatARS(pl.monto)} · Vence{" "}
-                            {formatDateAR(pl.fecha_vencimiento)}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteInstallmentPlan(pl.id)}
-                          title="Eliminar cuota"
-                          className="text-stone-400 hover:text-red-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
+      {/* TAB 1: RESUMEN */}
+      {isFinanceAdmin && financeTab === "resumen" && (
+        <div className="space-y-4">
+          {summary && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Card className="border-emerald-200/80 dark:border-emerald-900/60">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                      Total Ingresos
+                    </p>
+                    <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
                   </div>
-                )}
+                  <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
+                    {formatARS(
+                      summary.total_ingresos ?? summary.total_recaudado_imputado
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-stone-500">
+                    Directos ({formatARS(summary.total_pagos_directos)}) + Ventas +
+                    Ofrendas
+                  </p>
+                </Card>
 
-                <form
-                  onSubmit={handleCreateInstallmentPlan}
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-4"
-                >
-                  <input
-                    type="text"
-                    required
-                    value={planNombre}
-                    onChange={(e) => setPlanNombre(e.target.value)}
-                    placeholder="Nombre (ej. Cuota 1)"
-                    className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    required
-                    value={planMonto}
-                    onChange={(e) => setPlanMonto(e.target.value)}
-                    placeholder="Monto ARS"
-                    className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
-                  />
-                  <input
-                    type="date"
-                    required
-                    value={planVencimiento}
-                    onChange={(e) => setPlanVencimiento(e.target.value)}
-                    className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingPlan}
-                    className="inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+                <Card className="border-terracotta-200/80 dark:border-orange-900/60">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                      Total Egresos
+                    </p>
+                    <ArrowUpRight className="h-4 w-4 text-terracotta-500" />
+                  </div>
+                  <p className="mt-1 text-xl font-extrabold text-terracotta-600 dark:text-orange-400">
+                    {formatARS(summary.total_egresos ?? 0)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-stone-500">
+                    Efectivo: {formatARS(summary.egresos_efectivo ?? 0)} · Transf.:{" "}
+                    {formatARS(summary.egresos_transferencia ?? 0)}
+                  </p>
+                </Card>
+
+                <Card className="border-pine-200/90 dark:border-pine-800/80">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                      Balance Neto en Caja
+                    </p>
+                    <Wallet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  </div>
+                  <p
+                    className={cn(
+                      "mt-1 text-xl font-extrabold",
+                      toNumber(summary.balance_neto_caja ?? 0) < 0
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-pine-700 dark:text-pine-300"
+                    )}
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    {savingPlan ? "Guardando..." : "Agregar cuota"}
-                  </button>
-                </form>
+                    {formatARS(
+                      summary.balance_neto_caja ?? summary.total_pagos_directos
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-stone-500">
+                    Ingresos Directos - Egresos acumulados
+                  </p>
+                </Card>
               </div>
-            )}
+
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                <Card>
+                  <p className="text-[11px] font-semibold text-stone-500">
+                    Cobros Efectivo
+                  </p>
+                  <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
+                    {formatARS(summary.total_efectivo)}
+                  </p>
+                </Card>
+                <Card>
+                  <p className="text-[11px] font-semibold text-stone-500">
+                    Transferencias
+                  </p>
+                  <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
+                    {formatARS(summary.total_transferencias)}
+                  </p>
+                </Card>
+                <Card>
+                  <p className="text-[11px] font-semibold text-stone-500">
+                    Crédito Ventas
+                  </p>
+                  <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
+                    {formatARS(summary.total_ventas_autogestion)}
+                  </p>
+                </Card>
+                <Card>
+                  <p className="text-[11px] font-semibold text-stone-500">
+                    Ofrendas (Asig. / Disp.)
+                  </p>
+                  <p className="mt-1 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                    {formatARS(summary.total_ofrendas_asignadas)}{" "}
+                    <span className="text-xs font-semibold text-stone-500">
+                      / {formatARS(summary.total_ofrendas_sin_asignar)}
+                    </span>
+                  </p>
+                </Card>
+                <Card className="col-span-2 lg:col-span-1">
+                  <p className="text-[11px] font-semibold text-stone-500">
+                    Ejecución Global
+                  </p>
+                  <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
+                    {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
+                  </p>
+                </Card>
+              </div>
+            </div>
+          )}
+
+          {/* Estado visual de Cuotas */}
+          <Card className="p-4">
+            <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-500">
+              <Calendar className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              Estado de Cuotas del Campamento
+            </h3>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Al día
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-emerald-800 dark:text-emerald-200">
+                  {installmentsOverview?.total_al_dia ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 dark:border-amber-900/60 dark:bg-amber-950/20">
+                <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                  Con pagos parciales
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-amber-800 dark:text-amber-200">
+                  {installmentsOverview?.total_con_parciales ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-red-200/80 bg-red-50/50 p-3 dark:border-red-900/60 dark:bg-red-950/20">
+                <p className="text-[11px] font-semibold text-red-700 dark:text-red-300">
+                  Con cuotas vencidas
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-red-800 dark:text-red-200">
+                  {installmentsOverview?.total_con_vencidas ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200 bg-surface-subtle/60 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Sin plan asignado
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-stone-800 dark:text-stone-200">
+                  {installmentsOverview?.total_sin_plan ?? 0}
+                </p>
+              </div>
+            </div>
           </Card>
         </div>
       )}
 
-      {/* Segmented View Tabs: Accounts vs Expenses */}
-      {isFinanceAdmin && (
-        <div className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark">
-          <button
-            type="button"
-            onClick={() => setFinanceTab("accounts")}
-            className={cn(
-              "flex-1 rounded-xl px-4 py-2 text-xs font-bold transition",
-              financeTab === "accounts"
-                ? "bg-pine-600 text-white"
-                : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+      {/* TAB 3: PLANES DE CUOTAS */}
+      {isFinanceAdmin && financeTab === "cuotas" && (
+        <div className="space-y-4">
+          <Card className="space-y-4 p-5">
+            <div>
+              <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                Plantillas de Planes de Cuotas
+              </h3>
+              <p className="text-xs text-stone-500">
+                Creá planes estándar (Contado, 3 cuotas, 6 cuotas...) para
+                asignar luego a cada participante.
+              </p>
+            </div>
+
+            {installmentTemplates.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {installmentTemplates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="rounded-2xl border border-stone-200/80 bg-surface-subtle/50 p-4 dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                            {tpl.nombre}
+                          </h4>
+                          {tpl.es_default && (
+                            <StatusBadge label="Por defecto" variant="pine" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-stone-500">
+                          {tpl.cuotas.length} cuota
+                          {tpl.cuotas.length === 1 ? "" : "s"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTemplate(tpl.id)}
+                        className="text-stone-400 hover:text-red-600"
+                        title="Eliminar plantilla"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <ul className="mt-2.5 space-y-1 text-xs">
+                      {tpl.cuotas.map((c) => (
+                        <li
+                          key={c.id}
+                          className="flex justify-between text-stone-700 dark:text-stone-300"
+                        >
+                          <span>
+                            {c.nombre} (vence {formatDateAR(c.fecha_vencimiento)})
+                          </span>
+                          <span className="font-bold">
+                            {formatARS(c.monto)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             )}
-          >
-            Cuentas Corrientes ({enrollments.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFinanceTab("expenses")}
-            className={cn(
-              "flex-1 rounded-xl px-4 py-2 text-xs font-bold transition",
-              financeTab === "expenses"
-                ? "bg-terracotta-500 text-white"
-                : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+
+            <form
+              onSubmit={handleCreateTemplate}
+              className="space-y-3 rounded-2xl border border-stone-200 p-4 dark:border-stone-800"
+            >
+              <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                Nueva Plantilla
+              </h4>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="text"
+                  required
+                  value={tplNombre}
+                  onChange={(e) => setTplNombre(e.target.value)}
+                  placeholder="Nombre (ej. Plan 3 Cuotas)"
+                  className="h-9 min-w-[200px] flex-1 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                />
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  <input
+                    type="checkbox"
+                    checked={tplEsDefault}
+                    onChange={(e) => setTplEsDefault(e.target.checked)}
+                    className="h-4 w-4 rounded border-stone-300 text-pine-600"
+                  />
+                  Usar como plan por defecto
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                {tplCuotas.map((c, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-12 items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={c.nombre}
+                      onChange={(e) =>
+                        setTplCuotas((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, nombre: e.target.value } : row
+                          )
+                        )
+                      }
+                      placeholder="Nombre cuota"
+                      className="col-span-5 h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      required
+                      value={c.monto}
+                      onChange={(e) =>
+                        setTplCuotas((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, monto: e.target.value } : row
+                          )
+                        )
+                      }
+                      placeholder="Monto ARS"
+                      className="col-span-3 h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                    />
+                    <input
+                      type="date"
+                      required
+                      value={c.fecha_vencimiento}
+                      onChange={(e) =>
+                        setTplCuotas((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? { ...row, fecha_vencimiento: e.target.value }
+                              : row
+                          )
+                        )
+                      }
+                      className="col-span-3 h-9 rounded-xl border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTplCuotas((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="col-span-1 flex h-9 items-center justify-center text-stone-400 hover:text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTplCuotas((prev) => [
+                      ...prev,
+                      {
+                        nombre: `Cuota ${prev.length + 1}`,
+                        monto: "",
+                        fecha_vencimiento: new Date().toISOString().slice(0, 10),
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-bold text-pine-700 hover:underline dark:text-pine-300"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar cuota
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTemplate}
+                  className="h-9 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+                >
+                  {savingTemplate ? "Guardando..." : "Guardar plantilla"}
+                </button>
+              </div>
+            </form>
+          </Card>
+
+          <Card className="space-y-3 p-5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+              Cuotas del Plan General ({installmentPlans.length})
+            </h3>
+            {installmentPlans.length > 0 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {installmentPlans.map((pl) => (
+                  <div
+                    key={pl.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-surface-subtle/60 px-3 py-2 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle"
+                  >
+                    <div>
+                      <p className="font-bold text-stone-900 dark:text-stone-100">
+                        {pl.nombre}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {formatARS(pl.monto)} · Vence{" "}
+                        {formatDateAR(pl.fecha_vencimiento)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteInstallmentPlan(pl.id)}
+                      title="Eliminar cuota"
+                      className="text-stone-400 hover:text-red-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
-          >
-            Egresos y Gastos ({expensesData?.total_count ?? 0})
-          </button>
+            <form
+              onSubmit={handleCreateInstallmentPlan}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-4"
+            >
+              <input
+                type="text"
+                required
+                value={planNombre}
+                onChange={(e) => setPlanNombre(e.target.value)}
+                placeholder="Nombre (ej. Cuota 1)"
+                className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+              />
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                required
+                value={planMonto}
+                onChange={(e) => setPlanMonto(e.target.value)}
+                placeholder="Monto ARS"
+                className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+              />
+              <input
+                type="date"
+                required
+                value={planVencimiento}
+                onChange={(e) => setPlanVencimiento(e.target.value)}
+                className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+              />
+              <button
+                type="submit"
+                disabled={savingPlan}
+                className="inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {savingPlan ? "Guardando..." : "Agregar cuota general"}
+              </button>
+            </form>
+          </Card>
         </div>
       )}
 
-      {financeTab === "expenses" && isFinanceAdmin ? (
+      {financeTab === "egresos" && isFinanceAdmin ? (
         <div className="space-y-4">
           {/* Category Breakdown Row */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
@@ -877,7 +1183,7 @@ export function FinancePage() {
             </Card>
           )}
         </div>
-      ) : (
+      ) : financeTab === "cuentas" ? (
         <>
           {/* Search & Combinable Filters Bar */}
           <Card className="space-y-3 p-4">
@@ -1065,7 +1371,7 @@ export function FinancePage() {
             </Card>
           )}
         </>
-      )}
+      ) : null}
 
       {/* Individual Statement Bottom Sheet */}
       <BottomSheet
@@ -1162,50 +1468,12 @@ export function FinancePage() {
             </div>
 
             {/* Installment Status inside Statement Sheet */}
-            {installmentStatuses.length > 0 && (
-              <div className="space-y-2 rounded-2xl border border-stone-200/80 p-3 dark:border-stone-800">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                  Estado por Cuota
-                </h4>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {installmentStatuses.map((st) => (
-                    <div
-                      key={st.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/70 bg-surface-subtle/50 px-3 py-2 text-xs dark:border-stone-800 dark:bg-surface-darkSubtle"
-                    >
-                      <div>
-                        <p className="font-bold text-stone-900 dark:text-stone-100">
-                          {st.nombre}
-                        </p>
-                        <p className="text-[11px] text-stone-500">
-                          {formatARS(st.pagado)} / {formatARS(st.monto)} · Vence{" "}
-                          {formatDateAR(st.fecha_vencimiento)}
-                        </p>
-                      </div>
-                      <StatusBadge
-                        label={
-                          st.estado === "PAGADA"
-                            ? "Pagada"
-                            : st.estado === "PARCIAL"
-                            ? "Parcial"
-                            : st.estado === "VENCIDA"
-                            ? "Vencida"
-                            : "Pendiente"
-                        }
-                        variant={
-                          st.estado === "PAGADA"
-                            ? "pine"
-                            : st.estado === "PARCIAL"
-                            ? "terracotta"
-                            : st.estado === "VENCIDA"
-                            ? "danger"
-                            : "neutral"
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
+            {activeEventId && (
+              <CamperInstallmentSection
+                eventId={activeEventId}
+                inscripcionId={statement.inscripcion_id}
+                canEdit={isFinanceAdmin}
+              />
             )}
 
             {/* Movements Ledger */}
