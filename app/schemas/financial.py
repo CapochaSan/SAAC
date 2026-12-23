@@ -32,6 +32,8 @@ class PaymentCreate(BaseModel):
         description="Número de recibo, referencia bancaria o comprobante.",
     )
     observaciones: Optional[str] = Field(default=None, max_length=1000)
+    cuota_id: Optional[int] = Field(default=None, gt=0)
+    concepto: Optional[str] = Field(default=None, max_length=120)
 
 
 class PaymentResponse(BaseModel):
@@ -47,8 +49,39 @@ class PaymentResponse(BaseModel):
     fecha_pago: date
     comprobante: Optional[str] = None
     observaciones: Optional[str] = None
+    cuota_id: Optional[int] = None
+    concepto: Optional[str] = None
     registrado_por_id: Optional[int] = None
     created_at: Optional[datetime] = None
+
+
+class InstallmentPlanCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=100)
+    monto: Decimal = Field(..., gt=Decimal("0.00"), decimal_places=2)
+    fecha_vencimiento: date
+    orden: int = Field(default=1, ge=1, le=50)
+
+
+class InstallmentPlanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    evento_id: int
+    nombre: str
+    monto: Decimal
+    fecha_vencimiento: date
+    orden: int
+
+
+class InstallmentStatusItemResponse(BaseModel):
+    id: int
+    nombre: str
+    monto: Decimal
+    fecha_vencimiento: date
+    orden: int
+    pagado: Decimal
+    pendiente: Decimal
+    estado: str  # PAGADA | PARCIAL | PENDIENTE | VENCIDA
 
 
 class SalesCreditCreate(BaseModel):

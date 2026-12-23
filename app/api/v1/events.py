@@ -296,6 +296,7 @@ class SamiCandidatePersonaResponse(BaseModel):
     dni: str
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
+    edad: Optional[int] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
     tutorNombre: Optional[str] = None
@@ -756,6 +757,7 @@ class SamiVisitantePreviewItem(BaseModel):
     dni: str
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
+    edad: Optional[int] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
     tutorNombre: Optional[str] = None
@@ -933,6 +935,17 @@ async def preview_sami_visitantes(
 
         sexo_raw = (person.sexo or "").strip().upper()
         sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
+        edad_calc: Optional[int] = None
+        if person.fecha_nacimiento:
+            today = date.today()
+            edad_calc = (
+                today.year
+                - person.fecha_nacimiento.year
+                - (
+                    (today.month, today.day)
+                    < (person.fecha_nacimiento.month, person.fecha_nacimiento.day)
+                )
+            )
 
         items.append(
             SamiVisitantePreviewItem(
@@ -945,6 +958,7 @@ async def preview_sami_visitantes(
                     if person.fecha_nacimiento
                     else None
                 ),
+                edad=edad_calc,
                 sexo=sexo_norm,
                 telefono=person.tutor_telefono or None,
                 tutorNombre=person.tutor_nombre or None,

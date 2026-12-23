@@ -877,7 +877,7 @@ export function TransportPage() {
                         )
                       }
                       className={cn(
-                        "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition",
+                        "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition",
                         p.subio
                           ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
                           : "border-stone-200 bg-surface-subtle text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"

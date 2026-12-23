@@ -59,7 +59,7 @@ export function BottomSheet({
             exit={{ y: "100%", opacity: 0.9 }}
             transition={{ type: "spring", damping: 30, stiffness: 320 }}
             className={cn(
-              "relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-3xl border border-stone-200 bg-surface-light dark:border-stone-800 dark:bg-surface-dark md:rounded-2xl",
+              "relative z-10 flex max-h-[90dvh] w-full flex-col rounded-t-3xl border border-stone-200 bg-surface-light dark:border-stone-800 dark:bg-surface-dark md:rounded-2xl",
               maxWidthClass
             )}
           >

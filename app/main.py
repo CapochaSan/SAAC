@@ -40,6 +40,16 @@ def _ensure_schema_columns(sync_conn) -> None:
                     "ON persons (sami_persona_id)"
                 )
             )
+    if "payments" in inspector.get_table_names():
+        p_cols = {c["name"] for c in inspector.get_columns("payments")}
+        if "cuota_id" not in p_cols:
+            sync_conn.execute(
+                text("ALTER TABLE payments ADD COLUMN cuota_id INTEGER")
+            )
+        if "concepto" not in p_cols:
+            sync_conn.execute(
+                text("ALTER TABLE payments ADD COLUMN concepto VARCHAR(120)")
+            )
 
 
 @asynccontextmanager

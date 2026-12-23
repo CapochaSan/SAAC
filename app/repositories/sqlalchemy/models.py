@@ -314,6 +314,13 @@ class PaymentModel(Base):
     fecha_pago: Mapped[date] = mapped_column(Date, nullable=False)
     comprobante: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     observaciones: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    cuota_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("event_installment_plans.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    concepto: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     registrado_por_id: Mapped[Optional[int]] = mapped_column(
         Integer,
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -437,3 +444,9 @@ class OfferingAssignmentModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
+
+
+from app.models.financial import (  # noqa: E402, F401
+    EventInstallmentPlanModel,
+    ExpenseTransactionModel,
+)

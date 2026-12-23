@@ -1,7 +1,13 @@
-from typing import Optional
+import io
+from datetime import date
+from decimal import Decimal
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import (
     assert_event_access_roles,
@@ -9,15 +15,26 @@ from app.api.dependencies import (
     get_financial_service,
 )
 from app.core.database import get_db_session
+from app.core.exceptions import EntityNotFoundError
 from app.core.permissions import FINANCIAL_ADMIN_ROLES, FINANCIAL_STATEMENT_ROLES
 from app.domain.entities import UserEntity
 from app.domain.enums import ExpenseCategory
+from app.models.financial import EventInstallmentPlanModel
+from app.repositories.sqlalchemy.models import (
+    EnrollmentModel,
+    EventModel,
+    PaymentModel,
+    UserModel,
+)
 from app.schemas.financial import (
     AccountStatementResponse,
     EventFinancialSummaryResponse,
     ExpenseCreate,
     ExpenseListResponse,
     ExpenseResponse,
+    InstallmentPlanCreate,
+    InstallmentPlanResponse,
+    InstallmentStatusItemResponse,
     OfferingAssignCreate,
     OfferingAssignmentResponse,
     OfferingFundCreate,
@@ -32,6 +49,7 @@ from app.schemas.financial import (
     TariffOverrideResponse,
 )
 from app.services.financial_service import FinancialService
+from app.services.report_exporter import render_payment_receipt_pdf
 
 router = APIRouter(tags=["Módulo Financiero"])
 
@@ -58,7 +76,18 @@ async def create_payment(
     created = await financial_service.register_payment(
         payload, actor_user_id=current_user.id
     )
-    return PaymentResponse.model_validate(created)
+    if payload.cuota_id is not None or payload.concepto is not None:
+        concepto_clean = payload.concepto.strip()[:120] if payload.concepto else None
+        await session.execute(
+            update(PaymentModel)
+            .where(PaymentModel.id == created.id)
+            .values(cuota_id=payload.cuota_id, concepto=concepto_clean)
+        )
+        await session.commit()
+    resp = PaymentResponse.model_validate(created)
+    resp.cuota_id = payload.cuota_id
+    resp.concepto = payload.concepto.strip()[:120] if payload.concepto else None
+    return resp
 
 
 @router.post(
@@ -321,4 +350,260 @@ async def list_event_pending_balances(
         total_pendientes=len(items),
         total_deuda_acumulada=total_deuda,
         items=[PendingBalanceItemResponse.model_validate(item) for item in items],
+    )
+
+
+@router.get(
+    "/events/{event_id}/installment-plans",
+    response_model=List[InstallmentPlanResponse],
+    summary="Listar plan de cuotas opcional del campamento",
+)
+async def list_installment_plans(
+    event_id: int,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> List[InstallmentPlanResponse]:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        event_id=event_id,
+        resource_name="plan de cuotas",
+    )
+    rows = (
+        await session.execute(
+            select(EventInstallmentPlanModel)
+            .where(EventInstallmentPlanModel.evento_id == event_id)
+            .order_by(
+                EventInstallmentPlanModel.orden.asc(),
+                EventInstallmentPlanModel.fecha_vencimiento.asc(),
+            )
+        )
+    ).scalars().all()
+    return [InstallmentPlanResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/events/{event_id}/installment-plans",
+    response_model=InstallmentPlanResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Agregar una cuota al plan del campamento",
+)
+async def create_installment_plan(
+    event_id: int,
+    payload: InstallmentPlanCreate,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> InstallmentPlanResponse:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_ADMIN_ROLES,
+        event_id=event_id,
+        resource_name="configuración de cuotas",
+    )
+    row = EventInstallmentPlanModel(
+        evento_id=event_id,
+        nombre=payload.nombre.strip(),
+        monto=payload.monto,
+        fecha_vencimiento=payload.fecha_vencimiento,
+        orden=payload.orden,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return InstallmentPlanResponse.model_validate(row)
+
+
+@router.delete(
+    "/events/{event_id}/installment-plans/{plan_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar una cuota del plan del campamento",
+)
+async def delete_installment_plan(
+    event_id: int,
+    plan_id: int,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> Response:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_ADMIN_ROLES,
+        event_id=event_id,
+        resource_name="configuración de cuotas",
+    )
+    await session.execute(
+        delete(EventInstallmentPlanModel).where(
+            EventInstallmentPlanModel.id == plan_id,
+            EventInstallmentPlanModel.evento_id == event_id,
+        )
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/inscriptions/{inscription_id}/installment-status",
+    response_model=List[InstallmentStatusItemResponse],
+    summary="Estado de cuotas de un inscripto (Pagada / Parcial / Pendiente / Vencida)",
+)
+async def get_inscription_installment_status(
+    inscription_id: int,
+    financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> List[InstallmentStatusItemResponse]:
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        inscription_id=inscription_id,
+        resource_name="estado de cuotas",
+    )
+    statement = await financial_service.get_inscription_statement(inscription_id)
+    plans = (
+        await session.execute(
+            select(EventInstallmentPlanModel)
+            .where(EventInstallmentPlanModel.evento_id == statement.evento_id)
+            .order_by(
+                EventInstallmentPlanModel.orden.asc(),
+                EventInstallmentPlanModel.fecha_vencimiento.asc(),
+            )
+        )
+    ).scalars().all()
+
+    if not plans:
+        return []
+
+    remaining_paid = Decimal(str(statement.total_acreditado or 0))
+    today = date.today()
+    result: List[InstallmentStatusItemResponse] = []
+    for plan in plans:
+        plan_monto = Decimal(str(plan.monto))
+        pagado = min(plan_monto, max(Decimal("0.00"), remaining_paid))
+        remaining_paid = max(Decimal("0.00"), remaining_paid - pagado)
+        pendiente = max(Decimal("0.00"), plan_monto - pagado)
+
+        if pendiente <= Decimal("0.00"):
+            estado = "PAGADA"
+        elif pagado > Decimal("0.00"):
+            estado = "PARCIAL"
+        elif plan.fecha_vencimiento < today:
+            estado = "VENCIDA"
+        else:
+            estado = "PENDIENTE"
+
+        result.append(
+            InstallmentStatusItemResponse(
+                id=plan.id,
+                nombre=plan.nombre,
+                monto=plan_monto,
+                fecha_vencimiento=plan.fecha_vencimiento,
+                orden=plan.orden,
+                pagado=pagado,
+                pendiente=pendiente,
+                estado=estado,
+            )
+        )
+    return result
+
+
+@router.get(
+    "/payments/{payment_id}/receipt",
+    summary="Descargar comprobante / ticket digital de pago en PDF (A4 u 80mm)",
+)
+async def download_payment_receipt(
+    payment_id: int,
+    format: str = Query(default="a4", pattern="^(a4|80mm)$"),
+    financial_service: FinancialService = Depends(get_financial_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> StreamingResponse:
+    payment = (
+        await session.execute(
+            select(PaymentModel).where(PaymentModel.id == payment_id)
+        )
+    ).scalar_one_or_none()
+    if payment is None:
+        raise EntityNotFoundError(f"No se encontró el pago con id={payment_id}.")
+
+    await assert_event_access_roles(
+        session,
+        current_user,
+        FINANCIAL_STATEMENT_ROLES,
+        inscription_id=payment.inscripcion_id,
+        resource_name="comprobante de pago",
+    )
+
+    enr = (
+        await session.execute(
+            select(EnrollmentModel)
+            .options(selectinload(EnrollmentModel.persona))
+            .where(EnrollmentModel.id == payment.inscripcion_id)
+        )
+    ).scalar_one_or_none()
+    event = (
+        await session.execute(
+            select(EventModel).where(EventModel.id == payment.evento_id)
+        )
+    ).scalar_one_or_none()
+
+    registrado_por = "Tesorería SAAC"
+    if payment.registrado_por_id:
+        reg_user = (
+            await session.execute(
+                select(UserModel.nombre_completo).where(
+                    UserModel.id == payment.registrado_por_id
+                )
+            )
+        ).scalar_one_or_none()
+        if reg_user:
+            registrado_por = reg_user
+
+    concepto = payment.concepto or ""
+    if not concepto and payment.cuota_id:
+        plan_name = (
+            await session.execute(
+                select(EventInstallmentPlanModel.nombre).where(
+                    EventInstallmentPlanModel.id == payment.cuota_id
+                )
+            )
+        ).scalar_one_or_none()
+        if plan_name:
+            concepto = plan_name
+    if not concepto:
+        concepto = payment.observaciones or "Pago a cuenta de campamento"
+
+    statement = await financial_service.get_inscription_statement(payment.inscripcion_id)
+    saldo_rest = max(Decimal("0.00"), Decimal(str(statement.saldo_faltante or 0)))
+
+    receipt_number = f"REC-{payment.evento_id:02d}-{payment.id:05d}"
+    fecha_str = payment.fecha_pago.strftime("%d/%m/%Y")
+    if payment.created_at:
+        fecha_str = f"{fecha_str} {payment.created_at.strftime('%H:%M')}"
+
+    filename, media_type, content = render_payment_receipt_pdf(
+        receipt_number=receipt_number,
+        evento_nombre=event.nombre if event else f"Campamento #{payment.evento_id}",
+        fecha_texto=fecha_str,
+        persona_nombre=(
+            enr.persona.nombre_completo if enr and enr.persona else "Participante"
+        ),
+        persona_dni=enr.persona.dni if enr and enr.persona else "-",
+        concepto=concepto,
+        monto_texto=f"$ {Decimal(str(payment.monto)):,.2f}",
+        metodo_pago=payment.metodo_pago,
+        registrado_por=registrado_por,
+        saldo_restante_texto=f"$ {saldo_rest:,.2f}",
+        ticket_format=format,
+    )
+
+    return StreamingResponse(
+        io.BytesIO(content),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )

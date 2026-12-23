@@ -54,3 +54,28 @@ class ExpenseTransactionModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
+
+
+class EventInstallmentPlanModel(Base):
+    """ORM model for optional camp installment plans (Cuotas)."""
+
+    __tablename__ = "event_installment_plans"
+    __table_args__ = (
+        CheckConstraint("monto > 0", name="ck_installment_plans_monto_positive"),
+        Index("ix_installment_plans_event_orden", "evento_id", "orden"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evento_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    nombre: Mapped[str] = mapped_column(String(100), nullable=False)
+    monto: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    fecha_vencimiento: Mapped[date] = mapped_column(Date, nullable=False)
+    orden: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )

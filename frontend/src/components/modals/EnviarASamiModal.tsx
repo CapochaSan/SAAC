@@ -51,6 +51,11 @@ export function EnviarASamiModal({
 
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<ActionFilterMode>("ALL");
+  const [sexFilter, setSexFilter] = useState<"ALL" | "F" | "M">("ALL");
+  const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [ageRange, setAgeRange] = useState<
+    "ALL" | "0-12" | "13-17" | "18-29" | "30+"
+  >("ALL");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [registerParticipations, setRegisterParticipations] = useState(true);
@@ -103,11 +108,22 @@ export function EnviarASamiModal({
     if (!open) {
       setSearch("");
       setFilterMode("ALL");
+      setSexFilter("ALL");
+      setRoleFilter("ALL");
+      setAgeRange("ALL");
       setSelectedDnis(new Set());
       setMatchActions({});
       setErrorMsg(null);
     }
   }, [open]);
+
+  const availableRoles = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      if (item.rolEvento) set.add(item.rolEvento);
+    }
+    return Array.from(set).sort();
+  }, [items]);
 
   const selectableItems = useMemo(
     () => items.filter((i) => i.estadoSami !== "YA_EXISTE"),
@@ -156,24 +172,55 @@ export function EnviarASamiModal({
       if (filterMode === "TO_LINK" && eff !== "VINCULAR") return false;
       if (filterMode === "NEW_VISITORS" && eff !== "CREAR") return false;
       if (filterMode === "SYNCED" && eff !== "SYNCED") return false;
+      if (sexFilter !== "ALL" && item.sexo !== sexFilter) return false;
+      if (roleFilter !== "ALL" && item.rolEvento !== roleFilter) return false;
+      if (ageRange !== "ALL") {
+        const age = item.edad;
+        if (age == null) return false;
+        if (ageRange === "0-12" && (age < 0 || age > 12)) return false;
+        if (ageRange === "13-17" && (age < 13 || age > 17)) return false;
+        if (ageRange === "18-29" && (age < 18 || age > 29)) return false;
+        if (ageRange === "30+" && age < 30) return false;
+      }
       if (!q) return true;
       return (
         item.nombreCompleto.toLowerCase().includes(q) ||
         item.dni.toLowerCase().includes(q)
       );
     });
-  }, [items, filterMode, search, getEffectiveAction]);
+  }, [
+    items,
+    filterMode,
+    sexFilter,
+    roleFilter,
+    ageRange,
+    search,
+    getEffectiveAction,
+  ]);
+
+  const filteredSelectableItems = useMemo(
+    () => filteredItems.filter((i) => i.estadoSami !== "YA_EXISTE"),
+    [filteredItems]
+  );
 
   const allSelectableSelected =
-    selectableItems.length > 0 &&
-    selectableItems.every((c) => selectedDnis.has(c.dni));
+    filteredSelectableItems.length > 0 &&
+    filteredSelectableItems.every((c) => selectedDnis.has(c.dni));
 
   const toggleSelectAllNew = () => {
     if (allSelectableSelected) {
-      setSelectedDnis(new Set());
+      setSelectedDnis((prev) => {
+        const next = new Set(prev);
+        for (const c of filteredSelectableItems) next.delete(c.dni);
+        return next;
+      });
       return;
     }
-    setSelectedDnis(new Set(selectableItems.map((c) => c.dni)));
+    setSelectedDnis((prev) => {
+      const next = new Set(prev);
+      for (const c of filteredSelectableItems) next.add(c.dni);
+      return next;
+    });
   };
 
   const toggleItem = (dni: string) => {
@@ -285,6 +332,50 @@ export function EnviarASamiModal({
               placeholder="Buscar por nombre o DNI..."
               className="h-10 w-full rounded-xl border border-stone-200 bg-white pl-9 pr-3 text-xs text-stone-900 outline-none transition focus:border-pine-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
             />
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <select
+              aria-label="Filtrar por sexo"
+              value={sexFilter}
+              onChange={(e) =>
+                setSexFilter(e.target.value as "ALL" | "F" | "M")
+              }
+              className="h-9 rounded-xl border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+            >
+              <option value="ALL">Sexo: Todos</option>
+              <option value="F">Femenino (F)</option>
+              <option value="M">Masculino (M)</option>
+            </select>
+            <select
+              aria-label="Filtrar por rol"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="h-9 rounded-xl border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+            >
+              <option value="ALL">Rol: Todos</option>
+              {availableRoles.map((rol) => (
+                <option key={rol} value={rol}>
+                  {rol}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por edad"
+              value={ageRange}
+              onChange={(e) =>
+                setAgeRange(
+                  e.target.value as "ALL" | "0-12" | "13-17" | "18-29" | "30+"
+                )
+              }
+              className="h-9 rounded-xl border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+            >
+              <option value="ALL">Edad: Todas</option>
+              <option value="0-12">0–12 años</option>
+              <option value="13-17">13–17 años</option>
+              <option value="18-29">18–29 años</option>
+              <option value="30+">30+ años</option>
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">

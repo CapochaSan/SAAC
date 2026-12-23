@@ -302,7 +302,7 @@ export function AppShell({ children }: AppShellProps) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         {/* Phase 8 iOS Header Fix: translucent backdrop-blur-md adapting cleanly to theme + pt-safe */}
         <header className="pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/80 bg-canvas-light/80 px-3.5 pb-3 backdrop-blur-md dark:border-stone-800/80 dark:bg-canvas-dark/80 sm:px-6">
           <div className="flex items-center gap-2 min-w-0">

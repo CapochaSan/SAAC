@@ -527,6 +527,7 @@ export interface SamiVisitantePreviewItemDTO {
   dni: string;
   nombreCompleto: string;
   fechaNacimiento?: string | null;
+  edad?: number | null;
   sexo?: "M" | "F" | string | null;
   telefono?: string | null;
   tutorNombre?: string | null;
@@ -576,6 +577,26 @@ export interface RegisterSamiParticipationsResponseDTO {
   omitidosSinVinculo: number;
   totalEnviados: number;
   datosCompletados?: number;
+}
+
+export interface InstallmentPlanDTO {
+  id: number;
+  evento_id: number;
+  nombre: string;
+  monto: string;
+  fecha_vencimiento: string;
+  orden: number;
+}
+
+export interface InstallmentStatusItemDTO {
+  id: number;
+  nombre: string;
+  monto: string;
+  fecha_vencimiento: string;
+  orden: number;
+  pagado: string;
+  pendiente: string;
+  estado: "PAGADA" | "PARCIAL" | "PENDIENTE" | "VENCIDA";
 }
 
 export interface SamiHealthResponseDTO {

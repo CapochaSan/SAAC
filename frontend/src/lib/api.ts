@@ -19,6 +19,8 @@ import type {
   ExpenseListDTO,
   ImportFromSamiRequestDTO,
   ImportFromSamiResponseDTO,
+  InstallmentPlanDTO,
+  InstallmentStatusItemDTO,
   InsuranceRosterDTO,
   KitchenSummaryDTO,
   EstadoInscripcion,
@@ -423,11 +425,75 @@ export const saacApi = {
     fecha_pago: string;
     comprobante?: string;
     observaciones?: string;
+    cuota_id?: number | null;
+    concepto?: string | null;
   }) =>
     request("/payments", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  listInstallmentPlans: (eventId: number) =>
+    request<InstallmentPlanDTO[]>(`/events/${eventId}/installment-plans`),
+
+  createInstallmentPlan: (
+    eventId: number,
+    payload: {
+      nombre: string;
+      monto: string;
+      fecha_vencimiento: string;
+      orden: number;
+    }
+  ) =>
+    request<InstallmentPlanDTO>(`/events/${eventId}/installment-plans`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteInstallmentPlan: (eventId: number, planId: number) =>
+    request<void>(`/events/${eventId}/installment-plans/${planId}`, {
+      method: "DELETE",
+    }),
+
+  getInscriptionInstallmentStatus: (inscriptionId: number) =>
+    request<InstallmentStatusItemDTO[]>(
+      `/inscriptions/${inscriptionId}/installment-status`
+    ),
+
+  downloadPaymentReceipt: async (
+    paymentId: number,
+    format: "a4" | "80mm" = "a4"
+  ) => {
+    const token = useAuthStore.getState().token;
+    trackRequestStart();
+    try {
+      const response = await fetch(
+        `${API_BASE}/payments/${paymentId}/receipt?format=${format}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
+      if (!response.ok) {
+        throw new Error(`No se pudo descargar el comprobante (${response.status})`);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename =
+        match?.[1] || `comprobante_pago_${paymentId}_${format}.pdf`;
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      trackRequestEnd();
+    }
+  },
 
   createSalesCredit: (payload: {
     inscripcion_id: number;

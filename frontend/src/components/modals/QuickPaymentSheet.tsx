@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, Gift, Pizza } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { triggerPaymentCelebration } from "@/components/ui/CelebrationBurst";
@@ -37,12 +37,20 @@ export function QuickPaymentSheet() {
   const [monto, setMonto] = useState("");
   const [metodoPago, setMetodoPago] = useState<MetodoPago>("EFECTIVO");
   const [comprobante, setComprobante] = useState("");
+  const [cuotaId, setCuotaId] = useState<string>("");
+  const [concepto, setConcepto] = useState("");
   const [actividad, setActividad] = useState("Venta de Pizzas");
   const [motivo, setMotivo] = useState("Beca parcial de ofrenda");
   const [fecha, setFecha] = useState(() => new Date().toISOString().slice(0, 10));
   const [submitting, setSubmitting] = useState(false);
 
   const isOpen = quickPaymentInscriptionId !== null;
+
+  const { data: installmentPlans = [] } = useQuery({
+    queryKey: ["installment-plans", activeEventId],
+    enabled: Boolean(activeEventId && isOpen && tab === "payment"),
+    queryFn: () => saacApi.listInstallmentPlans(activeEventId!),
+  });
 
   useEffect(() => {
     if (quickPaymentInscriptionId && quickPaymentInscriptionId > 0) {
@@ -230,6 +238,8 @@ export function QuickPaymentSheet() {
           metodo_pago: metodoPago,
           fecha_pago: fecha,
           comprobante: comprobante.trim() || undefined,
+          cuota_id: cuotaId ? Number(cuotaId) : null,
+          concepto: concepto.trim() || null,
         });
       } else if (tab === "sales") {
         await saacApi.createSalesCredit({
@@ -383,31 +393,77 @@ export function QuickPaymentSheet() {
         </div>
 
         {tab === "payment" && (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
-                Método de Pago
-              </label>
-              <select
-                value={metodoPago}
-                onChange={(e) => setMetodoPago(e.target.value as MetodoPago)}
-                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-              >
-                <option value="EFECTIVO">Efectivo (Caja)</option>
-                <option value="TRANSFERENCIA">Transferencia Bancaria</option>
-              </select>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Método de Pago
+                </label>
+                <select
+                  value={metodoPago}
+                  onChange={(e) => setMetodoPago(e.target.value as MetodoPago)}
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                >
+                  <option value="EFECTIVO">Efectivo (Caja)</option>
+                  <option value="TRANSFERENCIA">Transferencia Bancaria</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  N° Comprobante
+                </label>
+                <input
+                  type="text"
+                  value={comprobante}
+                  onChange={(e) => setComprobante(e.target.value)}
+                  placeholder="Ej. REC-045 / TRF-992"
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                />
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
-                N° Comprobante
-              </label>
-              <input
-                type="text"
-                value={comprobante}
-                onChange={(e) => setComprobante(e.target.value)}
-                placeholder="Ej. REC-045 / TRF-992"
-                className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-              />
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {installmentPlans.length > 0 && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                    Asociar a Cuota
+                  </label>
+                  <select
+                    value={cuotaId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCuotaId(val);
+                      const found = installmentPlans.find(
+                        (p) => String(p.id) === val
+                      );
+                      if (found) {
+                        setConcepto(found.nombre);
+                        if (!monto) setMonto(String(found.monto));
+                      }
+                    }}
+                    className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                  >
+                    <option value="">Pago a cuenta / Concepto libre</option>
+                    {installmentPlans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nombre} (${p.monto})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className={installmentPlans.length > 0 ? "" : "sm:col-span-2"}>
+                <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Concepto (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={concepto}
+                  onChange={(e) => setConcepto(e.target.value)}
+                  placeholder="Ej. Seña, Cuota 1, Saldo total..."
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                />
+              </div>
             </div>
           </div>
         )}

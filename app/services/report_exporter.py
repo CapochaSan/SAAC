@@ -962,3 +962,176 @@ def export_financial_summary_report(
         PDF_MEDIA_TYPE,
         buffer.getvalue(),
     )
+
+
+def render_payment_receipt_pdf(
+    *,
+    receipt_number: str,
+    evento_nombre: str,
+    fecha_texto: str,
+    persona_nombre: str,
+    persona_dni: str,
+    concepto: str,
+    monto_texto: str,
+    metodo_pago: str,
+    registrado_por: str,
+    saldo_restante_texto: Optional[str] = None,
+    ticket_format: str = "a4",
+) -> Tuple[str, str, bytes]:
+    """Render an internal non-fiscal payment receipt PDF in A4 or 80mm thermal ticket format."""
+    try:
+        from pathlib import Path
+        from reportlab.lib import colors
+        from reportlab.lib.enums import TA_CENTER
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.units import mm
+        from reportlab.pdfbase import pdfdoc
+        from reportlab.platypus import (
+            Image as RLImage,
+            Paragraph,
+            SimpleDocTemplate,
+            Spacer,
+            Table,
+            TableStyle,
+        )
+    except ImportError as exc:
+        raise BusinessRuleViolationError(
+            "ReportLab no está instalado en el servidor para generar comprobantes."
+        ) from exc
+
+    if sys.version_info < (3, 9):
+        _orig_md5 = hashlib.md5
+
+        def _py38_md5(*args: Any, **kwargs: Any) -> Any:
+            kwargs.pop("usedforsecurity", None)
+            return _orig_md5(*args, **kwargs)
+
+        pdfdoc.md5 = _py38_md5
+
+    is_ticket = (ticket_format or "").strip().lower() == "80mm"
+    pagesize = (80 * mm, 175 * mm) if is_ticket else A4
+    margin = 5 * mm if is_ticket else 18 * mm
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=pagesize,
+        leftMargin=margin,
+        rightMargin=margin,
+        topMargin=margin,
+        bottomMargin=margin,
+    )
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "ReceiptTitle",
+        parent=styles["Heading2"],
+        alignment=TA_CENTER,
+        fontSize=10 if is_ticket else 14,
+        leading=12 if is_ticket else 18,
+        textColor=colors.HexColor("#1F5E4B"),
+        spaceAfter=2,
+    )
+    sub_style = ParagraphStyle(
+        "ReceiptSub",
+        parent=styles["Normal"],
+        alignment=TA_CENTER,
+        fontSize=7.5 if is_ticket else 9.5,
+        leading=10 if is_ticket else 13,
+        textColor=colors.HexColor("#57534E"),
+        spaceAfter=6,
+    )
+    label_style = ParagraphStyle(
+        "ReceiptLabel",
+        parent=styles["Normal"],
+        fontSize=7.5 if is_ticket else 9.5,
+        leading=10 if is_ticket else 13,
+        textColor=colors.HexColor("#57534E"),
+    )
+    value_style = ParagraphStyle(
+        "ReceiptValue",
+        parent=styles["Normal"],
+        fontSize=8 if is_ticket else 10,
+        leading=10.5 if is_ticket else 14,
+        textColor=colors.HexColor("#1C1917"),
+    )
+
+    elements: List[Any] = []
+
+    logo_path = (
+        Path(__file__).resolve().parents[2]
+        / "frontend"
+        / "public"
+        / "brand"
+        / "logo-crema-claro.png"
+    )
+    if logo_path.exists():
+        try:
+            logo_size = 14 * mm if is_ticket else 22 * mm
+            img = RLImage(str(logo_path), width=logo_size, height=logo_size)
+            img.hAlign = "CENTER"
+            elements.append(img)
+            elements.append(Spacer(1, 2 * mm))
+        except Exception:
+            pass
+
+    elements.append(Paragraph("Iglesia Río de Vida · Río II", title_style))
+    elements.append(
+        Paragraph(
+            f"COMPROBANTE INTERNO DE PAGO<br/><b>{receipt_number}</b>",
+            sub_style,
+        )
+    )
+
+    rows_data = [
+        [Paragraph("<b>Campamento:</b>", label_style), Paragraph(evento_nombre, value_style)],
+        [Paragraph("<b>Fecha:</b>", label_style), Paragraph(fecha_texto, value_style)],
+        [Paragraph("<b>Participante:</b>", label_style), Paragraph(persona_nombre, value_style)],
+        [Paragraph("<b>DNI:</b>", label_style), Paragraph(persona_dni, value_style)],
+        [Paragraph("<b>Concepto:</b>", label_style), Paragraph(concepto, value_style)],
+        [Paragraph("<b>Medio de pago:</b>", label_style), Paragraph(metodo_pago, value_style)],
+        [Paragraph("<b>Monto abonado:</b>", label_style), Paragraph(f"<b>{monto_texto}</b>", value_style)],
+    ]
+    if saldo_restante_texto is not None:
+        rows_data.append(
+            [
+                Paragraph("<b>Saldo restante:</b>", label_style),
+                Paragraph(saldo_restante_texto, value_style),
+            ]
+        )
+    rows_data.append(
+        [Paragraph("<b>Registrado por:</b>", label_style), Paragraph(registrado_por, value_style)]
+    )
+
+    col_widths = (
+        [26 * mm, 44 * mm] if is_ticket else [45 * mm, 125 * mm]
+    )
+    table = Table(rows_data, colWidths=col_widths)
+    table.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#E7E5E4")),
+                ("TOPPADDING", (0, 0), (-1, -1), 3 if is_ticket else 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if is_ticket else 5),
+                ("BACKGROUND", (0, 6), (-1, 6), colors.HexColor("#EEF6F3")),
+            ]
+        )
+    )
+    elements.append(table)
+    elements.append(Spacer(1, 5 * mm))
+    elements.append(
+        Paragraph(
+            "Documento interno no fiscal · SAAC Ecosistema RDV",
+            sub_style,
+        )
+    )
+
+    doc.build(elements)
+    suffix = "ticket_80mm" if is_ticket else "comprobante_a4"
+    return (
+        f"{receipt_number.lower()}_{suffix}.pdf",
+        PDF_MEDIA_TYPE,
+        buffer.getvalue(),
+    )
