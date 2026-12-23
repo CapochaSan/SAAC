@@ -12,6 +12,9 @@ import {
   User,
   XCircle,
 } from "lucide-react";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
@@ -84,10 +87,12 @@ export function SettingsPage() {
   const currentTheme = getBrandTheme(brandTheme);
 
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="space-y-4 md:space-y-5">
+      <MobilePageHeader title="Configuración" />
+
+      <div className="hidden md:block">
         <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-          <Settings className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+          <Settings className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
           Configuración de SAAC
         </h2>
         <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -96,39 +101,28 @@ export function SettingsPage() {
         </p>
       </div>
 
-      {/* SAMI-style Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
-        {(
-          [
-            { id: "apariencia", label: "Apariencia y Tema", icon: Palette },
-            { id: "cuenta", label: "Mi Cuenta", icon: User },
-            { id: "sami", label: "Integración SAMI", icon: Link2 },
-            { id: "sistema", label: "Sistema / Campamento", icon: Tent },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
-                activeTab === tab.id
-                  ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
-                  : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Single-row underline tabs (same pattern as the rest of SAAC) */}
+      <SegmentedTabs
+        ariaLabel="Secciones de configuración de SAAC"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: "apariencia", label: "Apariencia", icon: <Palette className="h-3.5 w-3.5" strokeWidth={1.75} /> },
+          { id: "cuenta", label: "Mi Cuenta", icon: <User className="h-3.5 w-3.5" strokeWidth={1.75} /> },
+          { id: "sami", label: "Integración SAMI", icon: <Link2 className="h-3.5 w-3.5" strokeWidth={1.75} /> },
+          { id: "sistema", label: "Sistema", icon: <Tent className="h-3.5 w-3.5" strokeWidth={1.75} /> },
+        ]}
+      />
+
+      <SwipeableTabPanel
+        tabs={["apariencia", "cuenta", "sami", "sistema"] as const}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      >
 
       {/* Tab 1: Apariencia y Tema */}
       {activeTab === "apariencia" && (
-        <Card className="space-y-4 p-5">
+        <Card className="space-y-3.5 p-3.5 md:space-y-4 md:p-5">
           <div>
             <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
               Identidad Visual · Iglesia Río de Vida (Río II)
@@ -140,7 +134,59 @@ export function SettingsPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {/* Mobile compact 2×3 theme grid (< md) */}
+          <div className="grid grid-cols-2 gap-2.5 md:hidden">
+            {BRAND_THEMES.map((option) => {
+              const active = option.id === currentTheme.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setBrandTheme(option.id)}
+                  aria-pressed={active}
+                  className={cn(
+                    "relative rounded-xl p-3 text-left transition-colors",
+                    active
+                      ? "border-2 border-[var(--primary)] bg-[var(--primary-soft)]/70"
+                      : "border border-[var(--border)] bg-[var(--surface)]"
+                  )}
+                >
+                  {active && (
+                    <span className="absolute right-2 top-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary)] text-white">
+                      <Check className="h-3 w-3" strokeWidth={2.25} aria-hidden="true" />
+                    </span>
+                  )}
+
+                  <div className="flex items-center justify-between gap-1.5 pr-6">
+                    <img
+                      src={option.logoSrc}
+                      alt={option.name}
+                      className="h-7 w-7 shrink-0 rounded-full border border-[var(--border)] object-cover"
+                    />
+                    <div className="flex shrink-0 items-center gap-1">
+                      {option.swatches.map((hex) => (
+                        <span
+                          key={hex}
+                          className="h-3.5 w-3.5 rounded-full border border-black/15 dark:border-white/20"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <p className="mt-2 truncate text-[13px] font-semibold leading-tight text-[var(--text)]">
+                    {option.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    {option.isDark ? "Modo Oscuro" : "Modo Claro"}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Desktop theme grid (>= md): intact */}
+          <div className="hidden grid-cols-1 gap-3 sm:grid-cols-2 md:grid lg:grid-cols-3">
             {BRAND_THEMES.map((option) => {
               const active = option.id === currentTheme.id;
               return (
@@ -406,6 +452,7 @@ export function SettingsPage() {
           </Card>
         </div>
       )}
+      </SwipeableTabPanel>
     </div>
   );
 }

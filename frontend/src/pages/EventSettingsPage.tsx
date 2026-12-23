@@ -6,6 +6,7 @@ import {
   ArchiveRestore,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   Copy,
   DollarSign,
   Download,
@@ -91,6 +92,17 @@ export function EventSettingsPage() {
   const [settingsTab, setSettingsTab] = useState<
     "general" | "importacion" | "peligro"
   >("general");
+  const [openSections, setOpenSections] = useState<
+    Record<"identidad" | "ambito" | "ubicacion" | "tarifas", boolean>
+  >({
+    identidad: true,
+    ambito: false,
+    ubicacion: false,
+    tarifas: false,
+  });
+  const toggleSection = (
+    key: "identidad" | "ambito" | "ubicacion" | "tarifas"
+  ) => setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleRegisterSamiParticipations = async () => {
     if (!currentEvent || registeringParticipations) return;
@@ -471,8 +483,354 @@ export function EventSettingsPage() {
             activeTab={settingsTab}
             onChange={setSettingsTab}
           >
-          {settingsTab === "general" && (
-          <Card className="overflow-hidden p-4 md:p-5">
+          {settingsTab === "general" && (() => {
+            const ambitoSummary = esGeneralIglesia
+              ? "Retiro General"
+              : ministerioNombre.trim() || "Ministerio";
+            const ubicacionSummary = ubicacion.trim() || "Sin predio";
+            const tarifasSummary = costoBase
+              ? formatARS(Number(costoBase))
+              : "Sin definir";
+
+            return (
+              <>
+                {/* Mobile 4-accordion layout (< md) */}
+                <form
+                  onSubmit={handleSaveGeneral}
+                  className="space-y-2.5 md:hidden"
+                >
+                  {/* Accordion 1: Identidad y Fechas (abierto por defecto) */}
+                  <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                    <button
+                      type="button"
+                      aria-expanded={openSections.identidad}
+                      onClick={() => toggleSection("identidad")}
+                      className="flex min-h-[52px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Tent className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                        <span className="truncate text-[14px] font-semibold text-[var(--text)]">
+                          Identidad y Fechas
+                        </span>
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          "h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200",
+                          openSections.identidad && "rotate-180"
+                        )}
+                        strokeWidth={1.75}
+                      />
+                    </button>
+
+                    {openSections.identidad && (
+                      <div className="space-y-3 border-t border-[var(--border)] p-3.5">
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                            Nombre del Campamento *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            minLength={3}
+                            maxLength={150}
+                            value={nombre}
+                            onChange={(e) => setNombre(e.target.value)}
+                            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="w-full min-w-0 overflow-hidden">
+                            <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                              Fecha de Inicio *
+                            </label>
+                            <div className="w-full min-w-0 overflow-hidden">
+                              <input
+                                type="date"
+                                required
+                                value={fechaInicio}
+                                onChange={(e) => setFechaInicio(e.target.value)}
+                                className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] text-[16px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <div className="w-full min-w-0 overflow-hidden">
+                            <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                              Fecha de Fin *
+                            </label>
+                            <div className="w-full min-w-0 overflow-hidden">
+                              <input
+                                type="date"
+                                required
+                                min={fechaInicio}
+                                value={fechaFin}
+                                onChange={(e) => setFechaFin(e.target.value)}
+                                className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] text-[16px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Accordion 2: Ámbito y Equipo */}
+                  <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                    <button
+                      type="button"
+                      aria-expanded={openSections.ambito}
+                      onClick={() => toggleSection("ambito")}
+                      className="flex min-h-[52px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Users className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                        <span className="truncate text-[14px] font-semibold text-[var(--text)]">
+                          Ámbito y Equipo
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className="max-w-[130px] truncate text-[12px] text-[var(--text-muted)]">
+                          {ambitoSummary}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200",
+                            openSections.ambito && "rotate-180"
+                          )}
+                          strokeWidth={1.75}
+                        />
+                      </span>
+                    </button>
+
+                    {openSections.ambito && (
+                      <div className="space-y-3 border-t border-[var(--border)] p-3.5">
+                        <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[14px] font-medium text-[var(--text)]">
+                          <input
+                            type="checkbox"
+                            checked={esGeneralIglesia}
+                            onChange={(e) =>
+                              setEsGeneralIglesia(e.target.checked)
+                            }
+                            className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+                          />
+                          Retiro General de la Iglesia
+                        </label>
+
+                        {!esGeneralIglesia && (
+                          <div className="space-y-3">
+                            <div className="min-w-0">
+                              <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
+                                Ministerio (desde SAMI o manual)
+                              </label>
+                              {samiMinisterios.length > 0 ? (
+                                <select
+                                  value={ministerioId}
+                                  onChange={(e) => {
+                                    const selectedId = e.target.value;
+                                    setMinisterioId(selectedId);
+                                    const found = samiMinisterios.find(
+                                      (m) => m.id === selectedId
+                                    );
+                                    if (found)
+                                      setMinisterioNombre(found.nombre);
+                                  }}
+                                  className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] text-[var(--text)]"
+                                >
+                                  <option value="">
+                                    Seleccionar ministerio...
+                                  </option>
+                                  {samiMinisterios.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.nombre}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={ministerioNombre}
+                                  onChange={(e) =>
+                                    setMinisterioNombre(e.target.value)
+                                  }
+                                  placeholder="Ej. Adolescentes, Jóvenes..."
+                                  className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] text-[var(--text)]"
+                                />
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setCollaboratorsOpen(true)}
+                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-semibold text-pine-700 dark:text-pine-300"
+                            >
+                              <Users className="h-4 w-4" strokeWidth={1.75} />
+                              Vincular líderes al equipo
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Accordion 3: Ubicación y WhatsApp */}
+                  <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                    <button
+                      type="button"
+                      aria-expanded={openSections.ubicacion}
+                      onClick={() => toggleSection("ubicacion")}
+                      className="flex min-h-[52px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <MapPin className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                        <span className="truncate text-[14px] font-semibold text-[var(--text)]">
+                          Ubicación y WhatsApp
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className="max-w-[120px] truncate text-[12px] text-[var(--text-muted)]">
+                          {ubicacionSummary}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200",
+                            openSections.ubicacion && "rotate-180"
+                          )}
+                          strokeWidth={1.75}
+                        />
+                      </span>
+                    </button>
+
+                    {openSections.ubicacion && (
+                      <div className="space-y-3 border-t border-[var(--border)] p-3.5">
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                            Ubicación / Predio
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={255}
+                            value={ubicacion}
+                            onChange={(e) => setUbicacion(e.target.value)}
+                            placeholder="Ej. Predio El Bosque, Córdoba"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                            Link de Google Maps (opcional)
+                          </label>
+                          <input
+                            type="url"
+                            maxLength={500}
+                            value={ubicacionUrl}
+                            onChange={(e) => setUbicacionUrl(e.target.value)}
+                            placeholder="https://maps.google.com/..."
+                            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                            Coordenadas GPS (opcional)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={100}
+                            value={coordenadas}
+                            onChange={(e) => setCoordenadas(e.target.value)}
+                            placeholder="-31.6512, -63.8991"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] tabular-nums text-[var(--text)]"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyWhatsAppInfo()}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-[13px] font-semibold text-[var(--text)]"
+                        >
+                          <Copy className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                          Copiar info para WhatsApp
+                        </button>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Accordion 4: Tarifas Base */}
+                  <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                    <button
+                      type="button"
+                      aria-expanded={openSections.tarifas}
+                      onClick={() => toggleSection("tarifas")}
+                      className="flex min-h-[52px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <DollarSign className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                        <span className="truncate text-[14px] font-semibold text-[var(--text)]">
+                          Tarifas Base
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-[12px] font-medium tabular-nums text-[var(--text-muted)]">
+                          {tarifasSummary}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform duration-200",
+                            openSections.tarifas && "rotate-180"
+                          )}
+                          strokeWidth={1.75}
+                        />
+                      </span>
+                    </button>
+
+                    {openSections.tarifas && (
+                      <div className="space-y-3 border-t border-[var(--border)] p-3.5">
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                            Tarifa Base Acampante (ARS) *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            step="0.01"
+                            value={costoBase}
+                            onChange={(e) => setCostoBase(e.target.value)}
+                            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] tabular-nums text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                            Tarifa Profe (opcional)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={costoProfe}
+                            onChange={(e) => setCostoProfe(e.target.value)}
+                            placeholder="Por defecto 50%"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] tabular-nums text-[var(--text)]"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-pine-600 px-5 text-[14px] font-semibold text-white transition hover:bg-pine-700 disabled:opacity-60"
+                  >
+                    <Save className="h-4 w-4" strokeWidth={1.75} />
+                    {saving ? "Guardando..." : "Guardar Cambios"}
+                  </button>
+                </form>
+
+                {/* Desktop form (>= md): intact */}
+                <Card className="hidden overflow-hidden p-5 md:block">
             <form onSubmit={handleSaveGeneral} className="space-y-5">
               {/* Section 1: Identidad y Fechas */}
               <section className="space-y-3">
@@ -497,7 +855,7 @@ export function EventSettingsPage() {
                 </div>
 
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="min-w-0">
+                  <div className="w-full min-w-0 overflow-hidden">
                     <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
                       Fecha de Inicio *
                     </label>
@@ -506,10 +864,10 @@ export function EventSettingsPage() {
                       required
                       value={fechaInicio}
                       onChange={(e) => setFechaInicio(e.target.value)}
-                      className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
+                      className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:text-sm"
                     />
                   </div>
-                  <div className="min-w-0">
+                  <div className="w-full min-w-0 overflow-hidden">
                     <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
                       Fecha de Fin *
                     </label>
@@ -519,7 +877,7 @@ export function EventSettingsPage() {
                       min={fechaInicio}
                       value={fechaFin}
                       onChange={(e) => setFechaFin(e.target.value)}
-                      className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
+                      className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:text-sm"
                     />
                   </div>
                 </div>
@@ -721,8 +1079,10 @@ export function EventSettingsPage() {
                 </button>
               </div>
             </form>
-          </Card>
-          )}
+                </Card>
+              </>
+            );
+          })()}
 
           {settingsTab === "importacion" && (
           <div className="space-y-4">

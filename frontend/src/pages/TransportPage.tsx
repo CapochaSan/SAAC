@@ -10,6 +10,8 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  MessageCircle,
+  MoreHorizontal,
   Pencil,
   Phone,
   Plus,
@@ -18,6 +20,7 @@ import {
   UserMinus,
   UserPlus,
 } from "lucide-react";
+import { ActionBottomSheet } from "@/components/mobile/ActionBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -46,6 +49,19 @@ const VEHICLE_TYPES: Array<{ value: TransportVehicleType; label: string }> = [
   { value: "AUTO", label: "Auto" },
   { value: "OTRO", label: "Otro" },
 ];
+
+const VEHICLE_TYPE_LABELS: Record<TransportVehicleType, string> = {
+  COLECTIVO: "Colectivo",
+  TRAFIC: "Trafic",
+  COMBI: "Combi",
+  AUTO: "Auto",
+  OTRO: "Otro",
+};
+
+function buildWhatsAppHref(tel: string): string {
+  const digits = tel.replace(/\D/g, "");
+  return `https://wa.me/${digits}`;
+}
 
 export function TransportPage() {
   const roles = useEffectiveRoles();
@@ -82,6 +98,13 @@ export function TransportPage() {
   const [downloadingVehicleId, setDownloadingVehicleId] = useState<
     number | null
   >(null);
+  const [expandedVehicleId, setExpandedVehicleId] = useState<number | null>(
+    null
+  );
+  const [mobileDownloadVehicle, setMobileDownloadVehicle] =
+    useState<TransportVehicleDTO | null>(null);
+  const [mobileActionsVehicle, setMobileActionsVehicle] =
+    useState<TransportVehicleDTO | null>(null);
 
   // Move confirmation state when camper is already in another vehicle
   const [moveConfirm, setMoveConfirm] = useState<{
@@ -476,23 +499,236 @@ export function TransportPage() {
                 </button>
               )}
             </Card>
-          ) : (
+          ) : (() => {
+            const totalVehPages = Math.max(
+              1,
+              Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
+            );
+            const safeVehPage = Math.min(vehPage, totalVehPages);
+            const vehStart = (safeVehPage - 1) * TRANSPORT_PAGE_SIZE;
+            const paginatedVehicles = vehicles.slice(
+              vehStart,
+              vehStart + TRANSPORT_PAGE_SIZE
+            );
+
+            return (
             <>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {vehicles
-                .slice(
-                  (Math.min(
-                    vehPage,
-                    Math.max(1, Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE))
-                  ) -
-                    1) *
-                    TRANSPORT_PAGE_SIZE,
-                  Math.min(
-                    vehPage,
-                    Math.max(1, Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE))
-                  ) * TRANSPORT_PAGE_SIZE
-                )
-                .map((v) => {
+            {/* Mobile compact expandable accordion (< md) */}
+            <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] md:hidden">
+              {paginatedVehicles.map((v) => {
+                const cap = Math.max(1, v.capacidad_asientos);
+                const occIda = v.ocupados_ida;
+                const occVuelta = v.ocupados_vuelta;
+                const pctIda = Math.min(100, Math.round((occIda / cap) * 100));
+                const pctVuelta = Math.min(
+                  100,
+                  Math.round((occVuelta / cap) * 100)
+                );
+                const maxPct =
+                  v.tramo === "AMBOS"
+                    ? Math.max(pctIda, pctVuelta)
+                    : v.tramo === "IDA"
+                      ? pctIda
+                      : pctVuelta;
+                const isExpanded = expandedVehicleId === v.id;
+                const metaResumen =
+                  v.tramo === "AMBOS"
+                    ? `IDA ${occIda}/${v.capacidad_asientos} · VTA ${occVuelta}/${v.capacidad_asientos}`
+                    : v.tramo === "IDA"
+                      ? `IDA ${occIda}/${v.capacidad_asientos} asientos`
+                      : `VUELTA ${occVuelta}/${v.capacidad_asientos} asientos`;
+                const telClean = v.responsable_telefono?.trim() ?? "";
+
+                return (
+                  <div key={v.id}>
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpandedVehicleId((prev) =>
+                          prev === v.id ? null : v.id
+                        )
+                      }
+                      className="min-h-[72px] w-full px-3.5 py-3 text-left transition active:bg-black/[0.02]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <span className="truncate text-[15px] font-semibold text-[var(--text)]">
+                            {v.nombre}
+                          </span>
+                          <span className="shrink-0 rounded-md bg-pine-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-pine-700 dark:bg-pine-950/50 dark:text-pine-300">
+                            {VEHICLE_TYPE_LABELS[v.tipo] ?? v.tipo}
+                          </span>
+                          <span className="shrink-0 rounded-md bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
+                            {v.tramo}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={cn(
+                            "h-[18px] w-[18px] shrink-0 text-[var(--text-muted)] transition-transform duration-200",
+                            isExpanded && "rotate-180"
+                          )}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      <div className="mt-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums text-[var(--text-muted)]">
+                          <span className="shrink-0">{metaResumen}</span>
+                          {v.responsable_nombre && (
+                            <span className="truncate text-right">
+                              Resp: {v.responsable_nombre}
+                            </span>
+                          )}
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all",
+                              maxPct >= 100
+                                ? "bg-terracotta-500"
+                                : "bg-pine-600 dark:bg-pine-400"
+                            )}
+                            style={{ width: `${maxPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="space-y-3 border-t border-[var(--border)] bg-[var(--background)]/40 px-3.5 pb-3.5 pt-2.5">
+                        {(v.tramo === "AMBOS" || v.tramo === "IDA") && (
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-[12px] font-semibold">
+                              <span className="text-[var(--text-muted)]">
+                                Ocupación IDA
+                              </span>
+                              <span className="tabular-nums text-[var(--text)]">
+                                {occIda} / {v.capacidad_asientos} asientos
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                              <div
+                                className="h-full rounded-full bg-pine-600 transition-all"
+                                style={{ width: `${pctIda}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {(v.tramo === "AMBOS" || v.tramo === "VUELTA") && (
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-[12px] font-semibold">
+                              <span className="text-[var(--text-muted)]">
+                                Ocupación VUELTA
+                              </span>
+                              <span className="tabular-nums text-[var(--text)]">
+                                {occVuelta} / {v.capacidad_asientos} asientos
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                              <div
+                                className="h-full rounded-full bg-pine-500 transition-all"
+                                style={{ width: `${pctVuelta}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {(v.patente_opcional || v.observaciones) && (
+                          <p className="text-[12px] text-[var(--text-muted)]">
+                            {v.patente_opcional
+                              ? `Patente: ${v.patente_opcional}`
+                              : ""}
+                            {v.patente_opcional && v.observaciones ? " · " : ""}
+                            {v.observaciones ?? ""}
+                          </p>
+                        )}
+
+                        {(v.responsable_nombre || telClean) && (
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                                Responsable
+                              </p>
+                              <p className="truncate text-[13px] font-semibold text-[var(--text)]">
+                                {v.responsable_nombre || "Asignado"}
+                              </p>
+                              {telClean && (
+                                <p className="text-[12px] tabular-nums text-[var(--text-muted)]">
+                                  {telClean}
+                                </p>
+                              )}
+                            </div>
+                            {telClean && (
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <a
+                                  href={`tel:${telClean}`}
+                                  aria-label={`Llamar a ${v.responsable_nombre || "responsable"}`}
+                                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-pine-700 dark:text-pine-300"
+                                >
+                                  <Phone className="h-4 w-4" strokeWidth={1.75} />
+                                </a>
+                                <a
+                                  href={buildWhatsAppHref(telClean)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`WhatsApp a ${v.responsable_nombre || "responsable"}`}
+                                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-pine-50 text-pine-700 dark:bg-pine-950/50 dark:text-pine-300"
+                                >
+                                  <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedVehicleId(v.id);
+                              setActiveTab("asignacion");
+                            }}
+                            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pine-600 px-3 text-[13px] font-semibold text-white"
+                          >
+                            Asignar pasajeros
+                          </button>
+                          <button
+                            type="button"
+                            disabled={downloadingVehicleId === v.id}
+                            onClick={() => setMobileDownloadVehicle(v)}
+                            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-medium text-[var(--text)] disabled:opacity-60"
+                          >
+                            <Download className="h-4 w-4" strokeWidth={1.75} />
+                            <span>
+                              {downloadingVehicleId === v.id
+                                ? "..."
+                                : "Descargar"}
+                            </span>
+                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setMobileActionsVehicle(v)}
+                              aria-label={`Más opciones para ${v.nombre}`}
+                              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                            >
+                              <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop cards (>= md): intact */}
+            <div className="hidden grid-cols-1 gap-4 md:grid md:grid-cols-2">
+              {paginatedVehicles.map((v) => {
                 const occIda = v.ocupados_ida;
                 const occVuelta = v.ocupados_vuelta;
                 const pctIda = Math.min(
@@ -665,52 +901,37 @@ export function TransportPage() {
               })}
             </div>
             {vehicles.length > TRANSPORT_PAGE_SIZE && (
-              <div className="flex items-center justify-between rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs dark:border-stone-800 dark:bg-stone-900">
-                <span className="text-stone-500">
-                  Mostrando{" "}
-                  {(Math.min(
-                    vehPage,
-                    Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
-                  ) -
-                    1) *
-                    TRANSPORT_PAGE_SIZE +
-                    1}
-                  –
-                  {Math.min(
-                    vehicles.length,
-                    Math.min(
-                      vehPage,
-                      Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
-                    ) * TRANSPORT_PAGE_SIZE
-                  )}{" "}
-                  de {vehicles.length} vehículos
+              <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs md:rounded-2xl md:px-4 md:py-2.5">
+                <span className="tabular-nums text-[var(--text-muted)]">
+                  {vehStart + 1}–
+                  {Math.min(vehicles.length, vehStart + TRANSPORT_PAGE_SIZE)} de{" "}
+                  {vehicles.length}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={vehPage <= 1}
+                    disabled={safeVehPage <= 1}
                     onClick={() => setVehPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    className="inline-flex h-11 min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold text-[var(--text)] disabled:opacity-40 md:h-8 md:min-h-0 md:px-2.5"
                   >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                    Ant.
+                    <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Anterior
                   </button>
                   <button
                     type="button"
-                    disabled={
-                      vehPage >= Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
-                    }
+                    disabled={safeVehPage >= totalVehPages}
                     onClick={() => setVehPage((p) => p + 1)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    className="inline-flex h-11 min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold text-[var(--text)] disabled:opacity-40 md:h-8 md:min-h-0 md:px-2.5"
                   >
-                    Sig.
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    Siguiente
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               </div>
             )}
             </>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -1292,6 +1513,67 @@ export function TransportPage() {
           </div>
         )}
       </BottomSheet>
+
+      <ActionBottomSheet
+        open={mobileDownloadVehicle !== null}
+        onClose={() => setMobileDownloadVehicle(null)}
+        title="Descargar lista"
+        subtitle={mobileDownloadVehicle?.nombre}
+        actions={
+          mobileDownloadVehicle
+            ? [
+                {
+                  id: "dl-pdf",
+                  label: "Descargar PDF",
+                  description: "Planilla lista para imprimir",
+                  icon: FileText,
+                  tone: "pine",
+                  onClick: () =>
+                    void handleDownloadVehicleReport(
+                      mobileDownloadVehicle,
+                      "pdf"
+                    ),
+                },
+                {
+                  id: "dl-xlsx",
+                  label: "Descargar Excel (.xlsx)",
+                  description: "Planilla editable de pasajeros",
+                  icon: FileSpreadsheet,
+                  onClick: () =>
+                    void handleDownloadVehicleReport(
+                      mobileDownloadVehicle,
+                      "xlsx"
+                    ),
+                },
+              ]
+            : []
+        }
+      />
+
+      <ActionBottomSheet
+        open={mobileActionsVehicle !== null}
+        onClose={() => setMobileActionsVehicle(null)}
+        title={mobileActionsVehicle?.nombre ?? "Opciones del vehículo"}
+        actions={
+          mobileActionsVehicle
+            ? [
+                {
+                  id: "edit-veh",
+                  label: "Editar vehículo",
+                  icon: Pencil,
+                  onClick: () => openEditVehicle(mobileActionsVehicle),
+                },
+                {
+                  id: "del-veh",
+                  label: "Eliminar vehículo",
+                  icon: Trash2,
+                  tone: "danger",
+                  onClick: () => void handleDeleteVehicle(mobileActionsVehicle),
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
