@@ -205,6 +205,7 @@ class AuthService:
         email = str(data["email"]).strip().lower()
         full_name = str(data.get("nombre") or email.split("@")[0]).strip()[:200]
         sami_rol = str(data.get("rol") or "").strip().upper()
+        avatar_url = str(data.get("avatarUrl") or "").strip() or None
 
         user = await self._user_repo.get_by_email(email)
         is_new_user = False
@@ -212,6 +213,13 @@ class AuthService:
             if not user.activo:
                 raise AuthenticationError(
                     "La cuenta de usuario se encuentra inactiva."
+                )
+            if avatar_url and user.avatar_url != avatar_url and user.id is not None:
+                user = await self._user_repo.update_google_profile(
+                    user.id,
+                    nombre_completo=user.nombre_completo,
+                    avatar_url=avatar_url,
+                    google_sub=user.google_sub,
                 )
         else:
             is_new_user = True
@@ -234,6 +242,7 @@ class AuthService:
                 nombre_completo=full_name,
                 hashed_password=hash_password(random_secret),
                 activo=True,
+                avatar_url=avatar_url,
                 roles=default_roles,
             )
             user = await self._user_repo.create(new_entity)

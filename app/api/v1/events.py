@@ -122,6 +122,7 @@ async def update_event(
     event_id: int,
     payload: EventUpdate,
     event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
     current_user: UserEntity = Depends(get_current_user),
 ) -> EventResponse:
     updated = await event_service.update_event(
@@ -129,6 +130,30 @@ async def update_event(
         data=payload,
         actor=current_user,
     )
+    extra_updates: Dict[str, Any] = {}
+    if payload.ubicacion_url is not None:
+        extra_updates["ubicacion_url"] = payload.ubicacion_url.strip() or None
+    if payload.coordenadas is not None:
+        extra_updates["coordenadas"] = payload.coordenadas.strip() or None
+    if payload.es_general_iglesia is not None:
+        extra_updates["es_general_iglesia"] = payload.es_general_iglesia
+    if payload.ministerio_id is not None:
+        extra_updates["ministerio_id"] = payload.ministerio_id.strip() or None
+    if payload.ministerio_nombre is not None:
+        extra_updates["ministerio_nombre"] = payload.ministerio_nombre.strip() or None
+
+    if extra_updates:
+        from sqlalchemy import update as sa_update
+
+        await session.execute(
+            sa_update(EventModel)
+            .where(EventModel.id == event_id)
+            .values(**extra_updates)
+        )
+        await session.commit()
+        for k, v in extra_updates.items():
+            setattr(updated, k, v)
+
     return EventResponse.model_validate(updated)
 
 

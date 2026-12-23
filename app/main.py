@@ -68,6 +68,48 @@ def _ensure_schema_columns(sync_conn) -> None:
                     "ALTER TABLE enrollments ADD COLUMN installment_template_id INTEGER"
                 )
             )
+    if "transport_vehicles" in inspector.get_table_names():
+        tv_cols = {
+            c["name"] for c in inspector.get_columns("transport_vehicles")
+        }
+        if "responsable_nombre" not in tv_cols:
+            sync_conn.execute(
+                text(
+                    "ALTER TABLE transport_vehicles ADD COLUMN responsable_nombre VARCHAR(120)"
+                )
+            )
+        if "responsable_telefono" not in tv_cols:
+            sync_conn.execute(
+                text(
+                    "ALTER TABLE transport_vehicles ADD COLUMN responsable_telefono VARCHAR(50)"
+                )
+            )
+    if "events" in inspector.get_table_names():
+        ev_cols = {c["name"] for c in inspector.get_columns("events")}
+        if "es_general_iglesia" not in ev_cols:
+            sync_conn.execute(
+                text(
+                    "ALTER TABLE events ADD COLUMN es_general_iglesia BOOLEAN DEFAULT TRUE"
+                )
+            )
+        if "ministerio_id" not in ev_cols:
+            sync_conn.execute(
+                text("ALTER TABLE events ADD COLUMN ministerio_id VARCHAR(80)")
+            )
+        if "ministerio_nombre" not in ev_cols:
+            sync_conn.execute(
+                text(
+                    "ALTER TABLE events ADD COLUMN ministerio_nombre VARCHAR(150)"
+                )
+            )
+        if "ubicacion_url" not in ev_cols:
+            sync_conn.execute(
+                text("ALTER TABLE events ADD COLUMN ubicacion_url VARCHAR(500)")
+            )
+        if "coordenadas" not in ev_cols:
+            sync_conn.execute(
+                text("ALTER TABLE events ADD COLUMN coordenadas VARCHAR(80)")
+            )
 
 
 @asynccontextmanager

@@ -5,11 +5,15 @@ import {
   Banknote,
   BarChart3,
   Bus,
+  ChevronLeft,
+  ChevronRight,
+  Download,
   FileSpreadsheet,
   FileText,
   ShieldCheck,
   TrendingUp,
   Trophy,
+  Users,
 } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
@@ -19,6 +23,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { PaymentStatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
+  useEventEnrollmentsQuery,
   useFinancialSummaryQuery,
   useInsuranceRosterQuery,
   usePendingBalancesQuery,
@@ -51,11 +56,17 @@ export function ReportsAnalyticsPage() {
   const { activeEventId, openQuickPayment, setActiveSection } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
 
+  const [reportsTab, setReportsTab] = useState<
+    "estadisticas" | "saldos" | "exportaciones"
+  >("estadisticas");
   const [pendingFilter, setPendingFilter] = useState<
     "ALL" | "PARCIALMENTE_PAGO" | "SIN_SALDO_A_FAVOR"
   >("ALL");
+  const [pendingRoleFilter, setPendingRoleFilter] = useState<string>("ALL");
   const [pendingSearch, setPendingSearch] = useState("");
   const [debouncedPendingSearch, setDebouncedPendingSearch] = useState("");
+  const [pendingPage, setPendingPage] = useState(1);
+  const [pendingPageSize, setPendingPageSize] = useState(10);
   const [showInsurancePreview, setShowInsurancePreview] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [busModalOpen, setBusModalOpen] = useState(false);
@@ -106,6 +117,7 @@ export function ReportsAnalyticsPage() {
     }
   };
 
+  const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
   const { data: summary } = useFinancialSummaryQuery(
     activeEventId,
     canViewFinance
@@ -118,6 +130,88 @@ export function ReportsAnalyticsPage() {
     activeEventId,
     canViewLogistics
   );
+
+  const demographics = useMemo(() => {
+    const active = enrollments.filter((e) => e.estado_inscripcion !== "Cancelada");
+    let sumAge = 0;
+    let countAge = 0;
+    let males = 0;
+    let females = 0;
+    let kids = 0;
+    const brackets = { "0-12": 0, "13-17": 0, "18-29": 0, "30+": 0 };
+    const roleCounts = new Map<string, number>();
+    const today = new Date();
+
+    for (const enr of active) {
+      const role = enr.rol_evento || "Sin rol";
+      roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
+      const sx = enr.persona?.sexo;
+      if (sx === "M") males += 1;
+      else if (sx === "F") females += 1;
+
+      if (enr.persona?.fecha_nacimiento) {
+        const dob = new Date(enr.persona.fecha_nacimiento);
+        if (!Number.isNaN(dob.getTime())) {
+          let age = today.getFullYear() - dob.getFullYear();
+          const m = today.getMonth() - dob.getMonth();
+          if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age -= 1;
+          if (age >= 0 && age <= 120) {
+            sumAge += age;
+            countAge += 1;
+            if (age <= 12) {
+              kids += 1;
+              brackets["0-12"] += 1;
+            } else if (age <= 17) {
+              brackets["13-17"] += 1;
+            } else if (age <= 29) {
+              brackets["18-29"] += 1;
+            } else {
+              brackets["30+"] += 1;
+            }
+          }
+        }
+      }
+    }
+
+    const genderSegments: DonutSegment[] = [
+      { id: "females", label: "Mujeres (F)", value: females, color: "#C85A32" },
+      { id: "males", label: "Hombres (M)", value: males, color: "#1F5E4B" },
+    ].filter((s) => s.value > 0);
+
+    return {
+      totalActive: active.length,
+      avgAge: countAge > 0 ? Math.round((sumAge / countAge) * 10) / 10 : 0,
+      males,
+      females,
+      kids,
+      brackets,
+      genderSegments,
+      roles: Array.from(roleCounts.entries()).sort((a, b) => b[1] - a[1]),
+    };
+  }, [enrollments]);
+
+  const handleDownloadDemographicCsv = () => {
+    const rows = [
+      ["Indicador", "Valor"],
+      ["Participantes Activos", String(demographics.totalActive)],
+      ["Promedio de Edad", `${demographics.avgAge} años`],
+      ["Hombres (M)", String(demographics.males)],
+      ["Mujeres (F)", String(demographics.females)],
+      ["Niños (0-12)", String(demographics.kids)],
+      ["Adolescentes (13-17)", String(demographics.brackets["13-17"])],
+      ["Jóvenes (18-29)", String(demographics.brackets["18-29"])],
+      ["Adultos (30+)", String(demographics.brackets["30+"])],
+      ...demographics.roles.map(([r, c]) => [`Rol: ${r}`, String(c)]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${v}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `estadisticas_campamento_${activeEventId ?? "saac"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Donut 1: Expenses by Category
   const expenseSegments: DonutSegment[] = useMemo(() => {
@@ -246,7 +340,39 @@ export function ReportsAnalyticsPage() {
         </div>
       </div>
 
-      {/* 1-Click PDF & Excel Export Hub */}
+      {/* 3 Subsections Tabs */}
+      <div className="grid grid-cols-1 gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark sm:grid-cols-3">
+        {(
+          [
+            { id: "estadisticas", label: "Reportes y Estadísticas" },
+            {
+              id: "saldos",
+              label: `Saldos Pendientes (${pendingData?.total_pendientes ?? 0})`,
+            },
+            {
+              id: "exportaciones",
+              label: "Planilla del Seguro y Exportaciones",
+            },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setReportsTab(t.id)}
+            className={cn(
+              "rounded-xl px-3 py-2 text-xs font-bold transition",
+              reportsTab === t.id
+                ? "bg-pine-600 text-white"
+                : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 3: PLANILLA DEL SEGURO Y EXPORTACIONES */}
+      {reportsTab === "exportaciones" && (
       <Card className="p-4">
         <p className="mb-3 text-xs font-bold uppercase tracking-wider text-stone-500">
           Centro de Exportación Oficial (1 Clic)
@@ -305,9 +431,118 @@ export function ReportsAnalyticsPage() {
           </button>
         </div>
       </Card>
+      )}
+
+      {/* TAB 1: REPORTES Y ESTADÍSTICAS */}
+      {reportsTab === "estadisticas" && (
+        <div className="space-y-4">
+          <Card className="space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                    Estadísticas Demográficas y de Roles
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    Base: {demographics.totalActive} participantes activos
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadDemographicCsv}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:text-stone-200"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Descargar resumen (.csv)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/50 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Promedio de edad
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+                  {demographics.avgAge} años
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/50 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Mujeres / Hombres
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+                  {demographics.females}F · {demographics.males}M
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/50 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Niños (0–12 años)
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+                  {demographics.kids}
+                </p>
+              </div>
+              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/50 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <p className="text-[11px] font-semibold text-stone-500">
+                  Adolescentes (13–17)
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+                  {demographics.brackets["13-17"]}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <DonutChart
+                title="Hombres vs. Mujeres"
+                subtitle="Distribución por sexo"
+                segments={demographics.genderSegments}
+                emptyText="Sin datos de sexo registrados."
+              />
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                  Participantes por Rol y Franja Etaria
+                </h4>
+                <div className="space-y-2">
+                  {demographics.roles.map(([role, count]) => {
+                    const pct =
+                      demographics.totalActive > 0
+                        ? Math.round((count / demographics.totalActive) * 100)
+                        : 0;
+                    return (
+                      <div key={role} className="space-y-1 text-xs">
+                        <div className="flex justify-between font-semibold">
+                          <span>{role}</span>
+                          <span>
+                            {count} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                          <div
+                            className="h-full rounded-full bg-pine-600"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2 text-[11px] text-stone-500">
+                  <span>0–12: {demographics.brackets["0-12"]}</span>
+                  <span>· 13–17: {demographics.brackets["13-17"]}</span>
+                  <span>· 18–29: {demographics.brackets["18-29"]}</span>
+                  <span>· 30+: {demographics.brackets["30+"]}</span>
+                </div>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
 
       {/* Financial Analytics Suite */}
-      {canViewFinance && summary && (
+      {reportsTab === "estadisticas" && canViewFinance && summary && (
         <>
           {/* Global Budget Progress Card */}
           <Card className="p-5">
@@ -387,8 +622,11 @@ export function ReportsAnalyticsPage() {
               emptyText="Aún no hay tarifas asignadas en este campamento."
             />
           </Card>
+        </>
+      )}
 
-          {/* Pending Accounts Receivable Table */}
+      {/* TAB 2: SALDOS PENDIENTES */}
+      {reportsTab === "saldos" && canViewFinance && (
           <Card padded={false} className="overflow-hidden">
             <div className="flex flex-col gap-3 border-b border-stone-200 px-5 py-4 dark:border-stone-800 lg:flex-row lg:items-center lg:justify-between">
               <div>
@@ -421,7 +659,10 @@ export function ReportsAnalyticsPage() {
                   <button
                     key={chip.id}
                     type="button"
-                    onClick={() => setPendingFilter(chip.id)}
+                    onClick={() => {
+                      setPendingFilter(chip.id);
+                      setPendingPage(1);
+                    }}
                     className={cn(
                       "rounded-xl border px-3 py-1.5 text-xs font-bold transition",
                       pendingFilter === chip.id
@@ -432,6 +673,20 @@ export function ReportsAnalyticsPage() {
                     {chip.label}
                   </button>
                 ))}
+                <select
+                  aria-label="Filtrar saldos por rol"
+                  value={pendingRoleFilter}
+                  onChange={(e) => {
+                    setPendingRoleFilter(e.target.value);
+                    setPendingPage(1);
+                  }}
+                  className="h-8 rounded-xl border border-stone-200 bg-white px-2.5 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+                >
+                  <option value="ALL">Rol: Todos</option>
+                  <option value="Acampante">Acampante</option>
+                  <option value="Profe">Profe</option>
+                  <option value="Cocina">Cocina</option>
+                </select>
               </div>
             </div>
 
@@ -459,7 +714,31 @@ export function ReportsAnalyticsPage() {
                       </td>
                     </tr>
                   ) : (
-                    filteredPending.map((item) => (
+                    filteredPending
+                      .filter(
+                        (item) =>
+                          pendingRoleFilter === "ALL" ||
+                          item.rol_evento === pendingRoleFilter
+                      )
+                      .slice(
+                        (Math.min(
+                          pendingPage,
+                          Math.max(
+                            1,
+                            Math.ceil(filteredPending.length / pendingPageSize)
+                          )
+                        ) -
+                          1) *
+                          pendingPageSize,
+                        Math.min(
+                          pendingPage,
+                          Math.max(
+                            1,
+                            Math.ceil(filteredPending.length / pendingPageSize)
+                          )
+                        ) * pendingPageSize
+                      )
+                      .map((item) => (
                       <tr
                         key={item.inscripcion_id}
                         className="hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60"
@@ -504,12 +783,62 @@ export function ReportsAnalyticsPage() {
                 </tbody>
               </table>
             </div>
+            {filteredPending.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 px-4 py-3 text-xs dark:border-stone-800">
+                <div className="flex items-center gap-2 text-stone-500">
+                  <span>Total: {filteredPending.length}</span>
+                  <select
+                    value={pendingPageSize}
+                    onChange={(e) => {
+                      setPendingPageSize(Number(e.target.value));
+                      setPendingPage(1);
+                    }}
+                    className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold dark:border-stone-700 dark:bg-stone-900"
+                  >
+                    {[10, 25, 50].map((s) => (
+                      <option key={s} value={s}>
+                        {s} / pág
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={pendingPage <= 1}
+                    onClick={() => setPendingPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Ant.
+                  </button>
+                  <span className="tabular-nums text-stone-500">
+                    Pág. {pendingPage} /{" "}
+                    {Math.max(
+                      1,
+                      Math.ceil(filteredPending.length / pendingPageSize)
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={
+                      pendingPage >=
+                      Math.ceil(filteredPending.length / pendingPageSize)
+                    }
+                    onClick={() => setPendingPage((p) => p + 1)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                  >
+                    Sig.
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </Card>
-        </>
       )}
 
       {/* Collapsible Official Insurance Roster Preview */}
-      {canViewLogistics && (
+      {reportsTab === "exportaciones" && canViewLogistics && (
         <Card padded={false} className="overflow-hidden">
           <button
             type="button"

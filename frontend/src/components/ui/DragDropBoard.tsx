@@ -127,7 +127,7 @@ export function DragDropBoard({
   );
   const [manageAddSearch, setManageAddSearch] = useState("");
 
-  const UNASSIGNED_PAGE_SIZE = 20;
+  const UNASSIGNED_PAGE_SIZE = 10;
 
   const isRoom = tipoGrupo === "HABITACION";
   const isTeam = tipoGrupo === "EQUIPO_COMPETICION";

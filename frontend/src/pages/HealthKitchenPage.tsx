@@ -50,7 +50,7 @@ export function HealthKitchenPage() {
   const [onlyDietary, setOnlyDietary] = useState(false);
   const [onlyMedicalAlert, setOnlyMedicalAlert] = useState(false);
   const [roleFilter, setRoleFilter] = useState<string>("TODOS");
-  const [pageSize, setPageSize] = useState<number>(12);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
 
   const { data: medicalData, isLoading: medicalLoading } =
@@ -543,7 +543,7 @@ export function HealthKitchenPage() {
                 onChange={(e) => setPageSize(Number(e.target.value))}
                 className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
               >
-                {[12, 24, 48, 96].map((sz) => (
+                {[10, 24, 48, 96].map((sz) => (
                   <option key={sz} value={sz}>
                     {sz} / pág
                   </option>

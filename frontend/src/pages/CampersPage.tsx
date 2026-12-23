@@ -123,7 +123,7 @@ export function CampersPage() {
 
   // View & pagination
   const [viewMode, setViewMode] = useState<ViewMode>("compact");
-  const [pageSize, setPageSize] = useState<number>(25);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Edit BottomSheet state
@@ -1097,7 +1097,7 @@ export function CampersPage() {
               aria-label="Items por página"
               className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
             >
-              {[15, 25, 50, 100].map((size) => (
+              {[10, 25, 50, 100].map((size) => (
                 <option key={size} value={size}>
                   {size} por página
                 </option>

@@ -66,10 +66,10 @@ export function FinancePage() {
   const [debtFilter, setDebtFilter] = useState<
     "ALL" | "CON_DEUDA" | "SIN_DEUDA"
   >("ALL");
-  const [accountsPageSize, setAccountsPageSize] = useState<number>(25);
+  const [accountsPageSize, setAccountsPageSize] = useState<number>(10);
   const [accountsPage, setAccountsPage] = useState<number>(1);
   const [expenseSearch, setExpenseSearch] = useState("");
-  const [expensesPageSize, setExpensesPageSize] = useState<number>(25);
+  const [expensesPageSize, setExpensesPageSize] = useState<number>(10);
   const [expensesPage, setExpensesPage] = useState<number>(1);
   const [statementInscriptionId, setStatementInscriptionId] = useState<
     number | null
@@ -99,6 +99,14 @@ export function FinancePage() {
     },
   ]);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [genMode, setGenMode] = useState<"fixed" | "percent">("fixed");
+  const [genCount, setGenCount] = useState("3");
+  const [genFixedAmount, setGenFixedAmount] = useState("");
+  const [genBaseTotal, setGenBaseTotal] = useState("");
+  const [genPercent, setGenPercent] = useState("0");
+  const [genFirstDate, setGenFirstDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [planNombre, setPlanNombre] = useState("");
   const [planMonto, setPlanMonto] = useState("");
   const [planVencimiento, setPlanVencimiento] = useState(() =>
@@ -817,6 +825,159 @@ export function FinancePage() {
                 </label>
               </div>
 
+              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/60 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:text-stone-300">
+                    Generador rápido de cuotas
+                  </span>
+                  <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-[11px] font-semibold dark:border-stone-700 dark:bg-stone-900">
+                    <button
+                      type="button"
+                      onClick={() => setGenMode("fixed")}
+                      className={cn(
+                        "rounded-md px-2 py-1 transition",
+                        genMode === "fixed"
+                          ? "bg-pine-600 text-white"
+                          : "text-stone-600 dark:text-stone-300"
+                      )}
+                    >
+                      Monto fijo por cuota
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGenMode("percent")}
+                      className={cn(
+                        "rounded-md px-2 py-1 transition",
+                        genMode === "percent"
+                          ? "bg-pine-600 text-white"
+                          : "text-stone-600 dark:text-stone-300"
+                      )}
+                    >
+                      Total + % recargo/desc.
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                      Cant. cuotas
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="24"
+                      value={genCount}
+                      onChange={(e) => setGenCount(e.target.value)}
+                      className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                    />
+                  </div>
+                  {genMode === "fixed" ? (
+                    <div className="sm:col-span-2">
+                      <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                        Precio por cuota (ARS)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        value={genFixedAmount}
+                        onChange={(e) => setGenFixedAmount(e.target.value)}
+                        placeholder="Ej. 35000"
+                        className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                          Monto base (ARS)
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          value={genBaseTotal}
+                          onChange={(e) => setGenBaseTotal(e.target.value)}
+                          placeholder="Ej. 120000"
+                          className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                          Recargo / Desc. (%)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={genPercent}
+                          onChange={(e) => setGenPercent(e.target.value)}
+                          placeholder="Ej. 10 o -5"
+                          className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                      1° vencimiento
+                    </label>
+                    <input
+                      type="date"
+                      value={genFirstDate}
+                      onChange={(e) => setGenFirstDate(e.target.value)}
+                      className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                    />
+                  </div>
+                  <div className="col-span-2 flex items-end sm:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const count = Math.max(
+                          1,
+                          Math.min(24, Math.floor(Number(genCount) || 1))
+                        );
+                        let perInstallment = 0;
+                        if (genMode === "fixed") {
+                          perInstallment = Number(genFixedAmount) || 0;
+                        } else {
+                          const base = Number(genBaseTotal) || 0;
+                          const pct = Number(genPercent) || 0;
+                          const totalWithPct = base * (1 + pct / 100);
+                          perInstallment =
+                            Math.round((totalWithPct / count) * 100) / 100;
+                        }
+                        if (perInstallment <= 0) {
+                          showSnackbar({
+                            message:
+                              "Ingresá un monto válido para generar las cuotas.",
+                            tone: "error",
+                          });
+                          return;
+                        }
+                        const start = genFirstDate
+                          ? new Date(`${genFirstDate}T00:00:00`)
+                          : new Date();
+                        const rows = Array.from({ length: count }, (_, idx) => {
+                          const d = new Date(start);
+                          d.setMonth(d.getMonth() + idx);
+                          const iso = d.toISOString().slice(0, 10);
+                          return {
+                            nombre: `Cuota ${idx + 1}`,
+                            monto: String(perInstallment),
+                            fecha_vencimiento: iso,
+                          };
+                        });
+                        setTplCuotas(rows);
+                      }}
+                      className="h-8 w-full rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700"
+                    >
+                      Generar cuotas
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-2">
                 {tplCuotas.map((c, idx) => (
                   <div
@@ -882,23 +1043,49 @@ export function FinancePage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTplCuotas((prev) => [
-                      ...prev,
-                      {
-                        nombre: `Cuota ${prev.length + 1}`,
-                        monto: "",
-                        fecha_vencimiento: new Date().toISOString().slice(0, 10),
-                      },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1 text-xs font-bold text-pine-700 hover:underline dark:text-pine-300"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Agregar cuota
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTplCuotas((prev) => [
+                        ...prev,
+                        {
+                          nombre: `Cuota ${prev.length + 1}`,
+                          monto: "",
+                          fecha_vencimiento: new Date().toISOString().slice(0, 10),
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-bold text-pine-700 hover:underline dark:text-pine-300"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Agregar cuota
+                  </button>
+                  {tplCuotas.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstValid = tplCuotas.find(
+                          (row) => Number(row.monto) > 0
+                        )?.monto;
+                        if (!firstValid) {
+                          showSnackbar({
+                            message:
+                              "Completá el monto en al menos una cuota para igualarlas.",
+                            tone: "info",
+                          });
+                          return;
+                        }
+                        setTplCuotas((prev) =>
+                          prev.map((row) => ({ ...row, monto: firstValid }))
+                        );
+                      }}
+                      className="text-xs font-semibold text-stone-600 hover:text-pine-700 hover:underline dark:text-stone-400 dark:hover:text-pine-300"
+                    >
+                      Aplicar mismo monto a todas
+                    </button>
+                  )}
+                </div>
                 <button
                   type="submit"
                   disabled={savingTemplate}
@@ -1148,7 +1335,7 @@ export function FinancePage() {
                   aria-label="Egresos por página"
                   className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
                 >
-                  {[15, 25, 50, 100].map((s) => (
+                  {[10, 25, 50, 100].map((s) => (
                     <option key={s} value={s}>
                       {s} por página
                     </option>
@@ -1336,7 +1523,7 @@ export function FinancePage() {
                   aria-label="Cuentas por página"
                   className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
                 >
-                  {[15, 25, 50, 100].map((s) => (
+                  {[10, 25, 50, 100].map((s) => (
                     <option key={s} value={s}>
                       {s} por página
                     </option>

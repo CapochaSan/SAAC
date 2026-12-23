@@ -95,6 +95,11 @@ def event_model_to_entity(
             else None
         ),
         ubicacion=model.ubicacion,
+        ubicacion_url=getattr(model, "ubicacion_url", None),
+        coordenadas=getattr(model, "coordenadas", None),
+        es_general_iglesia=bool(getattr(model, "es_general_iglesia", True)),
+        ministerio_id=getattr(model, "ministerio_id", None),
+        ministerio_nombre=getattr(model, "ministerio_nombre", None),
         creado_por_id=model.creado_por_id,
         mi_rol=mi_rol,
         fecha_inicio=model.fecha_inicio,

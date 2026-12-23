@@ -77,6 +77,11 @@ class EventEntity:
     status: EventStatus = EventStatus.ACTIVE
     costo_profe: Optional[Decimal] = None
     ubicacion: Optional[str] = None
+    ubicacion_url: Optional[str] = None
+    coordenadas: Optional[str] = None
+    es_general_iglesia: bool = True
+    ministerio_id: Optional[str] = None
+    ministerio_nombre: Optional[str] = None
     creado_por_id: Optional[int] = None
     mi_rol: Optional[RoleName] = None
     id: Optional[int] = None

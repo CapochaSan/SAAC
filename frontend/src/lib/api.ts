@@ -276,6 +276,11 @@ export const saacApi = {
     payload: {
       nombre?: string;
       ubicacion?: string;
+      ubicacion_url?: string | null;
+      coordenadas?: string | null;
+      es_general_iglesia?: boolean;
+      ministerio_id?: string | null;
+      ministerio_nombre?: string | null;
       costo_base?: string;
       costo_profe?: string;
       fecha_inicio?: string;

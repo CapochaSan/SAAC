@@ -139,6 +139,21 @@ class EventModel(Base):
     ubicacion: Mapped[Optional[str]] = mapped_column(
         String(255), nullable=True
     )
+    ubicacion_url: Mapped[Optional[str]] = mapped_column(
+        String(500), nullable=True
+    )
+    coordenadas: Mapped[Optional[str]] = mapped_column(
+        String(80), nullable=True
+    )
+    es_general_iglesia: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
+    ministerio_id: Mapped[Optional[str]] = mapped_column(
+        String(80), nullable=True
+    )
+    ministerio_nombre: Mapped[Optional[str]] = mapped_column(
+        String(150), nullable=True
+    )
     creado_por_id: Mapped[Optional[int]] = mapped_column(
         Integer,
         ForeignKey("users.id", ondelete="SET NULL"),

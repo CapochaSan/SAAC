@@ -5,10 +5,13 @@ import {
   Bus,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   FileText,
   Pencil,
+  Phone,
   Plus,
   Search,
   Trash2,
@@ -65,8 +68,14 @@ export function TransportPage() {
   const [vCapacidad, setVCapacidad] = useState("45");
   const [vPatente, setVPatente] = useState("");
   const [vObs, setVObs] = useState("");
+  const [vRespNombre, setVRespNombre] = useState("");
+  const [vRespTel, setVRespTel] = useState("");
   const [vTramo, setVTramo] = useState<TransportVehicleTramo>("AMBOS");
   const [savingVehicle, setSavingVehicle] = useState(false);
+  const [vehPage, setVehPage] = useState(1);
+  const [assignPage, setAssignPage] = useState(1);
+  const [pasePage, setPasePage] = useState(1);
+  const TRANSPORT_PAGE_SIZE = 10;
   const [openDownloadId, setOpenDownloadId] = useState<number | null>(null);
   const [downloadingVehicleId, setDownloadingVehicleId] = useState<
     number | null
@@ -134,6 +143,8 @@ export function TransportPage() {
     setVTipo("COLECTIVO");
     setVCapacidad("45");
     setVPatente("");
+    setVRespNombre("");
+    setVRespTel("");
     setVObs("");
     setVTramo("AMBOS");
     setVehicleModalOpen(true);
@@ -145,6 +156,8 @@ export function TransportPage() {
     setVTipo(v.tipo);
     setVCapacidad(String(v.capacidad_asientos));
     setVPatente(v.patente_opcional ?? "");
+    setVRespNombre(v.responsable_nombre ?? "");
+    setVRespTel(v.responsable_telefono ?? "");
     setVObs(v.observaciones ?? "");
     setVTramo(v.tramo);
     setVehicleModalOpen(true);
@@ -160,6 +173,8 @@ export function TransportPage() {
         tipo: vTipo,
         capacidad_asientos: Number(vCapacidad) || 1,
         patente_opcional: vPatente.trim() || undefined,
+        responsable_nombre: vRespNombre.trim() || undefined,
+        responsable_telefono: vRespTel.trim() || undefined,
         observaciones: vObs.trim() || undefined,
         tramo: vTramo,
       };
@@ -459,8 +474,22 @@ export function TransportPage() {
               )}
             </Card>
           ) : (
+            <>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {vehicles.map((v) => {
+              {vehicles
+                .slice(
+                  (Math.min(
+                    vehPage,
+                    Math.max(1, Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE))
+                  ) -
+                    1) *
+                    TRANSPORT_PAGE_SIZE,
+                  Math.min(
+                    vehPage,
+                    Math.max(1, Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE))
+                  ) * TRANSPORT_PAGE_SIZE
+                )
+                .map((v) => {
                 const occIda = v.ocupados_ida;
                 const occVuelta = v.ocupados_vuelta;
                 const pctIda = Math.min(
@@ -493,6 +522,25 @@ export function TransportPage() {
                             {v.patente_opcional && v.observaciones ? " · " : ""}
                             {v.observaciones ?? ""}
                           </p>
+                        )}
+                        {(v.responsable_nombre || v.responsable_telefono) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-stone-600 dark:text-stone-400">
+                            <span>
+                              Resp:{" "}
+                              <strong>
+                                {v.responsable_nombre || "Asignado"}
+                              </strong>
+                            </span>
+                            {v.responsable_telefono && (
+                              <a
+                                href={`tel:${v.responsable_telefono}`}
+                                className="inline-flex items-center gap-1 font-semibold text-pine-700 hover:underline dark:text-pine-300"
+                              >
+                                <Phone className="h-3 w-3" />
+                                {v.responsable_telefono}
+                              </a>
+                            )}
+                          </div>
                         )}
                       </div>
 
@@ -613,6 +661,52 @@ export function TransportPage() {
                 );
               })}
             </div>
+            {vehicles.length > TRANSPORT_PAGE_SIZE && (
+              <div className="flex items-center justify-between rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs dark:border-stone-800 dark:bg-stone-900">
+                <span className="text-stone-500">
+                  Mostrando{" "}
+                  {(Math.min(
+                    vehPage,
+                    Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
+                  ) -
+                    1) *
+                    TRANSPORT_PAGE_SIZE +
+                    1}
+                  –
+                  {Math.min(
+                    vehicles.length,
+                    Math.min(
+                      vehPage,
+                      Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
+                    ) * TRANSPORT_PAGE_SIZE
+                  )}{" "}
+                  de {vehicles.length} vehículos
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={vehPage <= 1}
+                    onClick={() => setVehPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Ant.
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      vehPage >= Math.ceil(vehicles.length / TRANSPORT_PAGE_SIZE)
+                    }
+                    onClick={() => setVehPage((p) => p + 1)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                  >
+                    Sig.
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}
@@ -688,7 +782,30 @@ export function TransportPage() {
           ) : (
             <Card padded={false} className="overflow-hidden">
               <div className="divide-y divide-stone-100 dark:divide-stone-800">
-                {filteredEnrollments.map((enr) => {
+                {filteredEnrollments
+                  .slice(
+                    (Math.min(
+                      assignPage,
+                      Math.max(
+                        1,
+                        Math.ceil(
+                          filteredEnrollments.length / TRANSPORT_PAGE_SIZE
+                        )
+                      )
+                    ) -
+                      1) *
+                      TRANSPORT_PAGE_SIZE,
+                    Math.min(
+                      assignPage,
+                      Math.max(
+                        1,
+                        Math.ceil(
+                          filteredEnrollments.length / TRANSPORT_PAGE_SIZE
+                        )
+                      )
+                    ) * TRANSPORT_PAGE_SIZE
+                  )
+                  .map((enr) => {
                   const currentAssig = assignmentByInscription.get(enr.id);
                   const isInCurrent =
                     currentAssig?.vehicleId === currentVehicle.id;
@@ -781,6 +898,40 @@ export function TransportPage() {
                   );
                 })}
               </div>
+              {filteredEnrollments.length > TRANSPORT_PAGE_SIZE && (
+                <div className="flex items-center justify-between border-t border-stone-200 px-4 py-2.5 text-xs dark:border-stone-800">
+                  <span className="text-stone-500">
+                    Pág. {assignPage} /{" "}
+                    {Math.ceil(
+                      filteredEnrollments.length / TRANSPORT_PAGE_SIZE
+                    )}{" "}
+                    ({filteredEnrollments.length} participantes)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={assignPage <= 1}
+                      onClick={() => setAssignPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    >
+                      Ant.
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        assignPage >=
+                        Math.ceil(
+                          filteredEnrollments.length / TRANSPORT_PAGE_SIZE
+                        )
+                      }
+                      onClick={() => setAssignPage((p) => p + 1)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    >
+                      Sig.
+                    </button>
+                  </div>
+                </div>
+              )}
             </Card>
           )}
         </div>
@@ -851,7 +1002,30 @@ export function TransportPage() {
           ) : (
             <Card padded={false} className="overflow-hidden">
               <div className="divide-y divide-stone-100 dark:divide-stone-800">
-                {checkInPassengers.map((p) => (
+                {checkInPassengers
+                  .slice(
+                    (Math.min(
+                      pasePage,
+                      Math.max(
+                        1,
+                        Math.ceil(
+                          checkInPassengers.length / TRANSPORT_PAGE_SIZE
+                        )
+                      )
+                    ) -
+                      1) *
+                      TRANSPORT_PAGE_SIZE,
+                    Math.min(
+                      pasePage,
+                      Math.max(
+                        1,
+                        Math.ceil(
+                          checkInPassengers.length / TRANSPORT_PAGE_SIZE
+                        )
+                      )
+                    ) * TRANSPORT_PAGE_SIZE
+                  )
+                  .map((p) => (
                   <div
                     key={p.id}
                     className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
@@ -889,6 +1063,38 @@ export function TransportPage() {
                   </div>
                 ))}
               </div>
+              {checkInPassengers.length > TRANSPORT_PAGE_SIZE && (
+                <div className="flex items-center justify-between border-t border-stone-200 px-4 py-2.5 text-xs dark:border-stone-800">
+                  <span className="text-stone-500">
+                    Pág. {pasePage} /{" "}
+                    {Math.ceil(checkInPassengers.length / TRANSPORT_PAGE_SIZE)}{" "}
+                    ({checkInPassengers.length} pasajeros)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={pasePage <= 1}
+                      onClick={() => setPasePage((p) => Math.max(1, p - 1))}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    >
+                      Ant.
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        pasePage >=
+                        Math.ceil(
+                          checkInPassengers.length / TRANSPORT_PAGE_SIZE
+                        )
+                      }
+                      onClick={() => setPasePage((p) => p + 1)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    >
+                      Sig.
+                    </button>
+                  </div>
+                </div>
+              )}
             </Card>
           )}
         </div>
@@ -978,6 +1184,35 @@ export function TransportPage() {
                 placeholder="Ej. AE123BC"
                 className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
               />
+            </div>
+          </div>
+
+          <div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                  Responsable del vehículo (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={vRespNombre}
+                  onChange={(e) => setVRespNombre(e.target.value)}
+                  placeholder="Ej. Profe Marcos"
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                  Teléfono del responsable (opcional)
+                </label>
+                <input
+                  type="tel"
+                  value={vRespTel}
+                  onChange={(e) => setVRespTel(e.target.value)}
+                  placeholder="Ej. +5493572..."
+                  className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                />
+              </div>
             </div>
           </div>
 

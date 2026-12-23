@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
@@ -7,9 +7,12 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
+  Copy,
   DollarSign,
   Download,
   FileSpreadsheet,
+  Globe,
+  Link2,
   MapPin,
   Save,
   Send,
@@ -55,12 +58,25 @@ export function EventSettingsPage() {
 
   const [nombre, setNombre] = useState("");
   const [ubicacion, setUbicacion] = useState("");
+  const [ubicacionUrl, setUbicacionUrl] = useState("");
+  const [coordenadas, setCoordenadas] = useState("");
+  const [esGeneralIglesia, setEsGeneralIglesia] = useState(true);
+  const [ministerioId, setMinisterioId] = useState("");
+  const [ministerioNombre, setMinisterioNombre] = useState("");
   const [fechaInicio, setFechaInicio] = useState("");
   const [fechaFin, setFechaFin] = useState("");
   const [costoBase, setCostoBase] = useState("");
   const [costoProfe, setCostoProfe] = useState("");
   const [saving, setSaving] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
+
+  const { data: samiCandidatesMeta } = useQuery({
+    queryKey: ["sami-ministerios", currentEvent?.id],
+    enabled: Boolean(currentEvent?.id && canManageSami),
+    queryFn: () => saacApi.listSamiCandidates(currentEvent!.id, {}),
+    staleTime: 5 * 60 * 1000,
+  });
+  const samiMinisterios = samiCandidatesMeta?.filtrosDisponibles?.ministerios ?? [];
 
   // Danger Zone delete confirmation state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -175,6 +191,11 @@ export function EventSettingsPage() {
     if (!currentEvent) return;
     setNombre(currentEvent.nombre);
     setUbicacion(currentEvent.ubicacion ?? "");
+    setUbicacionUrl(currentEvent.ubicacion_url ?? "");
+    setCoordenadas(currentEvent.coordenadas ?? "");
+    setEsGeneralIglesia(currentEvent.es_general_iglesia ?? true);
+    setMinisterioId(currentEvent.ministerio_id ?? "");
+    setMinisterioNombre(currentEvent.ministerio_nombre ?? "");
     setFechaInicio(currentEvent.fecha_inicio);
     setFechaFin(currentEvent.fecha_fin);
     setCostoBase(String(currentEvent.costo_base ?? ""));
@@ -191,6 +212,13 @@ export function EventSettingsPage() {
       await saacApi.updateEvent(currentEvent.id, {
         nombre: nombre.trim(),
         ubicacion: ubicacion.trim(),
+        ubicacion_url: ubicacionUrl.trim() || null,
+        coordenadas: coordenadas.trim() || null,
+        es_general_iglesia: esGeneralIglesia,
+        ministerio_id: esGeneralIglesia ? null : ministerioId.trim() || null,
+        ministerio_nombre: esGeneralIglesia
+          ? null
+          : ministerioNombre.trim() || null,
         fecha_inicio: fechaInicio,
         fecha_fin: fechaFin,
         costo_base: Number(costoBase || 0).toFixed(2),
@@ -506,7 +534,154 @@ export function EventSettingsPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Link de Google Maps (opcional)
+                  </label>
+                  <div className="relative">
+                    <Link2 className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
+                    <input
+                      type="url"
+                      maxLength={500}
+                      value={ubicacionUrl}
+                      onChange={(e) => setUbicacionUrl(e.target.value)}
+                      placeholder="https://maps.google.com/..."
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Coordenadas GPS (opcional)
+                  </label>
+                  <div className="relative">
+                    <Globe className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={coordenadas}
+                      onChange={(e) => setCoordenadas(e.target.value)}
+                      placeholder="-31.6512, -63.8991"
+                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/60 p-3.5 dark:border-stone-800 dark:bg-surface-darkSubtle">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                      Ámbito del Campamento
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      Definí si es un retiro general de toda la iglesia o pertenece a un ministerio.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-stone-800 dark:text-stone-200">
+                    <input
+                      type="checkbox"
+                      checked={esGeneralIglesia}
+                      onChange={(e) => setEsGeneralIglesia(e.target.checked)}
+                      className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+                    />
+                    Campamento General de la Iglesia (Retiro)
+                  </label>
+                </div>
+
+                {!esGeneralIglesia && (
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                        Ministerio (desde SAMI o manual)
+                      </label>
+                      {samiMinisterios.length > 0 ? (
+                        <select
+                          value={ministerioId}
+                          onChange={(e) => {
+                            const selectedId = e.target.value;
+                            setMinisterioId(selectedId);
+                            const found = samiMinisterios.find(
+                              (m) => m.id === selectedId
+                            );
+                            if (found) setMinisterioNombre(found.nombre);
+                          }}
+                          className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        >
+                          <option value="">Seleccionar ministerio...</option>
+                          {samiMinisterios.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={ministerioNombre}
+                          onChange={(e) => setMinisterioNombre(e.target.value)}
+                          placeholder="Ej. Adolescentes, Jóvenes, Varones..."
+                          className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        onClick={() => setCollaboratorsOpen(true)}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-pine-300 bg-white px-3 text-xs font-bold text-pine-700 transition hover:bg-pine-50 dark:border-pine-800 dark:bg-stone-900 dark:text-pine-300"
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        Invitar / vincular líderes al equipo
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const mapsLink =
+                      ubicacionUrl.trim() ||
+                      (coordenadas.trim()
+                        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                            coordenadas.trim()
+                          )}`
+                        : "");
+                    const ambito = esGeneralIglesia
+                      ? "Campamento General · Iglesia Río de Vida (Río II)"
+                      : `Ministerio: ${ministerioNombre || "Iglesia Río de Vida (Río II)"}`;
+                    const lines = [
+                      `🏕️ *${nombre || currentEvent.nombre}*`,
+                      ambito,
+                      `📅 *Fechas:* ${formatDateAR(fechaInicio)} al ${formatDateAR(fechaFin)}`,
+                      ubicacion ? `📍 *Lugar:* ${ubicacion}` : "",
+                      mapsLink ? `🗺️ *Cómo llegar:* ${mapsLink}` : "",
+                      costoBase
+                        ? `💳 *Tarifa Acampante:* ${formatARS(Number(costoBase))}`
+                        : "",
+                    ].filter(Boolean);
+                    try {
+                      await navigator.clipboard.writeText(lines.join("\n"));
+                      showSnackbar({
+                        message: "Info del campamento copiada para WhatsApp.",
+                        tone: "success",
+                      });
+                    } catch {
+                      showSnackbar({
+                        message: "No se pudo copiar al portapapeles.",
+                        tone: "error",
+                      });
+                    }
+                  }}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-4 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                >
+                  <Copy className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  Copiar info para WhatsApp
+                </button>
                 <button
                   type="submit"
                   disabled={saving}

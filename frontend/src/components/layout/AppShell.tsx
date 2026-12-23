@@ -14,6 +14,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Tent,
   UserPlus,
   Users,
   Wifi,
@@ -204,7 +205,7 @@ export function AppShell({ children }: AppShellProps) {
                   : "text-stone-600 hover:bg-surface-subtle hover:text-stone-900 dark:text-stone-400 dark:hover:bg-surface-darkSubtle dark:hover:text-stone-100"
               )}
             >
-              <Settings className="h-4 w-4 shrink-0" />
+              <Tent className="h-4 w-4 shrink-0" />
               <span className="truncate">Config. Campamento</span>
             </button>
           )}
@@ -401,7 +402,7 @@ export function AppShell({ children }: AppShellProps) {
                       : "border-stone-200 bg-surface-light text-stone-600 hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300"
                   )}
                 >
-                  <Settings className="h-4 w-4" />
+                  <Tent className="h-4 w-4" />
                 </button>
               </>
             )}

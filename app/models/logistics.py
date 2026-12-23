@@ -78,6 +78,12 @@ class TransportVehicleModel(Base):
     patente_opcional: Mapped[Optional[str]] = mapped_column(
         String(30), nullable=True
     )
+    responsable_nombre: Mapped[Optional[str]] = mapped_column(
+        String(120), nullable=True
+    )
+    responsable_telefono: Mapped[Optional[str]] = mapped_column(
+        String(50), nullable=True
+    )
     observaciones: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     tramo: Mapped[str] = mapped_column(
         String(20), nullable=False, default="AMBOS"

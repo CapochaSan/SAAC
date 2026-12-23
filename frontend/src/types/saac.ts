@@ -119,6 +119,11 @@ export interface EventDTO {
   costo_base: string | number;
   costo_profe?: string | number | null;
   ubicacion?: string | null;
+  ubicacion_url?: string | null;
+  coordenadas?: string | null;
+  es_general_iglesia?: boolean;
+  ministerio_id?: string | null;
+  ministerio_nombre?: string | null;
   creado_por_id?: number | null;
   mi_rol?: RoleName | null;
   fecha_inicio: string;
@@ -683,6 +688,8 @@ export interface TransportVehicleDTO {
   tipo: TransportVehicleType;
   capacidad_asientos: number;
   patente_opcional?: string | null;
+  responsable_nombre?: string | null;
+  responsable_telefono?: string | null;
   observaciones?: string | null;
   tramo: TransportVehicleTramo;
   ocupados_ida: number;
@@ -695,6 +702,8 @@ export interface TransportVehicleCreateDTO {
   tipo: TransportVehicleType;
   capacidad_asientos: number;
   patente_opcional?: string;
+  responsable_nombre?: string;
+  responsable_telefono?: string;
   observaciones?: string;
   tramo: TransportVehicleTramo;
 }

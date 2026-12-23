@@ -206,33 +206,49 @@ async def export_event_report(
 
             v_stmt = (
                 select(TransportVehicleModel)
-                .options(
-                    selectinload(TransportVehicleModel.pasajeros)
-                    .selectinload(TransportVehiclePassengerModel.inscripcion)
-                    .selectinload(EnrollmentModel.persona)
-                )
                 .where(TransportVehicleModel.evento_id == event_id)
                 .order_by(TransportVehicleModel.id.asc())
             )
             if parsed_ids:
                 v_stmt = v_stmt.where(TransportVehicleModel.id.in_(parsed_ids))
             vehicles = (await session.execute(v_stmt)).scalars().all()
+            veh_ids = [v.id for v in vehicles]
+
+            pax_by_veh: Dict[int, List[Tuple[TransportVehiclePassengerModel, EnrollmentModel]]] = {
+                vid: [] for vid in veh_ids
+            }
+            if veh_ids:
+                pax_rows = (
+                    await session.execute(
+                        select(TransportVehiclePassengerModel, EnrollmentModel)
+                        .join(
+                            EnrollmentModel,
+                            EnrollmentModel.id
+                            == TransportVehiclePassengerModel.inscripcion_id,
+                        )
+                        .options(selectinload(EnrollmentModel.persona))
+                        .where(TransportVehiclePassengerModel.vehicle_id.in_(veh_ids))
+                    )
+                ).all()
+                for assignment, enrollment in pax_rows:
+                    pax_by_veh.setdefault(assignment.vehicle_id, []).append(
+                        (assignment, enrollment)
+                    )
 
             v_rows: List[Dict[str, Any]] = []
             for veh in vehicles:
                 ordered_p = sorted(
-                    veh.pasajeros,
-                    key=lambda p: (
-                        p.tramo,
-                        p.inscripcion.persona.nombre_completo
-                        if p.inscripcion and p.inscripcion.persona
+                    pax_by_veh.get(veh.id, []),
+                    key=lambda pair: (
+                        pair[0].tramo,
+                        pair[1].persona.nombre_completo
+                        if pair[1] and pair[1].persona
                         else "",
                     ),
                 )
-                for p in ordered_p:
+                for p, enr in ordered_p:
                     if tramo_norm in ("IDA", "VUELTA") and p.tramo != tramo_norm:
                         continue
-                    enr = p.inscripcion
                     per = enr.persona if enr else None
                     if not per:
                         continue
@@ -321,6 +337,8 @@ class TransportVehicleCreate(BaseModel):
     tipo: str = Field(default="COLECTIVO")
     capacidad_asientos: int = Field(..., ge=1, le=200)
     patente_opcional: Optional[str] = Field(default=None, max_length=30)
+    responsable_nombre: Optional[str] = Field(default=None, max_length=120)
+    responsable_telefono: Optional[str] = Field(default=None, max_length=50)
     observaciones: Optional[str] = Field(default=None, max_length=500)
     tramo: str = Field(default="AMBOS")
 
@@ -330,6 +348,8 @@ class TransportVehicleUpdate(BaseModel):
     tipo: Optional[str] = None
     capacidad_asientos: Optional[int] = Field(default=None, ge=1, le=200)
     patente_opcional: Optional[str] = Field(default=None, max_length=30)
+    responsable_nombre: Optional[str] = Field(default=None, max_length=120)
+    responsable_telefono: Optional[str] = Field(default=None, max_length=50)
     observaciones: Optional[str] = Field(default=None, max_length=500)
     tramo: Optional[str] = None
 
@@ -365,6 +385,8 @@ class TransportVehicleResponse(BaseModel):
     tipo: str
     capacidad_asientos: int
     patente_opcional: Optional[str] = None
+    responsable_nombre: Optional[str] = None
+    responsable_telefono: Optional[str] = None
     observaciones: Optional[str] = None
     tramo: str
     ocupados_ida: int = 0
@@ -446,6 +468,8 @@ async def _serialize_vehicle(
         tipo=vehicle.tipo,
         capacidad_asientos=vehicle.capacidad_asientos,
         patente_opcional=vehicle.patente_opcional,
+        responsable_nombre=vehicle.responsable_nombre,
+        responsable_telefono=vehicle.responsable_telefono,
         observaciones=vehicle.observaciones,
         tramo=vehicle.tramo,
         ocupados_ida=ocupados_ida,
@@ -578,6 +602,14 @@ async def create_transport_vehicle(
         patente_opcional=(
             payload.patente_opcional.strip() if payload.patente_opcional else None
         ),
+        responsable_nombre=(
+            payload.responsable_nombre.strip() if payload.responsable_nombre else None
+        ),
+        responsable_telefono=(
+            payload.responsable_telefono.strip()
+            if payload.responsable_telefono
+            else None
+        ),
         observaciones=(
             payload.observaciones.strip() if payload.observaciones else None
         ),
@@ -623,6 +655,12 @@ async def update_transport_vehicle(
         vehicle.tramo = _normalize_vehicle_tramo(payload.tramo)
     if payload.patente_opcional is not None:
         vehicle.patente_opcional = payload.patente_opcional.strip() or None
+    if payload.responsable_nombre is not None:
+        vehicle.responsable_nombre = payload.responsable_nombre.strip() or None
+    if payload.responsable_telefono is not None:
+        vehicle.responsable_telefono = (
+            payload.responsable_telefono.strip() or None
+        )
     if payload.observaciones is not None:
         vehicle.observaciones = payload.observaciones.strip() or None
     if payload.capacidad_asientos is not None:

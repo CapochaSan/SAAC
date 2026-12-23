@@ -179,7 +179,7 @@ export function AdminUsersPage() {
 
   const users = useMemo(() => usersData?.items ?? [], [usersData]);
   const [openMenuUserId, setOpenMenuUserId] = useState<number | null>(null);
-  const [pageSize, setPageSize] = useState<number>(15);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
 
   useEffect(() => {
@@ -608,7 +608,7 @@ export function AdminUsersPage() {
                     onChange={(e) => setPageSize(Number(e.target.value))}
                     className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
                   >
-                    {[15, 25, 50].map((sz) => (
+                    {[10, 15, 25, 50].map((sz) => (
                       <option key={sz} value={sz}>
                         {sz} / pág
                       </option>

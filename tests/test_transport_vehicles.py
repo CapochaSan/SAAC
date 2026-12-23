@@ -207,3 +207,40 @@ async def test_bootstrap_historical_bus_to_colectivo_principal(
     )
     assert list_resp_2.status_code == 200
     assert len(list_resp_2.json()) == 1
+
+    vehicle_id = vehicles[0]["id"]
+    patch_resp = await client.patch(
+        f"/api/v1/events/{event_id}/transports/{vehicle_id}",
+        headers=admin_headers,
+        json={
+            "responsable_nombre": "Santi Responsable",
+            "responsable_telefono": "3515551234",
+        },
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["responsable_nombre"] == "Santi Responsable"
+    assert patch_resp.json()["responsable_telefono"] == "3515551234"
+
+    pdf_resp = await client.get(
+        f"/api/v1/events/{event_id}/reports/export",
+        headers=admin_headers,
+        params={
+            "report_type": "transport",
+            "format": "pdf",
+            "vehicle_ids": str(vehicle_id),
+            "tramo": "IDA",
+        },
+    )
+    assert pdf_resp.status_code == 200, pdf_resp.text
+    assert pdf_resp.content.startswith(b"%PDF")
+
+    xlsx_resp = await client.get(
+        f"/api/v1/events/{event_id}/reports/export",
+        headers=admin_headers,
+        params={
+            "report_type": "transport",
+            "format": "xlsx",
+            "vehicle_ids": str(vehicle_id),
+        },
+    )
+    assert xlsx_resp.status_code == 200, xlsx_resp.text

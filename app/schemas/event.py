@@ -70,6 +70,11 @@ class EventResponse(BaseModel):
     costo_base: Decimal
     costo_profe: Optional[Decimal] = None
     ubicacion: Optional[str] = None
+    ubicacion_url: Optional[str] = None
+    coordenadas: Optional[str] = None
+    es_general_iglesia: bool = True
+    ministerio_id: Optional[str] = None
+    ministerio_nombre: Optional[str] = None
     creado_por_id: Optional[int] = None
     mi_rol: Optional[RoleName] = None
     fecha_inicio: date
@@ -94,6 +99,11 @@ class EventUpdate(BaseModel):
         le=2100,
     )
     ubicacion: Optional[str] = Field(default=None, max_length=255)
+    ubicacion_url: Optional[str] = Field(default=None, max_length=500)
+    coordenadas: Optional[str] = Field(default=None, max_length=80)
+    es_general_iglesia: Optional[bool] = None
+    ministerio_id: Optional[str] = Field(default=None, max_length=80)
+    ministerio_nombre: Optional[str] = Field(default=None, max_length=150)
     costo_base: Optional[Decimal] = Field(
         default=None, ge=Decimal("0.00"), decimal_places=2
     )
