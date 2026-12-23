@@ -264,7 +264,7 @@ export function CamperProfilePage({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-600 transition hover:text-pine-700 dark:text-stone-400 dark:hover:text-pine-300"
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-stone-600 transition hover:text-pine-700 dark:text-stone-400 dark:hover:text-pine-300 md:min-h-0"
         >
           <ArrowLeft className="h-4 w-4" />
           Volver a Campamentistas
@@ -292,11 +292,11 @@ export function CamperProfilePage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600 dark:text-stone-400">
-              <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold dark:bg-surface-darkSubtle">
+              <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold tabular-nums dark:bg-surface-darkSubtle">
                 {hasRealDni ? `DNI ${formatDNI(person?.dni ?? "")}` : "Sin DNI"}
               </span>
               {age !== null && (
-                <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold dark:bg-surface-darkSubtle">
+                <span className="inline-flex items-center rounded-lg bg-surface-subtle px-2.5 py-1 font-semibold tabular-nums dark:bg-surface-darkSubtle">
                   {age} años
                 </span>
               )}
@@ -319,7 +319,7 @@ export function CamperProfilePage({
                 href={whatsAppUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 md:h-10"
               >
                 <MessageCircle className="h-4 w-4" />
                 WhatsApp
@@ -329,7 +329,7 @@ export function CamperProfilePage({
               <button
                 type="button"
                 onClick={() => onEditCamper(enrollment)}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 md:h-10"
               >
                 <Edit3 className="h-4 w-4" />
                 Editar datos
@@ -342,14 +342,14 @@ export function CamperProfilePage({
       {/* Underline Tabs (SAMI style) */}
       <div className="border-b border-stone-200 dark:border-stone-800">
         <nav
-          className="-mb-px flex gap-6 overflow-x-auto"
+          className="no-scrollbar -mb-px flex gap-4 overflow-x-auto sm:gap-6"
           aria-label="Secciones de la ficha"
         >
           {(
             [
-              { id: "datos", label: "Datos y Logística", icon: User },
-              { id: "salud", label: "Salud y Contacto", icon: HeartPulse },
-              { id: "cuenta", label: "Cuenta y Financiación", icon: Wallet },
+              { id: "datos", label: "Datos y Logística", short: "Datos", icon: User },
+              { id: "salud", label: "Salud y Contacto", short: "Salud", icon: HeartPulse },
+              { id: "cuenta", label: "Cuenta y Financiación", short: "Cuenta", icon: Wallet },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -360,14 +360,15 @@ export function CamperProfilePage({
                 type="button"
                 onClick={() => setTab(t.id)}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 text-xs font-bold transition whitespace-nowrap",
+                  "inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1 py-2.5 text-xs font-bold transition sm:gap-2",
                   active
                     ? "border-pine-600 text-pine-700 dark:border-pine-400 dark:text-pine-300"
                     : "border-transparent text-stone-500 hover:border-stone-300 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                {t.label}
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.label}</span>
               </button>
             );
           })}

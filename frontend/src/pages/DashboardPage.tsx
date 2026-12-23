@@ -8,6 +8,8 @@ import {
   Utensils,
   Wallet,
 } from "lucide-react";
+import { CompactStatRow } from "@/components/mobile/CompactStatRow";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { BentoItem } from "@/components/ui/BentoItem";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -70,8 +72,8 @@ function InteractivePaymentDonut({
   const activeSeg = segments.find((s) => s.key === hoveredKey);
 
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row">
-      <div className="relative h-32 w-32 shrink-0">
+    <div className="flex flex-col items-center gap-4 md:flex-row">
+      <div className="relative h-[148px] w-[148px] shrink-0 md:h-32 md:w-32">
         <svg viewBox="0 0 110 110" className="h-full w-full -rotate-90">
           <circle
             cx="55"
@@ -102,41 +104,52 @@ function InteractivePaymentDonut({
                   strokeDashoffset={offset}
                   onMouseEnter={() => setHoveredKey(seg.key)}
                   onMouseLeave={() => setHoveredKey(null)}
+                  onClick={() =>
+                    setHoveredKey((prev) =>
+                      prev === seg.key ? null : seg.key
+                    )
+                  }
                   className="cursor-pointer transition-all duration-200"
                 />
               );
             })}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-lg font-extrabold text-stone-900 dark:text-stone-100">
+          <span className="text-lg font-semibold tabular-nums text-[var(--text)]">
             {activeSeg ? activeSeg.count : total}
           </span>
-          <span className="text-[10px] font-semibold text-stone-500">
+          <span className="text-[10px] font-medium text-[var(--text-muted)]">
             {activeSeg ? "pers." : "total"}
           </span>
         </div>
       </div>
 
-      <div className="w-full space-y-2">
+      <div className="w-full divide-y divide-[var(--border)] md:divide-y-0 md:space-y-1.5">
         {segments.map((seg) => {
-          const pct = total > 0 ? Math.round((seg.count / total) * 100) : 0;
+          const pct = total > 0 ? ((seg.count / total) * 100).toFixed(1) : "0.0";
           return (
             <button
               key={seg.key}
               type="button"
               onMouseEnter={() => setHoveredKey(seg.key)}
               onMouseLeave={() => setHoveredKey(null)}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs transition hover:bg-surface-subtle dark:hover:bg-surface-darkSubtle"
+              onClick={() =>
+                setHoveredKey((prev) => (prev === seg.key ? null : seg.key))
+              }
+              className="flex min-h-[40px] w-full items-center justify-between gap-3 px-1 py-1.5 text-left text-[13px] transition hover:bg-[var(--surface-subtle)] md:min-h-0 md:rounded-lg md:px-2.5 md:text-xs"
             >
-              <span className="flex items-center gap-2 font-medium text-stone-700 dark:text-stone-300">
+              <span className="flex min-w-0 items-center gap-2 font-medium text-[var(--text)]">
                 <span
-                  className="h-2.5 w-2.5 rounded-full"
+                  className="h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: seg.color }}
                 />
-                {seg.label}
+                <span className="break-words">{seg.label}</span>
               </span>
-              <span className="font-bold text-stone-900 dark:text-stone-100">
-                {seg.count} ({pct}%)
+              <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-[var(--text)]">
+                {seg.count}{" "}
+                <span className="font-normal text-[var(--text-muted)]">
+                  · {pct}%
+                </span>
               </span>
             </button>
           );
@@ -195,64 +208,69 @@ export function DashboardPage() {
     enrollments.filter((e) => e.va_colectivo_vuelta).length;
   const busFillPct = Math.min(100, Math.round((busIdaCount / busCapacity) * 100));
 
+  const unpaidCount =
+    (financial?.distribucion_estados?.PARCIALMENTE_PAGO ?? 0) +
+    (financial?.distribucion_estados?.SIN_SALDO_A_FAVOR ?? 0);
+  const kitchenAlertsCount =
+    kitchen?.total_con_restricciones_o_menu_especial ?? 0;
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
+    <div className="space-y-4 md:space-y-5">
+      <MobilePageHeader title="Inicio" />
+
+      <div className="hidden flex-wrap items-end justify-between gap-2 md:flex">
         <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+          <h2 className="text-xl font-extrabold tracking-tight text-[var(--text)]">
             Tablero del Campamento
           </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
+          <p className="text-xs text-[var(--text-muted)]">
             Resumen general del campamento en tiempo real
           </p>
         </div>
       </div>
 
       {/* Bento Grid */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 md:gap-4 lg:grid-cols-4">
         {/* Financial Overview Bento Tile (only Admin / Tesorero) */}
         {showFinance && (
           <BentoItem
             colSpan={2}
             accent="pine"
-            title="Balance Financiero del Evento"
+            title="Balance del campamento"
             subtitle={
               financial
                 ? `Presupuesto total: ${formatARS(financial.presupuesto_total_evento)}`
                 : "Cargando métricas..."
             }
-            icon={<Wallet className="h-4 w-4" />}
+            icon={<Wallet className="h-4 w-4" strokeWidth={1.75} />}
             action={
               <button
                 type="button"
                 onClick={() => setActiveSection("finance")}
-                className="inline-flex items-center gap-1 text-xs font-bold text-pine-700 hover:underline dark:text-pine-300"
+                className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap text-xs font-semibold text-pine-700 hover:underline dark:text-pine-200"
               >
-                Ver cuentas <ArrowRight className="h-3.5 w-3.5" />
+                Ver cuentas <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             }
           >
             {financial ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="space-y-3.5">
+                <div className="flex flex-wrap items-end justify-between gap-2">
                   <div>
-                    <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                       Recaudado Imputado
                     </p>
-                    <p className="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
+                    <p className="mt-1 text-[24px] font-semibold leading-tight tracking-tight tabular-nums text-[var(--text)]">
                       {formatARS(financial.total_recaudado_imputado)}
                     </p>
                   </div>
-                  <StatusBadge
-                    label={`${formatPercent(
-                      financial.porcentaje_ejecucion_presupuesto
-                    )} ejecutado`}
-                    variant="pine"
-                  />
+                  <span className="text-[13px] font-semibold tabular-nums text-pine-700 dark:text-pine-200">
+                    {formatPercent(financial.porcentaje_ejecucion_presupuesto)}
+                  </span>
                 </div>
 
                 {/* Progress bar */}
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle dark:bg-surface-darkSubtle">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                   <div
                     style={{
                       width: `${Math.min(
@@ -264,46 +282,100 @@ export function DashboardPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <div className="rounded-xl bg-surface-subtle p-2.5 dark:bg-surface-darkSubtle">
-                    <p className="text-[10px] font-semibold uppercase text-stone-500">
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--border)] xl:grid-cols-4">
+                  <div className="min-w-0 bg-[var(--surface-subtle)]/50 px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                       Efectivo
                     </p>
-                    <p className="mt-0.5 text-xs font-bold text-stone-900 dark:text-stone-100">
+                    <p className="mt-0.5 text-[14px] font-semibold tabular-nums whitespace-nowrap text-[var(--text)] md:text-xs">
                       {formatARS(financial.total_efectivo)}
                     </p>
                   </div>
-                  <div className="rounded-xl bg-surface-subtle p-2.5 dark:bg-surface-darkSubtle">
-                    <p className="text-[10px] font-semibold uppercase text-stone-500">
+                  <div className="min-w-0 bg-[var(--surface-subtle)]/50 px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                       Transferencias
                     </p>
-                    <p className="mt-0.5 text-xs font-bold text-stone-900 dark:text-stone-100">
+                    <p className="mt-0.5 text-[14px] font-semibold tabular-nums whitespace-nowrap text-[var(--text)] md:text-xs">
                       {formatARS(financial.total_transferencias)}
                     </p>
                   </div>
-                  <div className="rounded-xl bg-surface-subtle p-2.5 dark:bg-surface-darkSubtle">
-                    <p className="text-[10px] font-semibold uppercase text-stone-500">
+                  <div className="min-w-0 bg-[var(--surface-subtle)]/50 px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                       Ventas
                     </p>
-                    <p className="mt-0.5 text-xs font-bold text-stone-900 dark:text-stone-100">
+                    <p className="mt-0.5 text-[14px] font-semibold tabular-nums whitespace-nowrap text-[var(--text)] md:text-xs">
                       {formatARS(financial.total_ventas_autogestion)}
                     </p>
                   </div>
-                  <div className="rounded-xl bg-surface-subtle p-2.5 dark:bg-surface-darkSubtle">
-                    <p className="text-[10px] font-semibold uppercase text-stone-500">
+                  <div className="min-w-0 bg-[var(--surface-subtle)]/50 px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                       Ofrendas Asig.
                     </p>
-                    <p className="mt-0.5 text-xs font-bold text-stone-900 dark:text-stone-100">
+                    <p className="mt-0.5 text-[14px] font-semibold tabular-nums whitespace-nowrap text-[var(--text)] md:text-xs">
                       {formatARS(financial.total_ofrendas_asignadas)}
                     </p>
                   </div>
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-stone-400">Cargando balance...</p>
+              <p className="text-xs text-[var(--text-muted)]">Cargando balance...</p>
             )}
           </BentoItem>
         )}
+
+        {/* Mobile Operational KPIs (2x2 hairline grid) */}
+        <CompactStatRow
+          className="md:hidden"
+          items={[
+            {
+              id: "kpi-enrolled",
+              label: "Inscriptos",
+              value: totalEnrolled,
+              subtitle: `${completedForms} completas`,
+            },
+            showFinance
+              ? {
+                  id: "kpi-unpaid",
+                  label: "Faltan pagar",
+                  value: unpaidCount,
+                  tone: unpaidCount > 0 ? "terracotta" : "emerald",
+                  subtitle: "Parcial o sin saldo",
+                }
+              : {
+                  id: "kpi-bus",
+                  label: "Colectivo IDA",
+                  value: `${busIdaCount} / ${busCapacity}`,
+                  subtitle: `${busFillPct}% ocupado`,
+                },
+            showFinance
+              ? {
+                  id: "kpi-cash",
+                  label: "Saldo en caja",
+                  value: formatARS(
+                    financial?.balance_neto_caja ??
+                      financial?.total_pagos_directos ??
+                      0
+                  ),
+                  tone:
+                    toNumber(financial?.balance_neto_caja ?? 0) < 0
+                      ? "danger"
+                      : "pine",
+                }
+              : {
+                  id: "kpi-teams",
+                  label: "Equipos",
+                  value: teams?.total_grupos ?? 0,
+                  subtitle: `${teams?.total_integrantes ?? 0} asignados`,
+                },
+            {
+              id: "kpi-med",
+              label: "Alertas médicas",
+              value: kitchenAlertsCount,
+              tone: kitchenAlertsCount > 0 ? "danger" : "default",
+              subtitle: "Menú / alergias",
+            },
+          ]}
+        />
 
         {/* Interactive Payment States Donut Chart */}
         {showFinance && (
@@ -353,7 +425,7 @@ export function DashboardPage() {
                     Participantes con Menú Especial / Alergia
                   </span>
                 </div>
-                <span className="text-lg font-extrabold text-red-700 dark:text-red-300">
+                <span className="text-lg font-semibold tabular-nums text-red-700 dark:text-red-300">
                   {kitchen?.total_con_restricciones_o_menu_especial ?? 0}
                 </span>
               </div>
@@ -406,10 +478,10 @@ export function DashboardPage() {
           <div className="space-y-4">
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="font-semibold text-stone-700 dark:text-stone-300">
+                <span className="font-semibold tabular-nums text-stone-700 dark:text-stone-300">
                   Cupo Colectivo IDA ({busIdaCount} / {busCapacity} plazas)
                 </span>
-                <span className="font-bold text-pine-700 dark:text-pine-300">
+                <span className="font-semibold tabular-nums text-pine-700 dark:text-pine-300">
                   {busFillPct}%
                 </span>
               </div>
@@ -427,10 +499,10 @@ export function DashboardPage() {
 
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="font-semibold text-stone-700 dark:text-stone-300">
+                <span className="font-semibold tabular-nums text-stone-700 dark:text-stone-300">
                   Inscripciones Completadas ({completedForms} / {totalEnrolled})
                 </span>
-                <span className="font-bold text-terracotta-600 dark:text-orange-300">
+                <span className="font-semibold tabular-nums text-terracotta-600 dark:text-orange-300">
                   {formPct}%
                 </span>
               </div>
@@ -465,21 +537,21 @@ export function DashboardPage() {
               <p className="text-[11px] font-semibold text-stone-500">
                 Equipos de Competición
               </p>
-              <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+              <p className="mt-1 text-xl font-semibold tabular-nums text-[var(--text)]">
                 {teams?.total_grupos ?? 0}
               </p>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[11px] tabular-nums text-[var(--text-muted)]">
                 {teams?.total_integrantes ?? 0} asignados
               </p>
             </div>
-            <div className="rounded-xl bg-surface-subtle p-3 dark:bg-surface-darkSubtle">
-              <p className="text-[11px] font-semibold text-stone-500">
+            <div className="rounded-xl bg-[var(--surface-subtle)] p-3">
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
                 Habitaciones Activas
               </p>
-              <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+              <p className="mt-1 text-xl font-semibold tabular-nums text-[var(--text)]">
                 {rooms?.total_grupos ?? 0}
               </p>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[11px] tabular-nums text-[var(--text-muted)]">
                 {rooms?.total_integrantes ?? 0} camas ocupadas
               </p>
             </div>
@@ -496,7 +568,7 @@ export function DashboardPage() {
           >
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-2xl font-extrabold text-stone-900 dark:text-stone-100">
+                <p className="text-2xl font-semibold tabular-nums text-[var(--text)]">
                   {totalEnrolled}
                 </p>
                 <p className="text-xs text-stone-500 dark:text-stone-400">

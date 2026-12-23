@@ -18,6 +18,8 @@ import {
   UserMinus,
   UserPlus,
 } from "lucide-react";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { PageCardsSkeleton } from "@/components/ui/Skeleton";
@@ -398,7 +400,21 @@ export function TransportPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <MobilePageHeader
+        title="Transporte"
+        count={vehicles.length}
+        primaryAction={
+          canEdit
+            ? {
+                label: "Nuevo",
+                icon: Plus,
+                onClick: openCreateVehicle,
+              }
+            : undefined
+        }
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
             <Bus className="h-5 w-5 text-pine-600 dark:text-pine-400" />
@@ -422,30 +438,17 @@ export function TransportPage() {
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
-        {(
-          [
-            { id: "vehiculos", label: `Resumen / Vehículos (${vehicles.length})` },
-            { id: "asignacion", label: "Asignación de Pasajeros" },
-            { id: "pase", label: "Pase de Lista" },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "flex-1 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
-              activeTab === tab.id
-                ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
-                : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Single-row underline tabs */}
+      <SegmentedTabs
+        ariaLabel="Secciones de transporte"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: "vehiculos", label: "Resumen", count: vehicles.length },
+          { id: "asignacion", label: "Asignación" },
+          { id: "pase", label: "Pase de Lista" },
+        ]}
+      />
 
       {/* Tab 1: Resumen / Vehículos */}
       {activeTab === "vehiculos" && (
@@ -570,7 +573,7 @@ export function TransportPage() {
                       <div className="space-y-1">
                         <div className="flex justify-between text-xs font-semibold">
                           <span className="text-stone-500">Ocupación IDA</span>
-                          <span className="text-stone-900 dark:text-stone-100">
+                          <span className="tabular-nums text-stone-900 dark:text-stone-100">
                             {occIda} / {v.capacidad_asientos} asientos
                           </span>
                         </div>
@@ -589,7 +592,7 @@ export function TransportPage() {
                           <span className="text-stone-500">
                             Ocupación VUELTA
                           </span>
-                          <span className="text-stone-900 dark:text-stone-100">
+                          <span className="tabular-nums text-stone-900 dark:text-stone-100">
                             {occVuelta} / {v.capacidad_asientos} asientos
                           </span>
                         </div>

@@ -701,7 +701,7 @@ export function EventSettingsPage() {
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
                   <FileSpreadsheet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                  📥 Importar Datos desde Excel (.xlsx / .csv)
+                  Importar Datos desde Excel (.xlsx / .csv)
                 </h3>
                 <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
                   Deduplica por DNI e importa automáticamente Padrón/Seguro,

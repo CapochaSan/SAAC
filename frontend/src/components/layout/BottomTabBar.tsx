@@ -3,8 +3,10 @@ import {
   BarChart3,
   Bus,
   HeartPulse,
+  Home,
   LayoutGrid,
   Menu,
+  Plus,
   ShieldCheck,
   UserCheck,
   Users,
@@ -101,27 +103,35 @@ interface BottomTabBarProps {
   roles: RoleName[];
   activeSection: AppSection;
   onSelect: (section: AppSection) => void;
+  onOpenQuickActions: () => void;
   onOpenDrawer: () => void;
   campOfflineMode?: boolean;
 }
 
 /**
- * Adaptive Mobile-First Bottom Tab Bar.
- * Uses glassmorphism (backdrop-blur) EXCLUSIVELY on this floating navigation layer.
- * Includes a one-handed "Menú" thumb trigger and swipe-up / swipe-left gesture to open the Drawer.
+ * Adaptive Mobile-First Bottom Tab Bar (5 exact columns: Inicio, Acampantes, +, Finanzas/Salud, Menú).
  */
 export function BottomTabBar({
   roles,
   activeSection,
   onSelect,
+  onOpenQuickActions,
   onOpenDrawer,
   campOfflineMode = false,
 }: BottomTabBarProps) {
-  // Keep bottom bar compact (max 4 primary tabs + 1-hand Menu trigger = 5 comfortable thumb targets)
-  const navItems = getNavItemsForRoles(roles).filter(
-    (item) => item.id !== "admin_users"
-  );
-  const visibleMobileTabs = navItems.slice(0, 4);
+  const showFinanceTab = canAccessFinance(roles) || canViewStatements(roles);
+  const slot4Id: AppSection = showFinanceTab ? "finance" : "health";
+  const slot4Label = showFinanceTab ? "Finanzas" : "Salud";
+  const Slot4Icon = showFinanceTab ? Wallet : HeartPulse;
+
+  const isDrawerSectionActive =
+    activeSection === "subgroups" ||
+    activeSection === "transport" ||
+    activeSection === "reports" ||
+    activeSection === "event_settings" ||
+    activeSection === "admin_users" ||
+    activeSection === "settings" ||
+    (showFinanceTab && activeSection === "health");
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -140,7 +150,6 @@ export function BottomTabBar({
 
     const deltaX = start.x - end.clientX;
     const deltaY = start.y - end.clientY;
-    // Swipe left or swipe up on the bottom bar opens the Drawer easily with one hand
     if (deltaX > 48 || deltaY > 36) {
       onOpenDrawer();
     }
@@ -151,53 +160,84 @@ export function BottomTabBar({
       aria-label="Navegación principal móvil"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="fixed bottom-0 left-0 right-0 z-30 border-t border-stone-200/80 bg-surface-light/85 px-2 pt-2 pb-safe backdrop-blur-md dark:border-stone-800/90 dark:bg-surface-dark/85 md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] md:hidden"
     >
-      <div
-        className="mx-auto grid max-w-lg gap-1"
-        style={{
-          gridTemplateColumns: `repeat(${visibleMobileTabs.length + 1}, minmax(0, 1fr))`,
-        }}
-      >
-        {visibleMobileTabs.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelect(item.id)}
-              className={cn(
-                "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition",
-                isActive
-                  ? "bg-pine-50 text-pine-700 dark:bg-pine-900/50 dark:text-pine-200"
-                  : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"
-              )}
-            >
-              <Icon className="h-5 w-5" />
-              <span className="truncate">{item.shortLabel}</span>
-            </button>
-          );
-        })}
+      <div className="mx-auto grid h-[60px] max-w-lg grid-cols-5 items-center px-1">
+        {/* 1. Inicio */}
+        <button
+          type="button"
+          onClick={() => onSelect("dashboard")}
+          className={cn(
+            "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition",
+            activeSection === "dashboard"
+              ? "text-pine-700 dark:text-pine-200"
+              : "text-[var(--text-muted)]"
+          )}
+        >
+          <Home className="h-5 w-5" strokeWidth={1.75} />
+          <span className="truncate">Inicio</span>
+        </button>
 
-        {/* One-handed Drawer trigger right on the Bottom Bar */}
+        {/* 2. Acampantes */}
+        <button
+          type="button"
+          onClick={() => onSelect("campers")}
+          className={cn(
+            "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition",
+            activeSection === "campers"
+              ? "text-pine-700 dark:text-pine-200"
+              : "text-[var(--text-muted)]"
+          )}
+        >
+          <Users className="h-5 w-5" strokeWidth={1.75} />
+          <span className="truncate">Acampantes</span>
+        </button>
+
+        {/* 3. Integrated Central Quick Action (+) */}
+        <button
+          type="button"
+          onClick={onOpenQuickActions}
+          aria-label="Acciones rápidas"
+          className="flex min-h-[44px] items-center justify-center"
+        >
+          <span className="flex h-10 w-12 items-center justify-center rounded-xl bg-pine-600 text-white transition active:scale-95">
+            <Plus className="h-5 w-5" strokeWidth={2} />
+          </span>
+        </button>
+
+        {/* 4. Finanzas (or Salud fallback) */}
+        <button
+          type="button"
+          onClick={() => onSelect(slot4Id)}
+          className={cn(
+            "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition",
+            activeSection === slot4Id
+              ? "text-pine-700 dark:text-pine-200"
+              : "text-[var(--text-muted)]"
+          )}
+        >
+          <Slot4Icon className="h-5 w-5" strokeWidth={1.75} />
+          <span className="truncate">{slot4Label}</span>
+        </button>
+
+        {/* 5. Menú (single drawer entry point on mobile) */}
         <button
           type="button"
           onClick={onOpenDrawer}
-          aria-label="Abrir menú lateral"
+          aria-label="Abrir menú"
           className={cn(
-            "relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition",
-            activeSection === "event_settings" || activeSection === "admin_users"
-              ? "bg-pine-50 text-pine-700 dark:bg-pine-900/50 dark:text-pine-200"
-              : "text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100"
+            "relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition",
+            isDrawerSectionActive
+              ? "text-pine-700 dark:text-pine-200"
+              : "text-[var(--text-muted)]"
           )}
         >
-          <Menu className="h-5 w-5" />
+          <Menu className="h-5 w-5" strokeWidth={1.75} />
           <span className="truncate">Menú</span>
           {campOfflineMode && (
             <span
               aria-hidden="true"
-              className="absolute right-3 top-1.5 h-2 w-2 rounded-full bg-pine-600"
+              className="absolute right-4 top-2 h-1.5 w-1.5 rounded-full bg-pine-600"
             />
           )}
         </button>

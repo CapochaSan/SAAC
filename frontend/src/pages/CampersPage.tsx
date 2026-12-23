@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   List,
   Pencil,
+  RefreshCw,
   Search,
   Send,
   Trash2,
@@ -17,15 +18,31 @@ import {
   UserX,
   X,
 } from "lucide-react";
+import {
+  ActiveFilterChips,
+  FilterBottomSheet,
+  FilterTriggerButton,
+  type ActiveFilterChip,
+} from "@/components/mobile/FilterBottomSheet";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
 import { CamperProfilePage } from "@/pages/CamperProfilePage";
 import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { PageListSkeleton } from "@/components/ui/Skeleton";
-import { PaymentStatusBadge, StatusBadge } from "@/components/ui/StatusBadge";
+import {
+  PaymentStatusBadge,
+  PaymentStatusDot,
+  StatusBadge,
+  StatusDot,
+} from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
-import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
+import {
+  useEventEnrollmentsQuery,
+  usePendingBalancesQuery,
+} from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
 import {
   cacheKeys,
@@ -34,7 +51,13 @@ import {
   offlineDb,
 } from "@/lib/db";
 import { formatARS, formatDateAR, formatDNI } from "@/lib/format";
-import { canManageSubgroups, canManageUsers, cn } from "@/lib/utils";
+import {
+  canAccessFinance,
+  canManageSubgroups,
+  canManageUsers,
+  canViewStatements,
+  cn,
+} from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type {
@@ -108,6 +131,19 @@ export function CampersPage() {
 
   const { data: enrollments = [], isLoading } =
     useEventEnrollmentsQuery(activeEventId);
+  const canViewDebt =
+    canAccessFinance(effectiveRoles) || canViewStatements(effectiveRoles);
+  const { data: pendingBalances } = usePendingBalancesQuery(
+    activeEventId,
+    canViewDebt
+  );
+  const pendingDebtByInscriptionId = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const item of pendingBalances?.items ?? []) {
+      map.set(item.inscripcion_id, String(item.saldo_faltante));
+    }
+    return map;
+  }, [pendingBalances?.items]);
 
   // Search & filters
   const [search, setSearch] = useState("");
@@ -122,6 +158,7 @@ export function CampersPage() {
   const [docMedicalFilter, setDocMedicalFilter] =
     useState<DocMedicalFilter>("ALL");
   const [filtersOpen, setFiltersOpen] = useState(true);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // View & pagination
   const [viewMode, setViewMode] = useState<ViewMode>("compact");
@@ -589,8 +626,84 @@ export function CampersPage() {
   ).length;
   const totalActive = enrollments.length - totalAbsent;
 
+  const activeFilterChips: ActiveFilterChip[] = [
+    ...(roleFilter !== "ALL"
+      ? [
+          {
+            id: "role",
+            label: `Rol: ${roleFilter}`,
+            onRemove: () => setRoleFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(attendanceFilter !== "ALL"
+      ? [
+          {
+            id: "att",
+            label: attendanceFilter === "ASISTEN" ? "Asisten" : "No asisten",
+            onRemove: () => setAttendanceFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(paymentFilter !== "ALL"
+      ? [
+          {
+            id: "pay",
+            label:
+              paymentFilter === "PAGO"
+                ? "Pago: Completo"
+                : paymentFilter === "PARCIAL"
+                ? "Pago: Parcial"
+                : "Pago: Pendiente",
+            onRemove: () => setPaymentFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(sexoFilter
+      ? [
+          {
+            id: "sex",
+            label: `Sexo: ${sexoFilter}`,
+            onRemove: () => setSexoFilter(""),
+          },
+        ]
+      : []),
+    ...(edadMin.trim()
+      ? [
+          {
+            id: "emin",
+            label: `Edad ≥ ${edadMin}`,
+            onRemove: () => setEdadMin(""),
+          },
+        ]
+      : []),
+    ...(edadMax.trim()
+      ? [
+          {
+            id: "emax",
+            label: `Edad ≤ ${edadMax}`,
+            onRemove: () => setEdadMax(""),
+          },
+        ]
+      : []),
+    ...(docMedicalFilter !== "ALL"
+      ? [
+          {
+            id: "doc",
+            label:
+              docMedicalFilter === "CON_DNI"
+                ? "Con DNI"
+                : docMedicalFilter === "SIN_DNI"
+                ? "Sin DNI"
+                : "Médica pendiente",
+            onRemove: () => setDocMedicalFilter("ALL"),
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 md:space-y-5">
       {activeCamperId !== null && activeEventId !== null ? (
         <CamperProfilePage
           eventId={activeEventId}
@@ -602,10 +715,50 @@ export function CampersPage() {
         />
       ) : (
         <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <MobilePageHeader
+        title="Campamentistas"
+        count={enrollments.length}
+        primaryAction={
+          canEdit
+            ? {
+                label: "Inscribir",
+                icon: UserPlus,
+                disabled: !activeEventId,
+                onClick: () => setQuickEnrollOpen(true),
+              }
+            : undefined
+        }
+        overflowTitle="Integración SAMI"
+        overflowActions={
+          canManageSami
+            ? [
+                {
+                  id: "sami-import",
+                  label: "Importar desde SAMI",
+                  description: "Traer participantes registrados en la iglesia",
+                  icon: Download,
+                  tone: "pine",
+                  disabled: !activeEventId,
+                  onClick: () => setSamiModalOpen(true),
+                },
+                {
+                  id: "sami-sync",
+                  label: "Sincronizar con SAMI",
+                  description: "Vincular DNIs o crear visitantes nuevos",
+                  icon: RefreshCw,
+                  tone: "default",
+                  disabled: !activeEventId,
+                  onClick: () => setSendSamiModalOpen(true),
+                },
+              ]
+            : []
+        }
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            <Users className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+            <Users className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
             Campamentistas
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -624,7 +777,7 @@ export function CampersPage() {
                   onClick={() => setSamiModalOpen(true)}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:opacity-50 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
                 >
-                  <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
                   Importar desde SAMI
                 </button>
                 <button
@@ -633,7 +786,7 @@ export function CampersPage() {
                   onClick={() => setSendSamiModalOpen(true)}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:opacity-50 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
                 >
-                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
                   Sincronizar con SAMI
                 </button>
               </>
@@ -645,7 +798,7 @@ export function CampersPage() {
                 onClick={() => setQuickEnrollOpen(true)}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-50"
               >
-                <UserPlus className="h-4 w-4" />
+                <UserPlus className="h-4 w-4" strokeWidth={1.75} />
                 Inscribir Persona
               </button>
             )}
@@ -653,25 +806,25 @@ export function CampersPage() {
         )}
       </div>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* Desktop KPI Row (hidden on mobile so first camper row is above the fold) */}
+      <div className="hidden grid-cols-2 gap-3 sm:grid-cols-4 md:grid">
         <Card>
           <p className="text-[11px] font-semibold text-stone-500">
             Total Registrados
           </p>
-          <p className="mt-1 text-xl font-extrabold text-stone-900 dark:text-stone-100">
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-stone-900 dark:text-stone-100">
             {enrollments.length}
           </p>
         </Card>
         <Card className="border-emerald-200/80 dark:border-emerald-900/60">
           <p className="text-[11px] font-semibold text-stone-500">Asisten</p>
-          <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
             {totalActive}
           </p>
         </Card>
         <Card className="border-red-200/80 dark:border-red-900/60">
           <p className="text-[11px] font-semibold text-stone-500">No asisten</p>
-          <p className="mt-1 text-xl font-extrabold text-red-600 dark:text-red-400">
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-red-600 dark:text-red-400">
             {totalAbsent}
           </p>
         </Card>
@@ -679,14 +832,172 @@ export function CampersPage() {
           <p className="text-[11px] font-semibold text-stone-500">
             Filtro actual
           </p>
-          <p className="mt-1 text-xl font-extrabold text-pine-700 dark:text-pine-500">
+          <p className="mt-1 text-xl font-extrabold tabular-nums text-pine-700 dark:text-pine-500">
             {filtered.length}
           </p>
         </Card>
       </div>
 
-      {/* Search, Combinable Filters & View Switcher */}
-      <Card className="space-y-3 p-4">
+      {/* Mobile 1-row Search + FilterBottomSheet Trigger */}
+      <div className="space-y-2 md:hidden">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar nombre o DNI..."
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-[15px] text-[var(--text)] outline-none focus:border-pine-500"
+            />
+          </div>
+          <FilterTriggerButton
+            activeCount={activeFilterChips.length}
+            onClick={() => setMobileFiltersOpen(true)}
+          />
+        </div>
+
+        <ActiveFilterChips
+          chips={activeFilterChips}
+          onClearAll={clearFilters}
+        />
+
+        <FilterBottomSheet
+          open={mobileFiltersOpen}
+          onClose={() => setMobileFiltersOpen(false)}
+          title="Filtrar campamentistas"
+          resultCount={filtered.length}
+          onClear={clearFilters}
+        >
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Rol
+            </label>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todos</option>
+              <option value="Acampante">Acampantes</option>
+              <option value="Profe">Profes</option>
+              <option value="Cocina">Cocina</option>
+              {ROLE_OPTIONS.filter(
+                (r) => r !== "Acampante" && r !== "Profe" && r !== "Cocina"
+              ).map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Asistencia
+            </label>
+            <select
+              value={attendanceFilter}
+              onChange={(e) =>
+                setAttendanceFilter(e.target.value as AttendanceFilter)
+              }
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todas</option>
+              <option value="ASISTEN">Asisten</option>
+              <option value="NO_ASISTEN">No asisten</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Estado de pago
+            </label>
+            <select
+              value={paymentFilter}
+              onChange={(e) =>
+                setPaymentFilter(e.target.value as PaymentFilter)
+              }
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todos</option>
+              <option value="PAGO">Completamente Pago</option>
+              <option value="PARCIAL">Parcialmente Pago</option>
+              <option value="PENDIENTE">Pendiente / Sin pagos</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Sexo
+            </label>
+            <select
+              value={sexoFilter}
+              onChange={(e) => setSexoFilter(e.target.value as "" | "M" | "F")}
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="">Todos</option>
+              <option value="F">Femenino (F)</option>
+              <option value="M">Masculino (M)</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Edad mín.
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={edadMin}
+                onChange={(e) => setEdadMin(e.target.value)}
+                placeholder="Ej. 12"
+                className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] tabular-nums text-[var(--text)]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Edad máx.
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={edadMax}
+                onChange={(e) => setEdadMax(e.target.value)}
+                placeholder="Ej. 17"
+                className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] tabular-nums text-[var(--text)]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              DNI / Ficha médica
+            </label>
+            <select
+              value={docMedicalFilter}
+              onChange={(e) =>
+                setDocMedicalFilter(e.target.value as DocMedicalFilter)
+              }
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todos</option>
+              <option value="CON_DNI">Con DNI</option>
+              <option value="SIN_DNI">Sin DNI</option>
+              <option value="MEDICA_PENDIENTE">Ficha médica pendiente</option>
+            </select>
+          </div>
+        </FilterBottomSheet>
+      </div>
+
+      {/* Desktop Search, Combinable Filters & View Switcher */}
+      <Card className="hidden space-y-3 p-4 md:block">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="relative min-w-[220px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
@@ -861,20 +1172,57 @@ export function CampersPage() {
       {/* Roster Content */}
       {isLoading ? (
         <PageListSkeleton rows={8} withStats={false} />
-      ) : filtered.length === 0 ? (
-        <Card className="py-10 text-center text-sm text-stone-500">
-          <p>No se encontraron personas para los filtros seleccionados.</p>
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="mt-2 text-xs font-bold text-pine-600 hover:underline dark:text-pine-400"
-            >
-              Limpiar filtros
-            </button>
-          )}
-        </Card>
-      ) : viewMode === "compact" ? (
+      ) : (
+        <ResponsiveDataList
+          items={paginatedItems}
+          keyExtractor={(enr) => enr.id}
+          emptyState={
+            <Card className="py-10 text-center text-sm text-[var(--text-muted)]">
+              <p>No se encontraron personas para los filtros seleccionados.</p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-2 text-xs font-bold text-pine-600 hover:underline dark:text-pine-400"
+                >
+                  Limpiar filtros
+                </button>
+              )}
+            </Card>
+          }
+          renderMobileRow={(enr) => {
+            const isAbsent = enr.estado_inscripcion === "Cancelada";
+            const age = calcAge(enr.persona?.fecha_nacimiento);
+            const dniLabel = hasRealDni(enr.persona?.dni)
+              ? `DNI ${formatDNI(enr.persona?.dni ?? "")}`
+              : "Sin DNI";
+            const parts = [
+              dniLabel,
+              age !== null ? `${age} años` : null,
+              enr.rol_evento,
+            ].filter(Boolean);
+            return {
+              title: enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`,
+              titleStrike: isAbsent,
+              muted: isAbsent,
+              subtitle: parts.join(" · "),
+              onClick: () => setActiveCamperId(enr.id),
+              topRight: isAbsent ? (
+                <StatusDot label="No asiste" tone="danger" />
+              ) : (
+                <PaymentStatusDot
+                  status={enr.estado_pago}
+                  debtAmount={
+                    canViewDebt
+                      ? pendingDebtByInscriptionId.get(enr.id)
+                      : undefined
+                  }
+                />
+              ),
+            };
+          }}
+          renderDesktop={() =>
+            viewMode === "compact" ? (
         <Card className="overflow-hidden p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -914,7 +1262,7 @@ export function CampersPage() {
                             `Inscripción #${enr.id}`}
                         </p>
                         {enr.persona?.tutor_telefono && (
-                          <p className="text-[11px] text-stone-500">
+                          <p className="text-[11px] tabular-nums text-stone-500">
                             Tel: {enr.persona.tutor_telefono}
                           </p>
                         )}
@@ -924,7 +1272,7 @@ export function CampersPage() {
                           ? formatDNI(enr.persona?.dni ?? "")
                           : "Sin DNI"}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-stone-600 dark:text-stone-300">
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-stone-600 dark:text-stone-300">
                         {age !== null ? `${age} años` : "—"}
                         {enr.persona?.sexo ? ` · ${enr.persona.sexo}` : ""}
                       </td>
@@ -1027,7 +1375,7 @@ export function CampersPage() {
                       <PaymentStatusBadge status={enr.estado_pago} />
                     )}
                   </div>
-                  <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                  <p className="mt-1 text-xs tabular-nums text-stone-500 dark:text-stone-400">
                     {hasRealDni(enr.persona?.dni)
                       ? `DNI ${formatDNI(enr.persona?.dni ?? "")}`
                       : "Sin DNI"}
@@ -1090,27 +1438,26 @@ export function CampersPage() {
             );
           })}
         </div>
+      )
+          }
+        />
       )}
 
       {/* Pagination Bar */}
       {filtered.length > 0 && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3 text-xs text-stone-600 dark:text-stone-400">
+        <Card className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 md:px-4 md:py-3">
+          <div className="flex items-center gap-3 text-xs tabular-nums text-[var(--text-muted)]">
             <span>
-              Mostrando{" "}
-              <strong className="text-stone-900 dark:text-stone-100">
+              <strong className="text-[var(--text)]">
                 {startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)}
               </strong>{" "}
-              de{" "}
-              <strong className="text-stone-900 dark:text-stone-100">
-                {filtered.length}
-              </strong>
+              de <strong className="text-[var(--text)]">{filtered.length}</strong>
             </span>
             <select
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value))}
               aria-label="Items por página"
-              className="h-8 rounded-lg border border-stone-200 bg-surface-light px-2 text-xs font-semibold text-stone-800 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-200"
+              className="hidden h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--text)] sm:inline-block"
             >
               {[10, 25, 50, 100].map((size) => (
                 <option key={size} value={size}>
@@ -1125,19 +1472,19 @@ export function CampersPage() {
               type="button"
               disabled={safePage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               Anterior
             </button>
-            <span className="px-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
-              Página {safePage} de {totalPages}
+            <span className="px-1.5 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+              {safePage} / {totalPages}
             </span>
             <button
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-surface-darkSubtle"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
             >
               Siguiente
               <ChevronRight className="h-3.5 w-3.5" />

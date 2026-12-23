@@ -1,12 +1,14 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Archive,
   ArrowDownLeft,
   ArrowUpRight,
   Bus,
+  Check,
+  ChevronDown,
+  ClipboardCheck,
   CloudDownload,
   LogOut,
-  Menu,
   Moon,
   Plus,
   RefreshCw,
@@ -26,6 +28,11 @@ import {
 } from "@/components/layout/BottomTabBar";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
 import { MobileDrawer } from "@/components/layout/MobileDrawer";
+import {
+  ActionBottomSheet,
+  type ActionSheetItem,
+} from "@/components/mobile/ActionBottomSheet";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { FAB, type FABAction } from "@/components/ui/FAB";
 import { SnackbarHost } from "@/components/ui/SnackbarHost";
@@ -84,6 +91,9 @@ export function AppShell({ children }: AppShellProps) {
   const { isSyncing, toggleCampOfflineMode, flushPendingMutations } =
     useOfflineSync();
 
+  const [campSwitcherOpen, setCampSwitcherOpen] = useState(false);
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+
   const activeEvents = events.filter((e) => !isArchived(e));
   const archivedEvents = events.filter(isArchived);
   const selectorEvents = showArchivedEvents ? archivedEvents : activeEvents;
@@ -95,13 +105,61 @@ export function AppShell({ children }: AppShellProps) {
       activeEvent?.mi_rol === "Admin" ||
       activeEvent?.creado_por_id === user?.id);
 
-  // Phase 8: Dynamic Contextual FAB actions per active section
+  // Quick actions for the mobile central "+" bottom-bar button (100% Lucide icons, zero emojis)
+  const mobileQuickActions: ActionSheetItem[] = [
+    {
+      id: "qa-enroll",
+      label: "Inscribir participante",
+      description: "Sumar una persona al campamento activo",
+      icon: UserPlus,
+      tone: "pine",
+      disabled: !activeEventId,
+      onClick: () => setQuickEnrollOpen(true),
+    },
+    ...(canAccessFinance(roles)
+      ? [
+          {
+            id: "qa-income",
+            label: "Registrar cobro (Ingreso)",
+            description: "Pagos directos, ventas u ofrendas",
+            icon: ArrowDownLeft,
+            tone: "pine" as const,
+            disabled: !activeEventId,
+            onClick: () => openQuickPayment(-1),
+          },
+          {
+            id: "qa-expense",
+            label: "Cargar egreso / gasto",
+            description: "Registrar salida de caja del campamento",
+            icon: ArrowUpRight,
+            tone: "terracotta" as const,
+            disabled: !activeEventId,
+            onClick: () => setQuickExpenseOpen(true),
+          },
+        ]
+      : []),
+    ...(canAccessLogistics(roles)
+      ? [
+          {
+            id: "qa-bus-rollcall",
+            label: "Pase de lista transporte",
+            description: "Controlar embarque IDA y VUELTA",
+            icon: ClipboardCheck,
+            tone: "default" as const,
+            disabled: !activeEventId,
+            onClick: () => setActiveSection("transport"),
+          },
+        ]
+      : []),
+  ];
+
+  // Dynamic Contextual FAB actions per active section (Desktop only, zero emojis)
   const fabActions: FABAction[] = [];
   if (activeSection === "dashboard") {
     fabActions.push({
       id: "fab-create-camp",
-      label: "✨ Crear Nuevo Campamento",
-      icon: <Sparkles className="h-4 w-4" />,
+      label: "Crear Nuevo Campamento",
+      icon: <Sparkles className="h-4 w-4" strokeWidth={1.75} />,
       tone: "pine",
       onClick: () => setCreateEventOpen(true),
     });
@@ -109,15 +167,15 @@ export function AppShell({ children }: AppShellProps) {
     if (canAccessFinance(roles)) {
       fabActions.push({
         id: "fab-register-income",
-        label: "📥 Registrar Cobro (Ingreso)",
-        icon: <ArrowDownLeft className="h-4 w-4" />,
+        label: "Registrar Cobro (Ingreso)",
+        icon: <ArrowDownLeft className="h-4 w-4" strokeWidth={1.75} />,
         tone: "pine",
         onClick: () => openQuickPayment(-1),
       });
       fabActions.push({
         id: "fab-register-expense",
-        label: "📤 Registrar Gasto (Egreso)",
-        icon: <ArrowUpRight className="h-4 w-4" />,
+        label: "Registrar Gasto (Egreso)",
+        icon: <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} />,
         tone: "terracotta",
         onClick: () => setQuickExpenseOpen(true),
       });
@@ -126,8 +184,8 @@ export function AppShell({ children }: AppShellProps) {
     if (canManageSubgroups(roles)) {
       fabActions.push({
         id: "fab-create-subgroup",
-        label: "➕ Crear Sub-grupo",
-        icon: <Plus className="h-4 w-4" />,
+        label: "Crear Sub-grupo",
+        icon: <Plus className="h-4 w-4" strokeWidth={1.75} />,
         tone: "pine",
         onClick: () => triggerNewSubgroupModal(),
       });
@@ -139,16 +197,16 @@ export function AppShell({ children }: AppShellProps) {
   ) {
     fabActions.push({
       id: "fab-enroll-participant",
-      label: "👤 Inscribir Participante",
-      icon: <UserPlus className="h-4 w-4" />,
+      label: "Inscribir Participante",
+      icon: <UserPlus className="h-4 w-4" strokeWidth={1.75} />,
       tone: "pine",
       onClick: () => setQuickEnrollOpen(true),
     });
     if (canAccessLogistics(roles)) {
       fabActions.push({
         id: "fab-bus-rollcall",
-        label: "📋 Pase de Lista Colectivo",
-        icon: <Bus className="h-4 w-4" />,
+        label: "Pase de Lista Colectivo",
+        icon: <Bus className="h-4 w-4" strokeWidth={1.75} />,
         tone: "neutral",
         onClick: () => setActiveSection("transport"),
       });
@@ -156,8 +214,8 @@ export function AppShell({ children }: AppShellProps) {
   } else {
     fabActions.push({
       id: "fab-create-camp-fallback",
-      label: "✨ Crear Nuevo Campamento",
-      icon: <Sparkles className="h-4 w-4" />,
+      label: "Crear Nuevo Campamento",
+      icon: <Sparkles className="h-4 w-4" strokeWidth={1.75} />,
       tone: "pine",
       onClick: () => setCreateEventOpen(true),
     });
@@ -304,12 +362,62 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        {/* Phase 8 iOS Header Fix: translucent backdrop-blur-md adapting cleanly to theme + pt-safe */}
-        <header className="pt-safe sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/80 bg-canvas-light/80 px-3.5 pb-3 backdrop-blur-md dark:border-stone-800/80 dark:bg-canvas-dark/80 sm:px-6">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* Mobile Brand */}
-            <BrandLogo variant="compact" className="md:hidden" />
+        {/* Mobile Header (clean 52px utilitarian bar: isotipo + CampSwitcher + conditional Offline + Search) */}
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/95 px-3 backdrop-blur-sm md:hidden">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <BrandLogo variant="compact" className="h-6 w-6 shrink-0" />
+            <button
+              type="button"
+              onClick={() => setCampSwitcherOpen(true)}
+              aria-label="Cambiar campamento"
+              className="flex min-h-[44px] min-w-0 items-center gap-1.5 text-left"
+            >
+              <span className="truncate text-[14px] font-semibold text-[var(--text)]">
+                {activeEvent
+                  ? activeEvent.nombre
+                  : showArchivedEvents
+                  ? "Archivados"
+                  : "Seleccionar campamento"}
+              </span>
+              <ChevronDown
+                className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                strokeWidth={1.75}
+              />
+            </button>
+          </div>
 
+          <div className="flex shrink-0 items-center gap-1">
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                <WifiOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Offline</span>
+              </span>
+            )}
+            {pendingMutationsCount > 0 && isOnline && (
+              <button
+                type="button"
+                onClick={() => flushPendingMutations()}
+                aria-label="Sincronizar cambios pendientes"
+                className="inline-flex h-9 items-center gap-1 rounded-lg bg-amber-500/15 px-2 text-[11px] font-semibold tabular-nums text-amber-800 dark:text-amber-200"
+              >
+                <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{pendingMutationsCount}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGlobalSearchOpen(true)}
+              aria-label="Buscar participantes"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] transition active:bg-black/[0.04]"
+            >
+              <Search className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            </button>
+          </div>
+        </header>
+
+        {/* Desktop Header */}
+        <header className="pt-safe sticky top-0 z-20 hidden items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/90 px-6 pb-3 backdrop-blur-md md:flex">
+          <div className="flex min-w-0 items-center gap-2">
             {/* Active / Archived Event Selector */}
             <select
               aria-label="Seleccionar campamento activo"
@@ -317,7 +425,7 @@ export function AppShell({ children }: AppShellProps) {
               onChange={(e) =>
                 setActiveEventId(e.target.value ? Number(e.target.value) : null)
               }
-              className="h-9 max-w-[155px] truncate rounded-xl border border-stone-200 bg-surface-light px-2.5 text-xs font-bold text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100 sm:max-w-xs sm:px-3 sm:text-sm"
+              className="h-9 max-w-xs truncate rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] focus:border-pine-500 focus:outline-none"
             >
               {selectorEvents.length === 0 ? (
                 <option value="">
@@ -352,14 +460,14 @@ export function AppShell({ children }: AppShellProps) {
                     : "Ver campamentos archivados"
                 }
                 className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition",
+                  "inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition tabular-nums",
                   showArchivedEvents
                     ? "border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
-                    : "border-stone-200 bg-surface-light text-stone-600 hover:border-stone-300 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)]"
                 )}
               >
-                <Archive className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">
+                <Archive className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>
                   {showArchivedEvents
                     ? "Archivados"
                     : `Archivo (${archivedEvents.length})`}
@@ -367,27 +475,30 @@ export function AppShell({ children }: AppShellProps) {
               </button>
             )}
 
-            {/* 1-Click Create Camp button (Desktop + Tablet) */}
+            {/* 1-Click Create Camp button */}
             <button
               type="button"
               onClick={() => setCreateEventOpen(true)}
               title="Crear nuevo campamento"
-              className="hidden h-9 items-center gap-1.5 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white transition hover:bg-pine-700 sm:inline-flex"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-pine-600 px-3 text-xs font-semibold text-white transition hover:bg-pine-700"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
               <span className="hidden lg:inline">Nuevo Campa</span>
             </button>
 
-            {/* Manage Collaborators & Settings buttons (Desktop, Creator/Admin) */}
+            {/* Manage Collaborators & Settings buttons */}
             {canManageTeam && (
               <>
                 <button
                   type="button"
                   onClick={() => setCollaboratorsOpen(true)}
                   title="Gestionar equipo y colaboradores del campamento"
-                  className="hidden h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 text-xs font-semibold text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 md:inline-flex"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] transition hover:border-pine-500/60"
                 >
-                  <Users className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                  <Users
+                    className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400"
+                    strokeWidth={1.75}
+                  />
                   <span className="hidden lg:inline">Equipo</span>
                 </button>
                 <button
@@ -396,13 +507,13 @@ export function AppShell({ children }: AppShellProps) {
                   title="Configuración del campamento"
                   aria-label="Configuración del campamento"
                   className={cn(
-                    "hidden h-9 w-9 items-center justify-center rounded-xl border transition md:inline-flex",
+                    "inline-flex h-9 w-9 items-center justify-center rounded-xl border transition",
                     activeSection === "event_settings"
                       ? "border-pine-600 bg-pine-600 text-white"
-                      : "border-stone-200 bg-surface-light text-stone-600 hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-pine-500/60 hover:text-[var(--text)]"
                   )}
                 >
-                  <Tent className="h-4 w-4" />
+                  <Tent className="h-4 w-4" strokeWidth={1.75} />
                 </button>
               </>
             )}
@@ -417,9 +528,9 @@ export function AppShell({ children }: AppShellProps) {
               )}
             >
               {isOnline ? (
-                <Wifi className="h-3.5 w-3.5" />
+                <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
               ) : (
-                <WifiOff className="h-3.5 w-3.5" />
+                <WifiOff className="h-3.5 w-3.5" strokeWidth={1.75} />
               )}
               <span>{isOnline ? "Online" : "Offline"}</span>
             </span>
@@ -428,26 +539,25 @@ export function AppShell({ children }: AppShellProps) {
               <button
                 type="button"
                 onClick={() => flushPendingMutations()}
-                className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-200"
+                className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold tabular-nums text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-200"
               >
-                <RefreshCw className="h-3 w-3" />
-                <span className="hidden sm:inline">Sincronizar</span> (
-                {pendingMutationsCount})
+                <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
+                <span>Sincronizar ({pendingMutationsCount})</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             {/* Global Search Cmd+K trigger */}
             <button
               type="button"
               onClick={() => setGlobalSearchOpen(true)}
               aria-label="Buscar participantes"
-              className="flex h-9 items-center gap-2 rounded-xl border border-stone-200 bg-surface-light px-2.5 text-xs font-medium text-stone-500 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-400 dark:hover:text-stone-100 sm:px-3"
+              className="flex h-9 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text-muted)] transition hover:border-pine-500/60 hover:text-[var(--text)]"
             >
-              <Search className="h-4 w-4" />
-              <span className="hidden sm:inline">Buscar...</span>
-              <kbd className="hidden rounded border border-stone-300 bg-surface-subtle px-1.5 py-0.5 text-[10px] font-bold text-stone-500 dark:border-stone-700 dark:bg-surface-darkSubtle lg:inline-block">
+              <Search className="h-4 w-4" strokeWidth={1.75} />
+              <span>Buscar...</span>
+              <kbd className="hidden rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-muted)] lg:inline-block">
                 Ctrl K
               </kbd>
             </button>
@@ -458,35 +568,19 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={toggleTheme}
               aria-label="Cambiar modo claro/oscuro"
-              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-light text-stone-600 transition hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-300 dark:hover:text-white md:flex"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] transition hover:text-[var(--text)]"
             >
               {theme === "light" ? (
-                <Moon className="h-4 w-4" />
+                <Moon className="h-4 w-4" strokeWidth={1.75} />
               ) : (
-                <Sun className="h-4 w-4" />
-              )}
-            </button>
-
-            {/* Mobile Hamburger Menu Button */}
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              aria-label="Abrir menú lateral"
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-light text-stone-700 transition hover:border-pine-500/60 hover:text-stone-900 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-200 md:hidden"
-            >
-              <Menu className="h-5 w-5" />
-              {campOfflineMode && (
-                <span
-                  aria-hidden="true"
-                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-pine-600"
-                />
+                <Sun className="h-4 w-4" strokeWidth={1.75} />
               )}
             </button>
           </div>
         </header>
 
         {/* Page Container */}
-        <main className="pb-safe-main mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+        <main className="pb-safe-main mx-auto w-full max-w-7xl flex-1 px-4 py-3 sm:px-6 md:py-5">
           {isOfflineSession && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-100">
               <div className="flex items-center gap-2">
@@ -521,11 +615,125 @@ export function AppShell({ children }: AppShellProps) {
         roles={roles}
         activeSection={activeSection}
         onSelect={setActiveSection}
+        onOpenQuickActions={() => setQuickActionsOpen(true)}
         onOpenDrawer={() => setMobileDrawerOpen(true)}
         campOfflineMode={campOfflineMode}
       />
       <MobileDrawer />
       <FAB actions={fabActions} />
+
+      {/* Mobile Central Quick Actions Bottom Sheet */}
+      <ActionBottomSheet
+        open={quickActionsOpen}
+        onClose={() => setQuickActionsOpen(false)}
+        title="Acciones rápidas"
+        actions={mobileQuickActions}
+      />
+
+      {/* Mobile Camp Switcher Bottom Sheet */}
+      <BottomSheet
+        open={campSwitcherOpen}
+        onClose={() => setCampSwitcherOpen(false)}
+        title="Campamentos"
+        subtitle="Seleccioná el evento activo, consultá el archivo o creá uno nuevo"
+      >
+        <div className="space-y-4">
+          {activeEvents.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Activos
+              </p>
+              <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                {activeEvents.map((ev) => {
+                  const selected = ev.id === activeEventId;
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => {
+                        setShowArchivedEvents(false);
+                        setActiveEventId(ev.id);
+                        setCampSwitcherOpen(false);
+                      }}
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition active:bg-black/[0.03]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-medium text-[var(--text)]">
+                          {ev.nombre}
+                        </p>
+                        <p className="text-[12px] tabular-nums text-[var(--text-muted)]">
+                          {ev.año}
+                          {ev.ubicacion ? ` · ${ev.ubicacion}` : ""}
+                        </p>
+                      </div>
+                      {selected && (
+                        <Check
+                          className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-400"
+                          strokeWidth={2}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {archivedEvents.length > 0 && (
+            <div>
+              <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                <Archive className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Archivo ({archivedEvents.length})
+              </p>
+              <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                {archivedEvents.map((ev) => {
+                  const selected = ev.id === activeEventId;
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => {
+                        setShowArchivedEvents(true);
+                        setActiveEventId(ev.id);
+                        setCampSwitcherOpen(false);
+                      }}
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition active:bg-black/[0.03]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-medium text-[var(--text)]">
+                          {ev.nombre}
+                        </p>
+                        <p className="text-[12px] tabular-nums text-[var(--text-muted)]">
+                          {ev.año} · Archivado
+                        </p>
+                      </div>
+                      {selected && (
+                        <Check
+                          className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-400"
+                          strokeWidth={2}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setCampSwitcherOpen(false);
+              setCreateEventOpen(true);
+            }}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-pine-600 px-4 text-[13px] font-semibold text-white transition hover:bg-pine-700"
+          >
+            <Plus className="h-4 w-4" strokeWidth={1.75} />
+            Nuevo Campamento
+          </button>
+        </div>
+      </BottomSheet>
+
       <GlobalSearchModal />
       <SnackbarHost />
     </div>

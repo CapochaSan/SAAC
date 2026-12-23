@@ -13,6 +13,7 @@ interface DonutChartProps {
   subtitle?: string;
   segments: DonutSegment[];
   emptyText?: string;
+  valueFormatter?: (value: number) => string;
 }
 
 export function DonutChart({
@@ -20,6 +21,7 @@ export function DonutChart({
   subtitle,
   segments,
   emptyText = "Sin datos registrados todavía.",
+  valueFormatter = formatARS,
 }: DonutChartProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -54,14 +56,12 @@ export function DonutChart({
           {emptyText}
         </div>
       ) : (
-        <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+        <div className="flex flex-col items-center gap-4 md:flex-row md:items-center md:gap-5">
           {/* SVG Interactive Donut */}
-          <div className="relative h-[180px] w-[180px] shrink-0">
+          <div className="relative h-[148px] w-[148px] shrink-0 md:h-[180px] md:w-[180px]">
             <svg
-              width={size}
-              height={size}
               viewBox={`0 0 ${size} ${size}`}
-              className="-rotate-90"
+              className="h-full w-full -rotate-90"
             >
               <circle
                 cx={size / 2}
@@ -103,15 +103,15 @@ export function DonutChart({
             </svg>
 
             {/* Center readout */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
-              <span className="truncate text-[10px] font-bold uppercase tracking-wider text-stone-500">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
+              <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 {activeSeg ? activeSeg.label : "Total"}
               </span>
-              <span className="mt-0.5 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                {formatARS(activeSeg ? activeSeg.value : total)}
+              <span className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text)] md:text-sm">
+                {valueFormatter(activeSeg ? activeSeg.value : total)}
               </span>
               {activeSeg && (
-                <span className="text-[11px] font-bold text-pine-700 dark:text-pine-400">
+                <span className="text-[11px] font-semibold tabular-nums text-pine-700 dark:text-pine-400">
                   {((activeSeg.value / total) * 100).toFixed(1)}%
                 </span>
               )}
@@ -119,7 +119,7 @@ export function DonutChart({
           </div>
 
           {/* Interactive Legend */}
-          <div className="w-full flex-1 space-y-2">
+          <div className="w-full flex-1 divide-y divide-[var(--border)] md:divide-y-0 md:space-y-2">
             {segments.map((seg) => {
               const pct = total > 0 ? (seg.value / total) * 100 : 0;
               const isHovered = hoveredId === seg.id;
@@ -128,26 +128,26 @@ export function DonutChart({
                   key={seg.id}
                   onMouseEnter={() => setHoveredId(seg.id)}
                   onMouseLeave={() => setHoveredId(null)}
-                  className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs transition ${
+                  className={`flex items-center justify-between gap-2 px-1 py-2 text-[13px] transition md:rounded-xl md:px-2.5 md:py-1.5 md:text-xs ${
                     isHovered
-                      ? "bg-surface-subtle dark:bg-surface-darkSubtle"
+                      ? "bg-[var(--surface-subtle)]"
                       : ""
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
                     <span
-                      className="h-3 w-3 shrink-0 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full md:h-2.5 md:w-2.5"
                       style={{ backgroundColor: seg.color }}
                     />
-                    <span className="truncate font-semibold text-stone-800 dark:text-stone-200">
+                    <span className="break-words font-medium text-[var(--text)]">
                       {seg.label}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-bold text-stone-900 dark:text-stone-100">
-                      {formatARS(seg.value)}
+                  <div className="flex shrink-0 items-center gap-2 tabular-nums whitespace-nowrap">
+                    <span className="font-semibold text-[var(--text)]">
+                      {valueFormatter(seg.value)}
                     </span>
-                    <span className="w-11 text-right font-mono text-[11px] font-semibold text-stone-500">
+                    <span className="text-[12px] text-[var(--text-muted)]">
                       {pct.toFixed(1)}%
                     </span>
                   </div>

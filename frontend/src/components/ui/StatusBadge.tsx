@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatARS, toNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { EstadoPago } from "@/types/saac";
 
@@ -40,7 +41,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-5 whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-5 tabular-nums whitespace-nowrap",
         variantClasses[variant],
         className
       )}
@@ -62,4 +63,81 @@ export function PaymentStatusBadge({ status }: { status: EstadoPago }) {
     return <StatusBadge label="Cancelado" variant="neutral" />;
   }
   return <StatusBadge label="Sin Saldo a Favor" variant="danger" />;
+}
+
+export type StatusDotTone =
+  | "emerald"
+  | "amber"
+  | "terracotta"
+  | "danger"
+  | "neutral"
+  | "pine";
+
+const dotColorClasses: Record<StatusDotTone, string> = {
+  emerald: "bg-emerald-600 dark:bg-emerald-400",
+  amber: "bg-amber-500 dark:bg-amber-400",
+  terracotta: "bg-terracotta-500 dark:bg-orange-400",
+  danger: "bg-red-600 dark:bg-red-400",
+  neutral: "bg-stone-400 dark:bg-stone-500",
+  pine: "bg-pine-600 dark:bg-pine-500",
+};
+
+export function StatusDot({
+  label,
+  tone,
+  className,
+}: {
+  label: string;
+  tone: StatusDotTone;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-[12px] font-medium tabular-nums whitespace-nowrap text-[var(--text)]",
+        className
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotColorClasses[tone])}
+      />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+export function PaymentStatusDot({
+  status,
+  debtAmount,
+}: {
+  status: EstadoPago;
+  debtAmount?: string | number | null;
+}) {
+  if (
+    status === "COMPLETAMENTE_PAGO" ||
+    status === "Pagado" ||
+    status === "Becado"
+  ) {
+    return <StatusDot label="Pagado" tone="emerald" />;
+  }
+  if (status === "Cancelado") {
+    return <StatusDot label="Cancelado" tone="neutral" />;
+  }
+
+  const hasDebt = debtAmount !== null && debtAmount !== undefined && toNumber(debtAmount) > 0;
+  if (status === "PARCIALMENTE_PAGO" || status === "Parcial") {
+    return (
+      <StatusDot
+        label={hasDebt ? `Debe ${formatARS(debtAmount)}` : "Parcial"}
+        tone="amber"
+      />
+    );
+  }
+  return (
+    <StatusDot
+      label={hasDebt ? `Debe ${formatARS(debtAmount)}` : "Pendiente"}
+      tone="danger"
+    />
+  );
 }

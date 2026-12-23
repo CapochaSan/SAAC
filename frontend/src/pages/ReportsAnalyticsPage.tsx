@@ -15,6 +15,8 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/Card";
@@ -324,7 +326,9 @@ export function ReportsAnalyticsPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <MobilePageHeader title="Reportes" />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div className="flex items-center gap-3">
           <BrandLogo variant="compact" />
           <div>
@@ -340,36 +344,21 @@ export function ReportsAnalyticsPage() {
         </div>
       </div>
 
-      {/* 3 Subsections Tabs */}
-      <div className="grid grid-cols-1 gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark sm:grid-cols-3">
-        {(
-          [
-            { id: "estadisticas", label: "Reportes y Estadísticas" },
-            {
-              id: "saldos",
-              label: `Saldos Pendientes (${pendingData?.total_pendientes ?? 0})`,
-            },
-            {
-              id: "exportaciones",
-              label: "Planilla del Seguro y Exportaciones",
-            },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setReportsTab(t.id)}
-            className={cn(
-              "rounded-xl px-3 py-2 text-xs font-bold transition",
-              reportsTab === t.id
-                ? "bg-pine-600 text-white"
-                : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* Single-row underline tabs */}
+      <SegmentedTabs
+        ariaLabel="Secciones de reportes"
+        value={reportsTab}
+        onChange={setReportsTab}
+        tabs={[
+          { id: "estadisticas", label: "Estadísticas" },
+          {
+            id: "saldos",
+            label: "Saldos",
+            count: pendingData?.total_pendientes ?? 0,
+          },
+          { id: "exportaciones", label: "Seguro" },
+        ]}
+      />
 
       {/* TAB 3: PLANILLA DEL SEGURO Y EXPORTACIONES */}
       {reportsTab === "exportaciones" && (
@@ -499,6 +488,7 @@ export function ReportsAnalyticsPage() {
                 title="Hombres vs. Mujeres"
                 subtitle="Distribución por sexo"
                 segments={demographics.genderSegments}
+                valueFormatter={(v) => String(Math.round(v))}
                 emptyText="Sin datos de sexo registrados."
               />
               <div className="space-y-3">

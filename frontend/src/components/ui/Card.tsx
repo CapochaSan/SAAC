@@ -22,11 +22,11 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-2xl border transition-colors",
+        "rounded-xl border shadow-none transition-colors md:rounded-2xl",
         subtle
-          ? "border-stone-200/80 bg-surface-subtle dark:border-stone-800 dark:bg-surface-darkSubtle"
-          : "border-stone-200/90 bg-surface-light dark:border-stone-800 dark:bg-surface-dark",
-        padded && "p-4 sm:p-5",
+          ? "border-[var(--border)] bg-[var(--surface-subtle)]"
+          : "border-[var(--border)] bg-[var(--surface)]",
+        padded && "p-3 sm:p-4 md:p-5",
         interactive &&
           "cursor-pointer hover:border-pine-500/50 dark:hover:border-pine-500/60",
         className

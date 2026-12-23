@@ -32,7 +32,7 @@ export function FAB({ actions }: FABProps) {
   };
 
   return (
-    <div className="bottom-fab-safe fixed right-4 z-40 flex flex-col items-end gap-2.5 md:right-7">
+    <div className="bottom-fab-safe fixed right-7 z-40 hidden flex-col items-end gap-2.5 md:flex">
       <AnimatePresence>
         {expanded && (
           <motion.div
@@ -76,7 +76,7 @@ export function FAB({ actions }: FABProps) {
         whileTap={{ scale: 0.94 }}
         onClick={handlePrimaryClick}
         aria-label={expanded ? "Cerrar acciones rápidas" : "Acciones rápidas"}
-        className="flex h-14 w-14 items-center justify-center rounded-2xl bg-pine-600 text-white shadow-md transition hover:bg-pine-700 focus:outline-none focus:ring-2 focus:ring-pine-500 focus:ring-offset-2 dark:focus:ring-offset-canvas-dark"
+        className="flex h-14 w-14 items-center justify-center rounded-2xl border border-pine-700/30 bg-pine-600 text-white shadow-none transition hover:bg-pine-700 focus:outline-none focus:ring-2 focus:ring-pine-500 focus:ring-offset-2 dark:focus:ring-offset-canvas-dark"
       >
         {expanded ? <X className="h-6 w-6" /> : <Plus className="h-6 w-6" />}
       </motion.button>

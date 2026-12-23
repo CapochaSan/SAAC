@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   Gift,
+  HeartHandshake,
   Plus,
   Printer,
   Receipt,
@@ -20,6 +21,16 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import {
+  ActiveFilterChips,
+  FilterBottomSheet,
+  FilterTriggerButton,
+  type ActiveFilterChip,
+} from "@/components/mobile/FilterBottomSheet";
+import { CompactStatRow } from "@/components/mobile/CompactStatRow";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
 import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
 import { CamperInstallmentSection } from "@/components/finance/CamperInstallmentSection";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -28,6 +39,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { PageListSkeleton } from "@/components/ui/Skeleton";
 import {
   PaymentStatusBadge,
+  PaymentStatusDot,
   StatusBadge,
 } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
@@ -36,10 +48,17 @@ import {
   useEventEnrollmentsQuery,
   useExpensesQuery,
   useFinancialSummaryQuery,
+  usePendingBalancesQuery,
 } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
-import { formatARS, formatDateAR, formatPercent, toNumber } from "@/lib/format";
-import { canAccessFinance, cn } from "@/lib/utils";
+import {
+  formatARS,
+  formatDateAR,
+  formatDNI,
+  formatPercent,
+  toNumber,
+} from "@/lib/format";
+import { canAccessFinance, canViewStatements, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type { EstadoPago, ExpenseCategory } from "@/types/saac";
@@ -114,6 +133,8 @@ export function FinancePage() {
   );
   const [savingPlan, setSavingPlan] = useState(false);
   const [openReceiptId, setOpenReceiptId] = useState<number | null>(null);
+  const [mobileAccountFiltersOpen, setMobileAccountFiltersOpen] =
+    useState(false);
 
   const { data: installmentPlans = [] } = useQuery({
     queryKey: ["installment-plans", activeEventId],
@@ -292,6 +313,17 @@ export function FinancePage() {
   };
 
   const { data: enrollments = [] } = useEventEnrollmentsQuery(activeEventId);
+  const { data: pendingBalances } = usePendingBalancesQuery(
+    activeEventId,
+    isFinanceAdmin || canViewStatements(roles)
+  );
+  const pendingDebtByInscriptionId = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const item of pendingBalances?.items ?? []) {
+      map.set(item.inscripcion_id, String(item.saldo_faltante));
+    }
+    return map;
+  }, [pendingBalances?.items]);
   const { data: summary } = useFinancialSummaryQuery(
     activeEventId,
     isFinanceAdmin
@@ -497,9 +529,89 @@ export function FinancePage() {
     }
   };
 
+  const clearAccountFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setStatusFilter("ALL");
+    setRoleFilter("ALL");
+    setDebtFilter("ALL");
+  };
+
+  const accountFilterChips: ActiveFilterChip[] = [
+    ...(statusFilter !== "ALL"
+      ? [
+          {
+            id: "st",
+            label:
+              statusFilter === "COMPLETAMENTE_PAGO"
+                ? "Pago: Completo"
+                : statusFilter === "PARCIALMENTE_PAGO"
+                ? "Pago: Parcial"
+                : "Pago: Sin saldo",
+            onRemove: () => setStatusFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(roleFilter !== "ALL"
+      ? [
+          {
+            id: "rol",
+            label: `Rol: ${roleFilter}`,
+            onRemove: () => setRoleFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(debtFilter !== "ALL"
+      ? [
+          {
+            id: "debt",
+            label:
+              debtFilter === "CON_DEUDA" ? "Con deuda" : "Sin deuda",
+            onRemove: () => setDebtFilter("ALL"),
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4 md:space-y-5">
+      <MobilePageHeader
+        title="Finanzas"
+        primaryAction={
+          isFinanceAdmin
+            ? {
+                label: "Ingreso",
+                icon: Plus,
+                onClick: () => openQuickPayment(-1),
+              }
+            : undefined
+        }
+        overflowTitle="Acciones de Finanzas"
+        overflowActions={
+          isFinanceAdmin
+            ? [
+                {
+                  id: "fin-expense",
+                  label: "Cargar Egreso",
+                  description: "Registrar un gasto o salida de caja",
+                  icon: ArrowUpRight,
+                  tone: "terracotta",
+                  onClick: () => setQuickExpenseOpen(true),
+                },
+                {
+                  id: "fin-offering",
+                  label: "Pozo Ofrenda",
+                  description: "Registrar fondo de ofrenda o beca",
+                  icon: HeartHandshake,
+                  tone: "pine",
+                  onClick: () => setOfferingModalOpen(true),
+                },
+              ]
+            : []
+        }
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
             Finanzas y Cuentas Corrientes
@@ -517,7 +629,7 @@ export function FinancePage() {
               onClick={() => setOfferingModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
             >
-              <Gift className="h-3.5 w-3.5 text-terracotta-500" />
+              <Gift className="h-3.5 w-3.5 text-terracotta-500" strokeWidth={1.75} />
               Pozo Ofrenda
             </button>
             <button
@@ -525,7 +637,7 @@ export function FinancePage() {
               onClick={() => setQuickExpenseOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-terracotta-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-terracotta-600"
             >
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
               Cargar Egreso
             </button>
             <button
@@ -533,166 +645,250 @@ export function FinancePage() {
               onClick={() => openQuickPayment(-1)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
               Registrar Ingreso
             </button>
           </div>
         )}
       </div>
 
-      {/* Segmented View Tabs (4 Subsections) */}
+      {/* Single-row underline tabs */}
       {isFinanceAdmin && (
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark sm:grid-cols-4">
-          {(
-            [
-              { id: "resumen", label: "Resumen" },
-              { id: "cuentas", label: `Cuentas (${enrollments.length})` },
-              {
-                id: "cuotas",
-                label: `Planes de Cuotas (${installmentTemplates.length})`,
-              },
-              {
-                id: "egresos",
-                label: `Egresos (${expensesData?.total_count ?? 0})`,
-              },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setFinanceTab(t.id)}
-              className={cn(
-                "rounded-xl px-3 py-2 text-xs font-bold transition",
-                financeTab === t.id
-                  ? t.id === "egresos"
-                    ? "bg-terracotta-500 text-white"
-                    : "bg-pine-600 text-white"
-                  : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Secciones de finanzas"
+          value={financeTab}
+          onChange={setFinanceTab}
+          tabs={[
+            { id: "resumen", label: "Resumen" },
+            { id: "cuentas", label: "Cuentas", count: enrollments.length },
+            {
+              id: "cuotas",
+              label: "Planes",
+              count: installmentTemplates.length,
+            },
+            {
+              id: "egresos",
+              label: "Egresos",
+              count: expensesData?.total_count ?? 0,
+              tone: "terracotta",
+            },
+          ]}
+        />
       )}
 
       {/* TAB 1: RESUMEN */}
       {isFinanceAdmin && financeTab === "resumen" && (
         <div className="space-y-4">
           {summary && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Card className="border-emerald-200/80 dark:border-emerald-900/60">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                      Total Ingresos
-                    </p>
-                    <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
-                  </div>
-                  <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
-                    {formatARS(
-                      summary.total_ingresos ?? summary.total_recaudado_imputado
-                    )}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-stone-500">
-                    Directos ({formatARS(summary.total_pagos_directos)}) + Ventas +
-                    Ofrendas
-                  </p>
-                </Card>
-
-                <Card className="border-terracotta-200/80 dark:border-orange-900/60">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                      Total Egresos
-                    </p>
-                    <ArrowUpRight className="h-4 w-4 text-terracotta-500" />
-                  </div>
-                  <p className="mt-1 text-xl font-extrabold text-terracotta-600 dark:text-orange-400">
-                    {formatARS(summary.total_egresos ?? 0)}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-stone-500">
-                    Efectivo: {formatARS(summary.egresos_efectivo ?? 0)} · Transf.:{" "}
-                    {formatARS(summary.egresos_transferencia ?? 0)}
-                  </p>
-                </Card>
-
-                <Card className="border-pine-200/90 dark:border-pine-800/80">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                      Balance Neto en Caja
-                    </p>
-                    <Wallet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                  </div>
-                  <p
-                    className={cn(
-                      "mt-1 text-xl font-extrabold",
-                      toNumber(summary.balance_neto_caja ?? 0) < 0
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-pine-700 dark:text-pine-300"
-                    )}
-                  >
-                    {formatARS(
+            <>
+              {/* Mobile compact flat KPIs */}
+              <div className="space-y-3 md:hidden">
+                <CompactStatRow
+                  hero={{
+                    label: "Balance Neto en Caja",
+                    value: formatARS(
                       summary.balance_neto_caja ?? summary.total_pagos_directos
-                    )}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-stone-500">
-                    Ingresos Directos - Egresos acumulados
-                  </p>
-                </Card>
+                    ),
+                    subtitle: "Ingresos Directos - Egresos acumulados",
+                    tone:
+                      toNumber(summary.balance_neto_caja ?? 0) < 0
+                        ? "danger"
+                        : "pine",
+                    badge: (
+                      <span className="text-[12px] font-semibold tabular-nums text-pine-700 dark:text-pine-200">
+                        {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
+                      </span>
+                    ),
+                    progressPct: Math.min(
+                      100,
+                      toNumber(summary.porcentaje_ejecucion_presupuesto)
+                    ),
+                  }}
+                  items={[
+                    {
+                      id: "m-ingresos",
+                      label: "Total Ingresos",
+                      value: formatARS(
+                        summary.total_ingresos ??
+                          summary.total_recaudado_imputado
+                      ),
+                      tone: "emerald",
+                    },
+                    {
+                      id: "m-egresos",
+                      label: "Total Egresos",
+                      value: formatARS(summary.total_egresos ?? 0),
+                      tone: "terracotta",
+                    },
+                    {
+                      id: "m-efectivo",
+                      label: "Efectivo",
+                      value: formatARS(summary.total_efectivo),
+                    },
+                    {
+                      id: "m-transf",
+                      label: "Transferencias",
+                      value: formatARS(summary.total_transferencias),
+                    },
+                    {
+                      id: "m-ventas",
+                      label: "Ventas",
+                      value: formatARS(summary.total_ventas_autogestion),
+                      tone: "pine",
+                    },
+                    {
+                      id: "m-ofrendas",
+                      label: "Ofrendas Asig.",
+                      value: formatARS(summary.total_ofrendas_asignadas),
+                      subtitle: `Disp: ${formatARS(summary.total_ofrendas_sin_asignar)}`,
+                    },
+                  ]}
+                />
+
+                <CompactStatRow
+                  items={[
+                    {
+                      id: "m-cuota-aldia",
+                      label: "Al día",
+                      value: installmentsOverview?.total_al_dia ?? 0,
+                      tone: "emerald",
+                    },
+                    {
+                      id: "m-cuota-parcial",
+                      label: "Parciales",
+                      value: installmentsOverview?.total_con_parciales ?? 0,
+                      tone: "terracotta",
+                    },
+                    {
+                      id: "m-cuota-venc",
+                      label: "Vencidas",
+                      value: installmentsOverview?.total_con_vencidas ?? 0,
+                      tone: "danger",
+                    },
+                    {
+                      id: "m-cuota-sinplan",
+                      label: "Sin plan",
+                      value: installmentsOverview?.total_sin_plan ?? 0,
+                    },
+                  ]}
+                />
               </div>
 
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <Card>
-                  <p className="text-[11px] font-semibold text-stone-500">
-                    Cobros Efectivo
-                  </p>
-                  <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
-                    {formatARS(summary.total_efectivo)}
-                  </p>
-                </Card>
-                <Card>
-                  <p className="text-[11px] font-semibold text-stone-500">
-                    Transferencias
-                  </p>
-                  <p className="mt-1 text-base font-extrabold text-stone-900 dark:text-stone-100">
-                    {formatARS(summary.total_transferencias)}
-                  </p>
-                </Card>
-                <Card>
-                  <p className="text-[11px] font-semibold text-stone-500">
-                    Crédito Ventas
-                  </p>
-                  <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
-                    {formatARS(summary.total_ventas_autogestion)}
-                  </p>
-                </Card>
-                <Card>
-                  <p className="text-[11px] font-semibold text-stone-500">
-                    Ofrendas (Asig. / Disp.)
-                  </p>
-                  <p className="mt-1 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                    {formatARS(summary.total_ofrendas_asignadas)}{" "}
-                    <span className="text-xs font-semibold text-stone-500">
-                      / {formatARS(summary.total_ofrendas_sin_asignar)}
-                    </span>
-                  </p>
-                </Card>
-                <Card className="col-span-2 lg:col-span-1">
-                  <p className="text-[11px] font-semibold text-stone-500">
-                    Ejecución Global
-                  </p>
-                  <p className="mt-1 text-base font-extrabold text-pine-700 dark:text-pine-300">
-                    {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
-                  </p>
-                </Card>
+              {/* Desktop KPI cards preserved */}
+              <div className="hidden space-y-3 md:block">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Card className="border-emerald-200/80 dark:border-emerald-900/60">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                        Total Ingresos
+                      </p>
+                      <ArrowDownLeft className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
+                    </div>
+                    <p className="mt-1 text-xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {formatARS(
+                        summary.total_ingresos ?? summary.total_recaudado_imputado
+                      )}
+                    </p>
+                    <p className="mt-0.5 text-[11px] tabular-nums text-stone-500">
+                      Directos ({formatARS(summary.total_pagos_directos)}) + Ventas +
+                      Ofrendas
+                    </p>
+                  </Card>
+
+                  <Card className="border-terracotta-200/80 dark:border-orange-900/60">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                        Total Egresos
+                      </p>
+                      <ArrowUpRight className="h-4 w-4 text-terracotta-500" strokeWidth={1.75} />
+                    </div>
+                    <p className="mt-1 text-xl font-extrabold tabular-nums text-terracotta-600 dark:text-orange-400">
+                      {formatARS(summary.total_egresos ?? 0)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] tabular-nums text-stone-500">
+                      Efectivo: {formatARS(summary.egresos_efectivo ?? 0)} · Transf.:{" "}
+                      {formatARS(summary.egresos_transferencia ?? 0)}
+                    </p>
+                  </Card>
+
+                  <Card className="border-pine-200/90 dark:border-pine-800/80">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                        Balance Neto en Caja
+                      </p>
+                      <Wallet className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                    </div>
+                    <p
+                      className={cn(
+                        "mt-1 text-xl font-extrabold tabular-nums",
+                        toNumber(summary.balance_neto_caja ?? 0) < 0
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-pine-700 dark:text-pine-300"
+                      )}
+                    >
+                      {formatARS(
+                        summary.balance_neto_caja ?? summary.total_pagos_directos
+                      )}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-stone-500">
+                      Ingresos Directos - Egresos acumulados
+                    </p>
+                  </Card>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                  <Card>
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Cobros Efectivo
+                    </p>
+                    <p className="mt-1 text-base font-extrabold tabular-nums text-stone-900 dark:text-stone-100">
+                      {formatARS(summary.total_efectivo)}
+                    </p>
+                  </Card>
+                  <Card>
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Transferencias
+                    </p>
+                    <p className="mt-1 text-base font-extrabold tabular-nums text-stone-900 dark:text-stone-100">
+                      {formatARS(summary.total_transferencias)}
+                    </p>
+                  </Card>
+                  <Card>
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Crédito Ventas
+                    </p>
+                    <p className="mt-1 text-base font-extrabold tabular-nums text-pine-700 dark:text-pine-300">
+                      {formatARS(summary.total_ventas_autogestion)}
+                    </p>
+                  </Card>
+                  <Card>
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Ofrendas (Asig. / Disp.)
+                    </p>
+                    <p className="mt-1 text-sm font-extrabold tabular-nums text-stone-900 dark:text-stone-100">
+                      {formatARS(summary.total_ofrendas_asignadas)}{" "}
+                      <span className="text-xs font-semibold text-stone-500">
+                        / {formatARS(summary.total_ofrendas_sin_asignar)}
+                      </span>
+                    </p>
+                  </Card>
+                  <Card className="col-span-2 lg:col-span-1">
+                    <p className="text-[11px] font-semibold text-stone-500">
+                      Ejecución Global
+                    </p>
+                    <p className="mt-1 text-base font-extrabold tabular-nums text-pine-700 dark:text-pine-300">
+                      {formatPercent(summary.porcentaje_ejecucion_presupuesto)}
+                    </p>
+                  </Card>
+                </div>
               </div>
-            </div>
+            </>
           )}
 
-          {/* Estado visual de Cuotas */}
-          <Card className="p-4">
+          {/* Desktop Estado visual de Cuotas */}
+          <Card className="hidden p-4 md:block">
             <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-stone-500">
-              <Calendar className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              <Calendar className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
               Estado de Cuotas del Campamento
             </h3>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -700,7 +896,7 @@ export function FinancePage() {
                 <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                   Al día
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-emerald-800 dark:text-emerald-200">
+                <p className="mt-1 text-xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-200">
                   {installmentsOverview?.total_al_dia ?? 0}
                 </p>
               </div>
@@ -708,7 +904,7 @@ export function FinancePage() {
                 <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                   Con pagos parciales
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-amber-800 dark:text-amber-200">
+                <p className="mt-1 text-xl font-extrabold tabular-nums text-amber-800 dark:text-amber-200">
                   {installmentsOverview?.total_con_parciales ?? 0}
                 </p>
               </div>
@@ -716,7 +912,7 @@ export function FinancePage() {
                 <p className="text-[11px] font-semibold text-red-700 dark:text-red-300">
                   Con cuotas vencidas
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-red-800 dark:text-red-200">
+                <p className="mt-1 text-xl font-extrabold tabular-nums text-red-800 dark:text-red-200">
                   {installmentsOverview?.total_con_vencidas ?? 0}
                 </p>
               </div>
@@ -724,7 +920,7 @@ export function FinancePage() {
                 <p className="text-[11px] font-semibold text-stone-500">
                   Sin plan asignado
                 </p>
-                <p className="mt-1 text-xl font-extrabold text-stone-800 dark:text-stone-200">
+                <p className="mt-1 text-xl font-extrabold tabular-nums text-stone-800 dark:text-stone-200">
                   {installmentsOverview?.total_sin_plan ?? 0}
                 </p>
               </div>
@@ -1228,12 +1424,12 @@ export function FinancePage() {
                 Nuevo Egreso
               </button>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto md:flex-wrap">
               <button
                 type="button"
                 onClick={() => setExpenseCategoryFilter("ALL")}
                 className={cn(
-                  "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                  "min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
                   expenseCategoryFilter === "ALL"
                     ? "border-terracotta-500 bg-terracotta-500 text-white"
                     : "border-stone-200 bg-surface-subtle text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
@@ -1247,7 +1443,7 @@ export function FinancePage() {
                   type="button"
                   onClick={() => setExpenseCategoryFilter(cat.id)}
                   className={cn(
-                    "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+                    "min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
                     expenseCategoryFilter === cat.id
                       ? "border-terracotta-500 bg-terracotta-500 text-white"
                       : "border-stone-200 bg-surface-subtle text-stone-700 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-300"
@@ -1347,12 +1543,12 @@ export function FinancePage() {
                   type="button"
                   disabled={safeExpensesPage <= 1}
                   onClick={() => setExpensesPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   Anterior
                 </button>
-                <span className="px-2 text-xs font-semibold">
+                <span className="px-2 text-xs font-semibold tabular-nums">
                   {safeExpensesPage} / {expensesTotalPages}
                 </span>
                 <button
@@ -1361,7 +1557,7 @@ export function FinancePage() {
                   onClick={() =>
                     setExpensesPage((p) => Math.min(expensesTotalPages, p + 1))
                   }
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
                 >
                   Siguiente
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -1372,8 +1568,96 @@ export function FinancePage() {
         </div>
       ) : financeTab === "cuentas" ? (
         <>
-          {/* Search & Combinable Filters Bar */}
-          <Card className="space-y-3 p-4">
+          {/* Mobile Search + FilterSheet Trigger */}
+          <div className="space-y-2 md:hidden">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setDebouncedSearch(e.target.value);
+                  }}
+                  placeholder="Buscar por nombre o DNI..."
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-[15px] text-[var(--text)] outline-none focus:border-pine-500"
+                />
+              </div>
+              <FilterTriggerButton
+                activeCount={accountFilterChips.length}
+                onClick={() => setMobileAccountFiltersOpen(true)}
+              />
+            </div>
+
+            <ActiveFilterChips
+              chips={accountFilterChips}
+              onClearAll={clearAccountFilters}
+            />
+
+            <FilterBottomSheet
+              open={mobileAccountFiltersOpen}
+              onClose={() => setMobileAccountFiltersOpen(false)}
+              title="Filtrar cuentas"
+              resultCount={filteredEnrollments.length}
+              onClear={clearAccountFilters}
+            >
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Estado de pago
+                </label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="ALL">Todos</option>
+                  <option value="COMPLETAMENTE_PAGO">Completamente Pago</option>
+                  <option value="PARCIALMENTE_PAGO">Parcialmente Pago</option>
+                  <option value="SIN_SALDO_A_FAVOR">Sin Saldo</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Rol
+                </label>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="ALL">Todos</option>
+                  <option value="Acampante">Acampantes</option>
+                  <option value="Profe">Profes</option>
+                  <option value="Cocina">Cocina</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Deuda
+                </label>
+                <select
+                  value={debtFilter}
+                  onChange={(e) =>
+                    setDebtFilter(
+                      e.target.value as "ALL" | "CON_DEUDA" | "SIN_DEUDA"
+                    )
+                  }
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="ALL">Todas</option>
+                  <option value="CON_DEUDA">Con deuda pendiente</option>
+                  <option value="SIN_DEUDA">Sin deuda</option>
+                </select>
+              </div>
+            </FilterBottomSheet>
+          </div>
+
+          {/* Desktop Search & Combinable Filters Bar */}
+          <Card className="hidden space-y-3 p-4 md:block">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <SearchInput
                 value={search}
@@ -1433,13 +1717,7 @@ export function FinancePage() {
                   debtFilter !== "ALL") && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearch("");
-                      setDebouncedSearch("");
-                      setStatusFilter("ALL");
-                      setRoleFilter("ALL");
-                      setDebtFilter("ALL");
-                    }}
+                    onClick={clearAccountFilters}
                     className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-200 px-3 text-xs font-semibold text-stone-600 hover:bg-surface-subtle dark:border-stone-700 dark:text-stone-300"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1451,54 +1729,87 @@ export function FinancePage() {
           </Card>
 
           {/* Participant Accounts List */}
-          <div className="space-y-2.5">
-            {filteredEnrollments.length === 0 ? (
-              <Card className="py-10 text-center text-sm text-stone-500">
+          <ResponsiveDataList
+            items={paginatedEnrollments}
+            keyExtractor={(enr) => enr.id}
+            emptyState={
+              <Card className="py-10 text-center text-sm text-[var(--text-muted)]">
                 No se encontraron cuentas corrientes para los filtros seleccionados.
               </Card>
-            ) : (
-              paginatedEnrollments.map((enr) => (
-                <Card
-                  key={enr.id}
-                  interactive
-                  onClick={() => setStatementInscriptionId(enr.id)}
-                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                        {enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`}
+            }
+            renderMobileRow={(enr) => {
+              const rawDni = enr.persona?.dni ?? "";
+              const cleanDni =
+                rawDni && !rawDni.startsWith("SAMI-")
+                  ? `DNI ${formatDNI(rawDni)}`
+                  : "Sin DNI";
+              return {
+                title: enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`,
+                subtitle: `${cleanDni} · Tarifa ${formatARS(enr.tarifa_asignada)}`,
+                onClick: () => setStatementInscriptionId(enr.id),
+                showChevron: !isFinanceAdmin,
+                topRight: (
+                  <PaymentStatusDot
+                    status={enr.estado_pago as EstadoPago}
+                    debtAmount={pendingDebtByInscriptionId.get(enr.id)}
+                  />
+                ),
+                trailingAction: isFinanceAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => openQuickPayment(enr.id)}
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 text-[12px] font-semibold text-pine-700 dark:text-pine-200"
+                  >
+                    Imputar
+                  </button>
+                ) : undefined,
+              };
+            }}
+            renderDesktop={() => (
+              <div className="space-y-2.5">
+                {paginatedEnrollments.map((enr) => (
+                  <Card
+                    key={enr.id}
+                    interactive
+                    onClick={() => setStatementInscriptionId(enr.id)}
+                    className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                          {enr.persona?.nombre_completo ?? `Inscripción #${enr.id}`}
+                        </p>
+                        <StatusBadge label={enr.rol_evento} variant="neutral" />
+                      </div>
+                      <p className="mt-0.5 text-xs tabular-nums text-stone-500 dark:text-stone-400">
+                        DNI {enr.persona?.dni ?? "-"} · Tarifa asignada:{" "}
+                        <strong className="text-stone-800 dark:text-stone-200">
+                          {formatARS(enr.tarifa_asignada)}
+                        </strong>
                       </p>
-                      <StatusBadge label={enr.rol_evento} variant="neutral" />
                     </div>
-                    <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                      DNI {enr.persona?.dni ?? "-"} · Tarifa asignada:{" "}
-                      <strong className="text-stone-800 dark:text-stone-200">
-                        {formatARS(enr.tarifa_asignada)}
-                      </strong>
-                    </p>
-                  </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-                    <PaymentStatusBadge status={enr.estado_pago as EstadoPago} />
-                    {isFinanceAdmin && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openQuickPayment(enr.id);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-xl bg-pine-50 px-3 py-1.5 text-xs font-bold text-pine-700 transition hover:bg-pine-100 dark:bg-pine-900/50 dark:text-pine-200"
-                      >
-                        <Banknote className="h-3.5 w-3.5" />
-                        Imputar
-                      </button>
-                    )}
-                  </div>
-                </Card>
-              ))
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                      <PaymentStatusBadge status={enr.estado_pago as EstadoPago} />
+                      {isFinanceAdmin && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openQuickPayment(enr.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl bg-pine-50 px-3 py-1.5 text-xs font-bold text-pine-700 transition hover:bg-pine-100 dark:bg-pine-900/50 dark:text-pine-200"
+                        >
+                          <Banknote className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Imputar
+                        </button>
+                      )}
+                    </div>
+                  </Card>
+                ))}
+              </div>
             )}
-          </div>
+          />
 
           {filteredEnrollments.length > 0 && (
             <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -1535,12 +1846,12 @@ export function FinancePage() {
                   type="button"
                   disabled={safeAccountsPage <= 1}
                   onClick={() => setAccountsPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   Anterior
                 </button>
-                <span className="px-2 text-xs font-semibold">
+                <span className="px-2 text-xs font-semibold tabular-nums">
                   {safeAccountsPage} / {accountsTotalPages}
                 </span>
                 <button
@@ -1549,7 +1860,7 @@ export function FinancePage() {
                   onClick={() =>
                     setAccountsPage((p) => Math.min(accountsTotalPages, p + 1))
                   }
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 text-xs font-semibold disabled:opacity-40 dark:border-stone-700"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
                 >
                   Siguiente
                   <ChevronRight className="h-3.5 w-3.5" />

@@ -7,14 +7,26 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  FileSpreadsheet,
+  FileText,
   HeartPulse,
   MapPin,
   Phone,
   Plus,
+  Search,
   ShieldAlert,
   Trash2,
   Utensils,
 } from "lucide-react";
+import {
+  ActiveFilterChips,
+  FilterBottomSheet,
+  FilterTriggerButton,
+  type ActiveFilterChip,
+} from "@/components/mobile/FilterBottomSheet";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { PageCardsSkeleton } from "@/components/ui/Skeleton";
@@ -24,7 +36,7 @@ import {
   useMedicalRecordsQuery,
 } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
-import { canAccessHealth, cn } from "@/lib/utils";
+import { canAccessHealth } from "@/lib/utils";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -52,6 +64,7 @@ export function HealthKitchenPage() {
   const [roleFilter, setRoleFilter] = useState<string>("TODOS");
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const { data: medicalData, isLoading: medicalLoading } =
     useMedicalRecordsQuery(activeEventId, canRead);
@@ -255,9 +268,68 @@ export function HealthKitchenPage() {
     );
   }
 
+  const clearHealthFilters = () => {
+    setRoleFilter("TODOS");
+    setOnlyDietary(false);
+    setOnlyMedicalAlert(false);
+  };
+
+  const healthFilterChips: ActiveFilterChip[] = [
+    ...(roleFilter !== "TODOS"
+      ? [
+          {
+            id: "rol",
+            label: `Rol: ${roleFilter}`,
+            onRemove: () => setRoleFilter("TODOS"),
+          },
+        ]
+      : []),
+    ...(onlyDietary
+      ? [
+          {
+            id: "diet",
+            label: "Restricciones alimentarias",
+            onRemove: () => setOnlyDietary(false),
+          },
+        ]
+      : []),
+    ...(onlyMedicalAlert
+      ? [
+          {
+            id: "med",
+            label: "Alergia / condición",
+            onRemove: () => setOnlyMedicalAlert(false),
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4 md:space-y-5">
+      <MobilePageHeader
+        title="Salud y Cocina"
+        overflowTitle="Exportar Salud y Cocina"
+        overflowActions={[
+          {
+            id: "hk-pdf",
+            label: "Exportar Cocina PDF",
+            description: "Planilla imprimible de dietas y alergias",
+            icon: FileText,
+            tone: "terracotta",
+            onClick: () => void handleExportKitchen("pdf"),
+          },
+          {
+            id: "hk-xlsx",
+            label: "Exportar Cocina Excel",
+            description: "Archivo .xlsx de restricciones alimentarias",
+            icon: FileSpreadsheet,
+            tone: "pine",
+            onClick: () => void handleExportKitchen("xlsx"),
+          },
+        ]}
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
             Fichas Médicas y Cocina
@@ -273,7 +345,7 @@ export function HealthKitchenPage() {
             onClick={() => handleExportKitchen("pdf")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
           >
-            <Download className="h-3.5 w-3.5 text-red-600" />
+            <Download className="h-3.5 w-3.5 text-red-600" strokeWidth={1.75} />
             Cocina PDF
           </button>
           <button
@@ -281,134 +353,275 @@ export function HealthKitchenPage() {
             onClick={() => handleExportKitchen("xlsx")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
           >
-            <Download className="h-3.5 w-3.5 text-emerald-700" />
+            <Download className="h-3.5 w-3.5 text-emerald-700" strokeWidth={1.75} />
             Cocina Excel
           </button>
         </div>
       </div>
 
-      {/* 3 Subsections Tabs */}
-      <div className="grid grid-cols-1 gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark sm:grid-cols-3">
-        {(
-          [
-            { id: "cocina", label: "Alertas y Cocina", icon: Utensils },
-            {
-              id: "fichas",
-              label: `Fichas Médicas (${medicalData?.items.length ?? 0})`,
-              icon: HeartPulse,
-            },
-            {
-              id: "emergencias",
-              label: "Emergencias y Hospitales",
-              icon: ShieldAlert,
-            },
-          ] as const
-        ).map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setHealthTab(t.id)}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition",
-                healthTab === t.id
-                  ? "bg-pine-600 text-white"
-                  : "text-stone-600 hover:bg-surface-subtle dark:text-stone-400 dark:hover:bg-surface-darkSubtle"
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Single-row underline tabs */}
+      <SegmentedTabs
+        ariaLabel="Secciones de Salud y Cocina"
+        value={healthTab}
+        onChange={setHealthTab}
+        tabs={[
+          {
+            id: "cocina",
+            label: "Cocina",
+            count: kitchenData?.total_con_restricciones_o_menu_especial ?? 0,
+            icon: <Utensils className="h-3.5 w-3.5" strokeWidth={1.75} />,
+          },
+          {
+            id: "fichas",
+            label: "Fichas",
+            count: medicalData?.items.length ?? 0,
+            icon: <HeartPulse className="h-3.5 w-3.5" strokeWidth={1.75} />,
+          },
+          {
+            id: "emergencias",
+            label: "Emergencias",
+            icon: <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />,
+          },
+        ]}
+      />
 
       {/* TAB 1: ALERTAS Y COCINA */}
       {healthTab === "cocina" && (
-      <Card className="border-red-200 dark:border-red-900/70">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-300">
-              <Utensils className="h-4 w-4" />
-            </span>
-            <div>
-              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                Alertas Alimenticias y Menús Especiales
-              </h3>
-              <p className="text-xs text-stone-500">
-                {kitchenData?.total_con_restricciones_o_menu_especial ?? 0} de{" "}
-                {kitchenData?.total_inscriptos ?? 0} participantes requieren
-                atención especial
-              </p>
+        <>
+          {/* Mobile compact strip + clean divide-y list */}
+          <div className="space-y-3 md:hidden">
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
+              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--text)]">
+                Total:{" "}
+                <strong className="ml-1">
+                  {kitchenData?.total_con_restricciones_o_menu_especial ?? 0}
+                </strong>
+              </span>
+              {kitchenData &&
+                Object.entries(kitchenData.resumen_por_categoria).map(
+                  ([cat, count]) => (
+                    <span
+                      key={cat}
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-[12px] font-medium tabular-nums text-[var(--text)]"
+                    >
+                      {cat}: {count}
+                    </span>
+                  )
+                )}
             </div>
+
+            {kitchenData && kitchenData.participantes.length > 0 ? (
+              <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                {kitchenData.participantes.map((p) => (
+                  <div
+                    key={p.inscripcion_id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openQuickMedical(p.inscripcion_id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-[15px] font-medium text-[var(--text)]">
+                          {p.nombre_completo}
+                        </span>
+                        {p.menu_especial && (
+                          <span className="shrink-0 rounded-md bg-terracotta-50 px-1.5 py-0.5 text-[11px] font-medium text-terracotta-600 dark:bg-orange-950/50 dark:text-orange-300">
+                            {p.menu_especial}
+                          </span>
+                        )}
+                      </div>
+                      {p.restricciones_alimentarias && (
+                        <p className="mt-0.5 text-[13px] text-terracotta-600 dark:text-orange-400">
+                          {p.restricciones_alimentarias}
+                        </p>
+                      )}
+                      {p.tutor_telefono_emergencia && (
+                        <p className="mt-0.5 text-[12px] tabular-nums text-[var(--text-muted)]">
+                          {p.tutor_nombre ? `${p.tutor_nombre}: ` : ""}
+                          {p.tutor_telefono_emergencia}
+                        </p>
+                      )}
+                    </button>
+                    {p.tutor_telefono_emergencia && (
+                      <a
+                        href={`tel:${p.tutor_telefono_emergencia}`}
+                        aria-label={`Llamar a ${p.tutor_nombre ?? p.nombre_completo}`}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-pine-700 dark:text-pine-200"
+                      >
+                        <Phone className="h-4 w-4" strokeWidth={1.75} />
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Card className="p-6 text-center text-[13px] text-[var(--text-muted)]">
+                No se registran menús especiales ni alergias alimenticias en este
+                evento.
+              </Card>
+            )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {kitchenData &&
-              Object.entries(kitchenData.resumen_por_categoria).map(
-                ([cat, count]) => (
-                  <StatusBadge
-                    key={cat}
-                    label={`${cat}: ${count}`}
-                    variant={
-                      cat.toLowerCase().includes("celia") ||
-                      cat.toLowerCase().includes("alergia")
-                        ? "danger"
-                        : "terracotta"
-                    }
-                  />
-                )
-              )}
-          </div>
-        </div>
-
-        {kitchenData && kitchenData.participantes.length > 0 ? (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {kitchenData.participantes.map((p) => (
-              <button
-                key={p.inscripcion_id}
-                type="button"
-                onClick={() => openQuickMedical(p.inscripcion_id)}
-                className="flex flex-col items-start rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-left transition hover:border-red-400 dark:border-orange-900/60 dark:bg-orange-950/30"
-              >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="truncate text-xs font-bold text-stone-900 dark:text-stone-100">
-                    {p.nombre_completo}
-                  </span>
-                  {p.menu_especial && (
-                    <StatusBadge label={p.menu_especial} variant="danger" />
-                  )}
+          {/* Desktop Kitchen card preserved */}
+          <Card className="hidden border-red-200 dark:border-red-900/70 md:block">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-300">
+                  <Utensils className="h-4 w-4" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                    Alertas Alimenticias y Menús Especiales
+                  </h3>
+                  <p className="text-xs tabular-nums text-stone-500">
+                    {kitchenData?.total_con_restricciones_o_menu_especial ?? 0} de{" "}
+                    {kitchenData?.total_inscriptos ?? 0} participantes requieren
+                    atención especial
+                  </p>
                 </div>
-                {p.restricciones_alimentarias && (
-                  <p className="mt-1 text-xs font-medium text-red-800 dark:text-red-300">
-                    {p.restricciones_alimentarias}
-                  </p>
-                )}
-                {p.tutor_telefono_emergencia && (
-                  <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-stone-600 dark:text-stone-400">
-                    <Phone className="h-3 w-3" />
-                    {p.tutor_nombre ? `${p.tutor_nombre}: ` : ""}
-                    {p.tutor_telefono_emergencia}
-                  </p>
-                )}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-stone-500">
-            No se registran menús especiales ni alergias alimenticias en este
-            evento.
-          </p>
-        )}
-      </Card>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {kitchenData &&
+                  Object.entries(kitchenData.resumen_por_categoria).map(
+                    ([cat, count]) => (
+                      <StatusBadge
+                        key={cat}
+                        label={`${cat}: ${count}`}
+                        variant={
+                          cat.toLowerCase().includes("celia") ||
+                          cat.toLowerCase().includes("alergia")
+                            ? "danger"
+                            : "terracotta"
+                        }
+                      />
+                    )
+                  )}
+              </div>
+            </div>
+
+            {kitchenData && kitchenData.participantes.length > 0 ? (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {kitchenData.participantes.map((p) => (
+                  <button
+                    key={p.inscripcion_id}
+                    type="button"
+                    onClick={() => openQuickMedical(p.inscripcion_id)}
+                    className="flex flex-col items-start rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-left transition hover:border-red-400 dark:border-orange-900/60 dark:bg-orange-950/30"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="truncate text-xs font-bold text-stone-900 dark:text-stone-100">
+                        {p.nombre_completo}
+                      </span>
+                      {p.menu_especial && (
+                        <StatusBadge label={p.menu_especial} variant="danger" />
+                      )}
+                    </div>
+                    {p.restricciones_alimentarias && (
+                      <p className="mt-1 text-xs font-medium text-red-800 dark:text-red-300">
+                        {p.restricciones_alimentarias}
+                      </p>
+                    )}
+                    {p.tutor_telefono_emergencia && (
+                      <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] tabular-nums text-stone-600 dark:text-stone-400">
+                        <Phone className="h-3 w-3" strokeWidth={1.75} />
+                        {p.tutor_nombre ? `${p.tutor_nombre}: ` : ""}
+                        {p.tutor_telefono_emergencia}
+                      </p>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-stone-500">
+                No se registran menús especiales ni alergias alimenticias en este
+                evento.
+              </p>
+            )}
+          </Card>
+        </>
       )}
 
       {/* TAB 2: FICHAS MÉDICAS */}
       {healthTab === "fichas" && (
       <>
-      {/* Search & Filter */}
-      <Card className="flex flex-col gap-3">
+      {/* Mobile Search + FilterSheet */}
+      <div className="space-y-2 md:hidden">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setDebouncedSearch(e.target.value);
+              }}
+              placeholder="Buscar nombre, DNI o alergia..."
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-[15px] text-[var(--text)] outline-none focus:border-pine-500"
+            />
+          </div>
+          <FilterTriggerButton
+            activeCount={healthFilterChips.length}
+            onClick={() => setMobileFiltersOpen(true)}
+          />
+        </div>
+
+        <ActiveFilterChips
+          chips={healthFilterChips}
+          onClearAll={clearHealthFilters}
+        />
+
+        <FilterBottomSheet
+          open={mobileFiltersOpen}
+          onClose={() => setMobileFiltersOpen(false)}
+          title="Filtrar fichas médicas"
+          resultCount={totalItems}
+          onClear={clearHealthFilters}
+        >
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Rol
+            </label>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="TODOS">Todos los roles</option>
+              <option value="Acampante">Acampantes</option>
+              <option value="Profe">Profes</option>
+              <option value="Cocina">Cocina</option>
+            </select>
+          </div>
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] px-3 text-[14px] font-medium text-[var(--text)]">
+            <input
+              type="checkbox"
+              checked={onlyDietary}
+              onChange={(e) => setOnlyDietary(e.target.checked)}
+              className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+            />
+            Solo con restricciones alimentarias
+          </label>
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] px-3 text-[14px] font-medium text-[var(--text)]">
+            <input
+              type="checkbox"
+              checked={onlyMedicalAlert}
+              onChange={(e) => setOnlyMedicalAlert(e.target.checked)}
+              className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+            />
+            Con alergia / condición médica
+          </label>
+        </FilterBottomSheet>
+      </div>
+
+      {/* Desktop Search & Filter */}
+      <Card className="hidden flex-col gap-3 md:flex">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <SearchInput
             value={search}
@@ -451,89 +664,120 @@ export function HealthKitchenPage() {
         </div>
       </Card>
 
-      {/* Medical Records Cards Grid */}
+      {/* Medical Records List (Mobile compact / Desktop cards) */}
       {medicalLoading && !medicalData ? (
         <PageCardsSkeleton cards={6} />
-      ) : totalItems === 0 ? (
-        <Card className="p-8 text-center text-xs text-stone-500">
-          No hay fichas médicas que coincidan con los filtros actuales.
-        </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {paginatedRecords.map((item) => {
-          const fm = item.ficha_medica;
-          const hasAlert = Boolean(
-            fm?.alergias ||
-              fm?.afecciones_cardiacas ||
-              fm?.afecciones_asmaticas ||
-              fm?.restricciones_alimentarias ||
-              fm?.menu_especial
-          );
-          return (
-            <Card
-              key={item.inscripcion_id}
-              interactive
-              onClick={() => openQuickMedical(item.inscripcion_id)}
-              className="flex flex-col justify-between gap-3"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
-                      {item.nombre_completo}
-                    </p>
-                    <p className="text-[11px] text-stone-500">
-                      DNI {item.dni} · {item.edad} años · {item.rol_evento}
-                    </p>
-                  </div>
-                  <StatusBadge
-                    label={fm?.grupo_sanguineo ?? "S/D"}
-                    variant={fm?.grupo_sanguineo ? "pine" : "neutral"}
-                    icon={<HeartPulse className="h-3 w-3" />}
-                  />
-                </div>
+          <ResponsiveDataList
+            items={paginatedRecords}
+            keyExtractor={(item) => item.inscripcion_id}
+            emptyState={
+              <Card className="p-8 text-center text-xs text-[var(--text-muted)]">
+                No hay fichas médicas que coincidan con los filtros actuales.
+              </Card>
+            }
+            renderMobileRow={(item) => {
+              const fm = item.ficha_medica;
+              const alerts = [
+                fm?.menu_especial,
+                fm?.restricciones_alimentarias,
+                fm?.alergias,
+                fm?.afecciones_asmaticas,
+                fm?.afecciones_cardiacas,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return {
+                title: item.nombre_completo,
+                badge: fm?.grupo_sanguineo ?? undefined,
+                subtitle: `DNI ${item.dni} · ${item.edad} años · ${fm?.obra_social ?? "Sin obra social"}`,
+                alertLine: alerts || undefined,
+                right: (
+                  <span className="text-[12px] font-medium text-pine-700 dark:text-pine-200">
+                    Ver
+                  </span>
+                ),
+                onClick: () => openQuickMedical(item.inscripcion_id),
+              };
+            }}
+            renderDesktop={() => (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {paginatedRecords.map((item) => {
+                  const fm = item.ficha_medica;
+                  const hasAlert = Boolean(
+                    fm?.alergias ||
+                      fm?.afecciones_cardiacas ||
+                      fm?.afecciones_asmaticas ||
+                      fm?.restricciones_alimentarias ||
+                      fm?.menu_especial
+                  );
+                  return (
+                    <Card
+                      key={item.inscripcion_id}
+                      interactive
+                      onClick={() => openQuickMedical(item.inscripcion_id)}
+                      className="flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
+                              {item.nombre_completo}
+                            </p>
+                            <p className="text-[11px] tabular-nums text-stone-500">
+                              DNI {item.dni} · {item.edad} años · {item.rol_evento}
+                            </p>
+                          </div>
+                          <StatusBadge
+                            label={fm?.grupo_sanguineo ?? "S/D"}
+                            variant={fm?.grupo_sanguineo ? "pine" : "neutral"}
+                            icon={<HeartPulse className="h-3 w-3" strokeWidth={1.75} />}
+                          />
+                        </div>
 
-                <div className="mt-2.5 space-y-1 text-xs">
-                  <p className="text-stone-600 dark:text-stone-400">
-                    <strong>Obra Social:</strong> {fm?.obra_social ?? "Sin cargar"}
-                    {fm?.numero_afiliado ? ` (${fm.numero_afiliado})` : ""}
-                  </p>
-                  {hasAlert && (
-                    <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-300">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span className="line-clamp-2">
-                        {[
-                          fm?.menu_especial,
-                          fm?.restricciones_alimentarias,
-                          fm?.alergias,
-                          fm?.afecciones_asmaticas,
-                          fm?.afecciones_cardiacas,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                        <div className="mt-2.5 space-y-1 text-xs">
+                          <p className="text-stone-600 dark:text-stone-400">
+                            <strong>Obra Social:</strong> {fm?.obra_social ?? "Sin cargar"}
+                            {fm?.numero_afiliado ? ` (${fm.numero_afiliado})` : ""}
+                          </p>
+                          {hasAlert && (
+                            <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-300">
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                              <span className="line-clamp-2">
+                                {[
+                                  fm?.menu_especial,
+                                  fm?.restricciones_alimentarias,
+                                  fm?.alergias,
+                                  fm?.afecciones_asmaticas,
+                                  fm?.afecciones_cardiacas,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-stone-100 pt-2 text-[11px] text-stone-500 dark:border-stone-800">
+                        <span className="truncate">
+                          Tutor: {fm?.tutor_nombre ?? "-"}
+                        </span>
+                        <span className="font-semibold text-pine-700 dark:text-pine-300">
+                          Ver ficha →
+                        </span>
+                      </div>
+                    </Card>
+                  );
+                })}
               </div>
+            )}
+          />
 
-              <div className="flex items-center justify-between border-t border-stone-100 pt-2 text-[11px] text-stone-500 dark:border-stone-800">
-                <span className="truncate">
-                  Tutor: {fm?.tutor_nombre ?? "-"}
-                </span>
-                <span className="font-semibold text-pine-700 dark:text-pine-300">
-                  Ver ficha →
-                </span>
-              </div>
-            </Card>
-          );
-        })}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs dark:border-stone-800 dark:bg-stone-900">
-            <div className="flex items-center gap-2 text-stone-600 dark:text-stone-400">
-              <span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs md:rounded-2xl md:px-4 md:py-3">
+            <div className="flex items-center gap-2 text-[var(--text-muted)]">
+              <span className="tabular-nums">
                 Mostrando <strong>{startIdx + 1}</strong>–
                 <strong>{endIdx}</strong> de <strong>{totalItems}</strong>
               </span>
@@ -541,7 +785,7 @@ export function HealthKitchenPage() {
                 aria-label="Fichas por página"
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
-                className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+                className="hidden h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--text)] sm:inline-block"
               >
                 {[10, 24, 48, 96].map((sz) => (
                   <option key={sz} value={sz}>
@@ -555,19 +799,19 @@ export function HealthKitchenPage() {
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold text-[var(--text)] transition disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Anterior
               </button>
-              <span className="tabular-nums text-stone-500">
-                Pág. {safePage} / {totalPages}
+              <span className="tabular-nums text-[var(--text-muted)]">
+                {safePage} / {totalPages}
               </span>
               <button
                 type="button"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-40 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold text-[var(--text)] transition disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
               >
                 Siguiente
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -622,9 +866,9 @@ export function HealthKitchenPage() {
                     <div className="flex shrink-0 items-center gap-2">
                       <a
                         href={`tel:${c.telefono}`}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-pine-600 px-3.5 text-xs font-semibold tabular-nums text-white hover:bg-pine-700 md:min-h-0 md:h-8 md:px-2.5 md:text-[11px]"
                       >
-                        <Phone className="h-3 w-3" />
+                        <Phone className="h-3.5 w-3.5 md:h-3 md:w-3" strokeWidth={1.75} />
                         {c.telefono}
                       </a>
                       <button
@@ -637,10 +881,10 @@ export function HealthKitchenPage() {
                             hospitales: emergencyInfo?.hospitales ?? [],
                           })
                         }
-                        className="text-stone-400 hover:text-red-600"
+                        className="flex h-11 w-11 items-center justify-center rounded-lg text-stone-400 hover:text-red-600 md:h-8 md:w-8"
                         title="Eliminar contacto"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4 md:h-3.5 md:w-3.5" strokeWidth={1.75} />
                       </button>
                     </div>
                   </div>
@@ -763,9 +1007,9 @@ export function HealthKitchenPage() {
                         {h.telefono && (
                           <a
                             href={`tel:${h.telefono}`}
-                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 text-[11px] font-semibold text-stone-700 hover:border-pine-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-semibold tabular-nums text-[var(--text)] hover:border-pine-500 md:min-h-0 md:h-8 md:px-2.5 md:text-[11px]"
                           >
-                            <Phone className="h-3 w-3" />
+                            <Phone className="h-3.5 w-3.5 md:h-3 md:w-3" strokeWidth={1.75} />
                             {h.telefono}
                           </a>
                         )}
@@ -773,10 +1017,10 @@ export function HealthKitchenPage() {
                           href={mapsHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-pine-600 px-3.5 text-xs font-semibold text-white hover:bg-pine-700 md:min-h-0 md:h-8 md:px-2.5 md:text-[11px]"
                         >
-                          <ExternalLink className="h-3 w-3" />
-                          Abrir en Google Maps
+                          <ExternalLink className="h-3.5 w-3.5 md:h-3 md:w-3" strokeWidth={1.75} />
+                          Abrir Maps
                         </a>
                       </div>
                     </div>

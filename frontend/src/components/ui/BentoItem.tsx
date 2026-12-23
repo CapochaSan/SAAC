@@ -49,28 +49,28 @@ export function BentoItem({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: "easeOut" }}
       className={cn(
-        "flex flex-col rounded-2xl border bg-surface-light p-5 dark:bg-surface-dark",
+        "flex flex-col rounded-xl border bg-[var(--surface)] p-3.5 shadow-none sm:p-5 md:rounded-2xl",
         colSpanClasses[colSpan],
         accentBorderClasses[accent],
         className
       )}
     >
       {(title || action) && (
-        <header className="mb-4 flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="mb-3.5 flex items-start justify-between gap-3 sm:mb-4">
+          <div className="flex min-w-0 items-start gap-2.5">
             {icon && (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-subtle text-pine-600 dark:bg-surface-darkSubtle dark:text-pine-200">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-subtle)] text-pine-600 dark:text-pine-200 sm:h-9 sm:w-9 sm:rounded-xl">
                 {icon}
               </div>
             )}
             <div className="min-w-0">
               {title && (
-                <h3 className="truncate text-sm font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                <h3 className="break-words text-sm font-semibold leading-snug tracking-tight text-[var(--text)]">
                   {title}
                 </h3>
               )}
               {subtitle && (
-                <p className="truncate text-xs text-stone-500 dark:text-stone-400">
+                <p className="mt-0.5 break-words text-[13px] leading-snug tabular-nums text-[var(--text-muted)] sm:text-xs">
                   {subtitle}
                 </p>
               )}
