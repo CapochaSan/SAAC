@@ -151,7 +151,7 @@ export function FilterBottomSheet({
               {children}
             </div>
 
-            <div className="flex items-center gap-2.5 border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3">
+            <div className="flex items-center gap-2.5 border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-3">
               <button
                 type="button"
                 onClick={onClear}

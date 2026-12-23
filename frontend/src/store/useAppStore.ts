@@ -11,6 +11,7 @@ interface AppState {
   activeSection: AppSection;
   activeEventId: number | null;
   activeCamperId: number | null;
+  activeCamperInitialTab: "datos" | "salud" | "cuenta";
   showArchivedEvents: boolean;
   campOfflineMode: boolean;
   isOnline: boolean;
@@ -33,6 +34,10 @@ interface AppState {
   setBrandTheme: (brandTheme: BrandThemeId) => void;
   setActiveSection: (section: AppSection) => void;
   setActiveCamperId: (camperId: number | null) => void;
+  openCamperProfile: (
+    camperId: number,
+    initialTab?: "datos" | "salud" | "cuenta"
+  ) => void;
   setSettingsTab: (tab: "apariencia" | "cuenta" | "sami" | "sistema") => void;
   openMyProfile: () => void;
   setActiveEventId: (eventId: number | null) => void;
@@ -61,6 +66,7 @@ export const useAppStore = create<AppState>()(
       activeSection: "dashboard",
       activeEventId: null,
       activeCamperId: null,
+      activeCamperInitialTab: "datos",
       showArchivedEvents: false,
       campOfflineMode: false,
       isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -114,13 +120,21 @@ export const useAppStore = create<AppState>()(
       },
       setActiveSection: (activeSection) =>
         set({ activeSection, activeCamperId: null }),
-      setActiveCamperId: (activeCamperId) => set({ activeCamperId }),
+      setActiveCamperId: (activeCamperId) =>
+        set({ activeCamperId, activeCamperInitialTab: "datos" }),
+      openCamperProfile: (activeCamperId, initialTab = "datos") =>
+        set({
+          activeSection: "campers",
+          activeCamperId,
+          activeCamperInitialTab: initialTab,
+        }),
       setSettingsTab: (settingsTab) => set({ settingsTab }),
       openMyProfile: () =>
         set({
           activeSection: "settings",
           settingsTab: "cuenta",
           activeCamperId: null,
+      activeCamperInitialTab: "datos",
         }),
       setActiveEventId: (activeEventId) =>
         set({ activeEventId, activeCamperId: null }),

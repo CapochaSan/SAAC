@@ -418,7 +418,7 @@ export function QuickPaymentSheet() {
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300">
               Fecha
             </label>
@@ -427,7 +427,7 @@ export function QuickPaymentSheet() {
               required
               value={fecha}
               onChange={(e) => setFecha(e.target.value)}
-              className="h-10 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+              className="ios-date-input rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
             />
           </div>
         </div>

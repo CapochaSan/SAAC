@@ -160,7 +160,7 @@ export function BottomTabBar({
       aria-label="Navegación principal móvil"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="ios-bottom-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] md:hidden"
     >
       <div className="mx-auto grid h-[60px] max-w-lg grid-cols-5 items-center px-1">
         {/* 1. Inicio */}

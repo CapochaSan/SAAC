@@ -8,12 +8,24 @@ import {
   ChevronRight,
   Edit3,
   KeyRound,
+  MoreHorizontal,
+  Search,
   ShieldCheck,
   UserCheck,
   UserPlus,
   Users,
   UserX,
 } from "lucide-react";
+import { ActionBottomSheet } from "@/components/mobile/ActionBottomSheet";
+import {
+  ActiveFilterChips,
+  FilterBottomSheet,
+  FilterTriggerButton,
+  type ActiveFilterChip,
+} from "@/components/mobile/FilterBottomSheet";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -179,6 +191,10 @@ export function AdminUsersPage() {
 
   const users = useMemo(() => usersData?.items ?? [], [usersData]);
   const [openMenuUserId, setOpenMenuUserId] = useState<number | null>(null);
+  const [mobileManageUser, setMobileManageUser] = useState<UserDTO | null>(
+    null
+  );
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
 
@@ -343,13 +359,48 @@ export function AdminUsersPage() {
     );
   }
 
+  const adminFilterChips: ActiveFilterChip[] = [
+    ...(roleFilter
+      ? [
+          {
+            id: "rol",
+            label: `Rol: ${getRoleMeta(roleFilter as RoleName).title}`,
+            onRemove: () => setRoleFilter(""),
+          },
+        ]
+      : []),
+    ...(statusFilter
+      ? [
+          {
+            id: "estado",
+            label: statusFilter === "true" ? "Activos" : "Inactivos",
+            onRemove: () => setStatusFilter(""),
+          },
+        ]
+      : []),
+  ];
+
+  const clearAdminFilters = () => {
+    setRoleFilter("");
+    setStatusFilter("");
+  };
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4 md:space-y-5">
+      <MobilePageHeader
+        title="Equipo y Usuarios"
+        primaryAction={{
+          label: "Nuevo",
+          icon: UserPlus,
+          onClick: openCreateModal,
+        }}
+      />
+
+      {/* Desktop Header */}
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
-            <ShieldCheck className="h-5 w-5 text-pine-600 dark:text-pine-400" />
+            <ShieldCheck className="h-5 w-5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
             Equipo, Usuarios y Roles
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -362,40 +413,104 @@ export function AdminUsersPage() {
           onClick={openCreateModal}
           className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700"
         >
-          <UserPlus className="h-4 w-4" />
+          <UserPlus className="h-4 w-4" strokeWidth={1.75} />
           Nuevo Usuario
         </button>
       </div>
 
-      {/* SAMI-style Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
-        {(
-          [
-            { id: "usuarios", label: "Usuarios Activos" },
-            { id: "accesos", label: "Invitaciones / Accesos" },
-            { id: "roles", label: "Roles y Permisos" },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "flex-1 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
-              activeTab === tab.id
-                ? "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
-                : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Single-row underline tabs */}
+      <SegmentedTabs
+        ariaLabel="Secciones de equipo y usuarios"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: "usuarios", label: "Usuarios", count: totalUsers },
+          { id: "accesos", label: "Accesos" },
+          { id: "roles", label: "Roles", count: ROLE_CATALOG.length },
+        ]}
+      />
 
+      <SwipeableTabPanel
+        tabs={["usuarios", "accesos", "roles"] as const}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      >
       {/* Tab 1: Usuarios Activos */}
       {activeTab === "usuarios" && (
-        <div className="space-y-4">
-          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-3 md:space-y-4">
+          {/* Mobile Search + FilterBottomSheet */}
+          <div className="space-y-2 md:hidden">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setDebouncedSearch(e.target.value);
+                  }}
+                  placeholder="Buscar por nombre o email..."
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-[15px] text-[var(--text)] outline-none focus:border-pine-500"
+                />
+              </div>
+              <FilterTriggerButton
+                activeCount={adminFilterChips.length}
+                onClick={() => setMobileFiltersOpen(true)}
+              />
+            </div>
+
+            <ActiveFilterChips
+              chips={adminFilterChips}
+              onClearAll={clearAdminFilters}
+            />
+
+            <FilterBottomSheet
+              open={mobileFiltersOpen}
+              onClose={() => setMobileFiltersOpen(false)}
+              title="Filtrar usuarios"
+              resultCount={totalUsers}
+              onClear={clearAdminFilters}
+            >
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Rol
+                </label>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="">Todos los roles</option>
+                  {ROLE_CATALOG.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Estado
+                </label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="">Todos los estados</option>
+                  <option value="true">Activos</option>
+                  <option value="false">Inactivos</option>
+                </select>
+              </div>
+            </FilterBottomSheet>
+          </div>
+
+          {/* Desktop Filters */}
+          <Card className="hidden flex-col gap-3 p-4 md:flex sm:flex-row sm:items-center sm:justify-between">
             <SearchInput
               value={search}
               onChange={setSearch}
@@ -432,7 +547,127 @@ export function AdminUsersPage() {
             </div>
           </Card>
 
-          <Card padded={false} className="overflow-hidden">
+          {/* Mobile Scan List */}
+          <div className="md:hidden">
+            {isLoading ? (
+              <Card className="p-6 text-center text-xs text-[var(--text-muted)]">
+                Cargando usuarios...
+              </Card>
+            ) : users.length === 0 ? (
+              <Card className="p-6 text-center text-xs text-[var(--text-muted)]">
+                No se encontraron usuarios con esos filtros.
+              </Card>
+            ) : (
+              <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                {paginatedUsers.map((u) => {
+                  const isSelf = currentUser?.id === u.id;
+                  return (
+                    <div key={u.id} className="px-3.5 py-3">
+                      <div className="flex items-start gap-3">
+                        {u.avatar_url ? (
+                          <img
+                            src={u.avatar_url}
+                            alt={u.nombre_completo}
+                            className="h-10 w-10 shrink-0 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pine-600 text-xs font-semibold text-white">
+                            {getInitials(u.nombre_completo)}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-[15px] font-medium text-[var(--text)]">
+                              {u.nombre_completo}
+                            </p>
+                            {isSelf && (
+                              <span className="shrink-0 text-[11px] font-medium text-pine-700 dark:text-pine-300">
+                                (Vos)
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[13px] text-[var(--text-muted)]">
+                            {u.email}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMobileManageUser(u)}
+                          aria-label={`Gestionar ${u.nombre_completo}`}
+                          className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 text-[12px] font-medium text-[var(--text)]"
+                        >
+                          <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} />
+                        </button>
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-[52px]">
+                        {u.roles.map((r) => {
+                          const meta = getRoleMeta(r.nombre);
+                          return (
+                            <span
+                              key={r.id}
+                              className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text)]"
+                            >
+                              {meta.title}
+                            </span>
+                          );
+                        })}
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 text-[11px] font-medium",
+                            u.activo
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-[var(--text-muted)]"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              u.activo ? "bg-emerald-500" : "bg-stone-400"
+                            )}
+                          />
+                          {u.activo ? "Activo" : "Inactivo"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {totalUsers > 0 && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs">
+                <span className="tabular-nums text-[var(--text-muted)]">
+                  {startIdx + 1}–{endIdx} de {totalUsers}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Ant.
+                  </button>
+                  <span className="tabular-nums text-[var(--text-muted)]">
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold disabled:opacity-40"
+                  >
+                    Sig.
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Table preserved */}
+          <Card padded={false} className="hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
@@ -723,6 +958,56 @@ export function AdminUsersPage() {
           ))}
         </div>
       )}
+      </SwipeableTabPanel>
+
+      {/* Mobile User ActionBottomSheet */}
+      <ActionBottomSheet
+        open={mobileManageUser !== null}
+        onClose={() => setMobileManageUser(null)}
+        title={mobileManageUser?.nombre_completo ?? "Gestionar usuario"}
+        subtitle={mobileManageUser?.email}
+        actions={
+          mobileManageUser
+            ? [
+                {
+                  id: "edit",
+                  label: "Editar / Cambiar Rol",
+                  description: "Modificar datos y permisos multi-rol",
+                  icon: Edit3,
+                  tone: "pine",
+                  onClick: () => openEditModal(mobileManageUser),
+                },
+                {
+                  id: "reset",
+                  label: "Resetear Clave",
+                  description: "Asignar una nueva contraseña temporal",
+                  icon: KeyRound,
+                  tone: "terracotta",
+                  onClick: () => {
+                    setResetTarget(mobileManageUser);
+                    setNewPassword("");
+                  },
+                },
+                {
+                  id: "toggle",
+                  label: mobileManageUser.activo
+                    ? "Desactivar cuenta"
+                    : "Activar cuenta",
+                  description:
+                    currentUser?.id === mobileManageUser.id
+                      ? "No podés desactivar tu propia cuenta"
+                      : mobileManageUser.activo
+                        ? "Revocar acceso al sistema"
+                        : "Restaurar acceso al sistema",
+                  icon: mobileManageUser.activo ? UserX : UserCheck,
+                  tone: mobileManageUser.activo ? "danger" : "pine",
+                  disabled: currentUser?.id === mobileManageUser.id,
+                  onClick: () => setToggleTarget(mobileManageUser),
+                },
+              ]
+            : []
+        }
+      />
 
       {/* Create / Edit User BottomSheet */}
       <BottomSheet

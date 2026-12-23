@@ -10,19 +10,28 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Search,
   ShieldCheck,
   TrendingUp,
   Trophy,
   Users,
 } from "lucide-react";
+import {
+  ActiveFilterChips,
+  FilterBottomSheet,
+  FilterTriggerButton,
+  type ActiveFilterChip,
+} from "@/components/mobile/FilterBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
 import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Card } from "@/components/ui/Card";
 import { DonutChart, type DonutSegment } from "@/components/ui/DonutChart";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { PaymentStatusBadge } from "@/components/ui/StatusBadge";
+import { PaymentStatusBadge, PaymentStatusDot } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import {
   useEventEnrollmentsQuery,
@@ -55,7 +64,12 @@ export function ReportsAnalyticsPage() {
   const canViewFinance = canAccessFinance(roles);
   const canViewLogistics = canAccessLogistics(roles);
 
-  const { activeEventId, openQuickPayment, setActiveSection } = useAppStore();
+  const {
+    activeEventId,
+    openQuickPayment,
+    setActiveSection,
+    openCamperProfile,
+  } = useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
 
   const [reportsTab, setReportsTab] = useState<
@@ -69,6 +83,8 @@ export function ReportsAnalyticsPage() {
   const [debouncedPendingSearch, setDebouncedPendingSearch] = useState("");
   const [pendingPage, setPendingPage] = useState(1);
   const [pendingPageSize, setPendingPageSize] = useState(10);
+  const [mobilePendingFiltersOpen, setMobilePendingFiltersOpen] =
+    useState(false);
   const [showInsurancePreview, setShowInsurancePreview] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [busModalOpen, setBusModalOpen] = useState(false);
@@ -278,13 +294,82 @@ export function ReportsAnalyticsPage() {
       if (pendingFilter !== "ALL" && item.estado_pago !== pendingFilter) {
         return false;
       }
+      if (
+        pendingRoleFilter !== "ALL" &&
+        item.rol_evento !== pendingRoleFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         item.nombre_completo.toLowerCase().includes(q) ||
         item.dni.includes(q)
       );
     });
-  }, [debouncedPendingSearch, pendingData?.items, pendingFilter]);
+  }, [
+    debouncedPendingSearch,
+    pendingData?.items,
+    pendingFilter,
+    pendingRoleFilter,
+  ]);
+
+  const pendingTotalPages = Math.max(
+    1,
+    Math.ceil(filteredPending.length / pendingPageSize)
+  );
+  const safePendingPage = Math.min(pendingPage, pendingTotalPages);
+  const paginatedPending = useMemo(
+    () =>
+      filteredPending.slice(
+        (safePendingPage - 1) * pendingPageSize,
+        safePendingPage * pendingPageSize
+      ),
+    [filteredPending, safePendingPage, pendingPageSize]
+  );
+
+  const pendingFilterChips: ActiveFilterChip[] = [
+    ...(pendingFilter !== "ALL"
+      ? [
+          {
+            id: "estado",
+            label:
+              pendingFilter === "PARCIALMENTE_PAGO"
+                ? "Pago: Parcial"
+                : "Pago: Sin Saldo",
+            onRemove: () => {
+              setPendingFilter("ALL");
+              setPendingPage(1);
+            },
+          },
+        ]
+      : []),
+    ...(pendingRoleFilter !== "ALL"
+      ? [
+          {
+            id: "rol",
+            label: `Rol: ${pendingRoleFilter}`,
+            onRemove: () => {
+              setPendingRoleFilter("ALL");
+              setPendingPage(1);
+            },
+          },
+        ]
+      : []),
+  ];
+
+  const clearPendingFilters = () => {
+    setPendingFilter("ALL");
+    setPendingRoleFilter("ALL");
+    setPendingPage(1);
+  };
+
+  const reportTabIds = useMemo(
+    () =>
+      canViewFinance
+        ? (["estadisticas", "saldos", "exportaciones"] as const)
+        : (["estadisticas", "exportaciones"] as const),
+    [canViewFinance]
+  );
 
   const handleExport = async (
     reportType: "insurance" | "transport" | "subgroups" | "financial",
@@ -349,31 +434,45 @@ export function ReportsAnalyticsPage() {
         ariaLabel="Secciones de reportes"
         value={reportsTab}
         onChange={setReportsTab}
-        tabs={[
-          { id: "estadisticas", label: "Estadísticas" },
-          {
-            id: "saldos",
-            label: "Saldos",
-            count: pendingData?.total_pendientes ?? 0,
-          },
-          { id: "exportaciones", label: "Seguro" },
-        ]}
+        tabs={
+          canViewFinance
+            ? [
+                { id: "estadisticas", label: "Estadísticas" },
+                {
+                  id: "saldos",
+                  label: "Saldos",
+                  count: pendingData?.total_pendientes ?? 0,
+                },
+                { id: "exportaciones", label: "Seguro" },
+              ]
+            : [
+                { id: "estadisticas", label: "Estadísticas" },
+                { id: "exportaciones", label: "Seguro" },
+              ]
+        }
       />
 
+      <SwipeableTabPanel
+        tabs={reportTabIds}
+        activeTab={reportsTab}
+        onChange={setReportsTab}
+        className="space-y-4"
+      >
       {/* TAB 3: PLANILLA DEL SEGURO Y EXPORTACIONES */}
       {reportsTab === "exportaciones" && (
+      <div className="space-y-4">
       <Card className="p-4">
-        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-stone-500">
-          Centro de Exportación Oficial (1 Clic)
+        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          Centro de Exportación Oficial
         </p>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
           <button
             type="button"
             disabled={downloading !== null || !activeEventId}
             onClick={() => handleExport("subgroups", "pdf")}
-            className="flex items-center justify-center gap-2 rounded-xl bg-terracotta-500 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:opacity-60"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-terracotta-500 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-terracotta-600 disabled:opacity-60"
           >
-            <Trophy className="h-4 w-4 shrink-0" />
+            <Trophy className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             Equipos (PDF Color)
           </button>
 
@@ -381,9 +480,9 @@ export function ReportsAnalyticsPage() {
             type="button"
             disabled={downloading !== null || !activeEventId}
             onClick={handleOpenBusModal}
-            className="flex items-center justify-center gap-2 rounded-xl bg-pine-600 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-60"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-pine-600 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-60"
           >
-            <Bus className="h-4 w-4 shrink-0" />
+            <Bus className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             Planilla Colectivo PDF
           </button>
 
@@ -392,9 +491,9 @@ export function ReportsAnalyticsPage() {
               type="button"
               disabled={downloading !== null || !activeEventId}
               onClick={() => handleExport("financial", "pdf")}
-              className="flex items-center justify-center gap-2 rounded-xl bg-stone-900 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-stone-800 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200"
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-stone-900 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-stone-800 disabled:opacity-60 dark:bg-stone-100 dark:text-stone-900 dark:hover:bg-stone-200"
             >
-              <FileText className="h-4 w-4 shrink-0" />
+              <FileText className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               Finanzas Resumido PDF
             </button>
           )}
@@ -403,9 +502,9 @@ export function ReportsAnalyticsPage() {
             type="button"
             disabled={downloading !== null || !activeEventId}
             onClick={() => handleExport("insurance", "pdf")}
-            className="flex items-center justify-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-3.5 py-2.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs font-bold text-[var(--text)] transition hover:border-pine-500 disabled:opacity-60"
           >
-            <ShieldCheck className="h-4 w-4 shrink-0 text-pine-600" />
+            <ShieldCheck className="h-4 w-4 shrink-0 text-pine-600" strokeWidth={1.75} />
             Seguro PDF
           </button>
 
@@ -413,13 +512,14 @@ export function ReportsAnalyticsPage() {
             type="button"
             disabled={downloading !== null || !activeEventId}
             onClick={() => handleExport("insurance", "xlsx")}
-            className="flex items-center justify-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-3.5 py-2.5 text-xs font-bold text-stone-800 transition hover:border-emerald-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs font-bold text-[var(--text)] transition hover:border-emerald-500 disabled:opacity-60"
           >
-            <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-700" />
+            <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-700" strokeWidth={1.75} />
             Seguro Excel
           </button>
         </div>
       </Card>
+      </div>
       )}
 
       {/* TAB 1: REPORTES Y ESTADÍSTICAS */}
@@ -617,17 +717,107 @@ export function ReportsAnalyticsPage() {
 
       {/* TAB 2: SALDOS PENDIENTES */}
       {reportsTab === "saldos" && canViewFinance && (
-          <Card padded={false} className="overflow-hidden">
-            <div className="flex flex-col gap-3 border-b border-stone-200 px-5 py-4 dark:border-stone-800 lg:flex-row lg:items-center lg:justify-between">
+        <div className="space-y-3 md:space-y-0">
+          {/* Mobile 1-row search + FilterBottomSheet */}
+          <div className="space-y-2 md:hidden">
+            <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
+              <span className="font-semibold">
+                Saldos pendientes ({filteredPending.length})
+              </span>
+              <span className="font-semibold tabular-nums text-terracotta-600 dark:text-orange-400">
+                Deuda: {formatARS(pendingData?.total_deuda_acumulada ?? 0)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+                  strokeWidth={1.75}
+                />
+                <input
+                  type="text"
+                  value={pendingSearch}
+                  onChange={(e) => {
+                    setPendingSearch(e.target.value);
+                    setDebouncedPendingSearch(e.target.value);
+                    setPendingPage(1);
+                  }}
+                  placeholder="Buscar nombre o DNI..."
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-[15px] text-[var(--text)] outline-none focus:border-pine-500"
+                />
+              </div>
+              <FilterTriggerButton
+                activeCount={pendingFilterChips.length}
+                onClick={() => setMobilePendingFiltersOpen(true)}
+              />
+            </div>
+
+            <ActiveFilterChips
+              chips={pendingFilterChips}
+              onClearAll={clearPendingFilters}
+            />
+
+            <FilterBottomSheet
+              open={mobilePendingFiltersOpen}
+              onClose={() => setMobilePendingFiltersOpen(false)}
+              title="Filtrar saldos pendientes"
+              resultCount={filteredPending.length}
+              onClear={clearPendingFilters}
+            >
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Estado de pago
+                </label>
+                <select
+                  value={pendingFilter}
+                  onChange={(e) => {
+                    setPendingFilter(
+                      e.target.value as
+                        | "ALL"
+                        | "PARCIALMENTE_PAGO"
+                        | "SIN_SALDO_A_FAVOR"
+                    );
+                    setPendingPage(1);
+                  }}
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="ALL">Todos los estados</option>
+                  <option value="PARCIALMENTE_PAGO">Parcial</option>
+                  <option value="SIN_SALDO_A_FAVOR">Sin Saldo</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Rol
+                </label>
+                <select
+                  value={pendingRoleFilter}
+                  onChange={(e) => {
+                    setPendingRoleFilter(e.target.value);
+                    setPendingPage(1);
+                  }}
+                  className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+                >
+                  <option value="ALL">Todos los roles</option>
+                  <option value="Acampante">Acampante</option>
+                  <option value="Profe">Profe</option>
+                  <option value="Cocina">Cocina</option>
+                </select>
+              </div>
+            </FilterBottomSheet>
+          </div>
+
+          <Card padded={false} className="overflow-hidden border-0 bg-transparent md:border md:bg-[var(--surface)]">
+            <div className="hidden flex-col gap-3 border-b border-stone-200 px-5 py-4 dark:border-stone-800 md:flex lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                  <AlertCircle className="h-4 w-4 text-terracotta-500" />
+                  <AlertCircle className="h-4 w-4 text-terracotta-500" strokeWidth={1.75} />
                   Participantes con Saldo Pendiente (
-                  {pendingData?.total_pendientes ?? 0})
+                  {filteredPending.length})
                 </h3>
                 <p className="text-xs text-stone-500">
                   Deuda acumulada total:{" "}
-                  <strong className="text-terracotta-600 dark:text-orange-400">
+                  <strong className="tabular-nums text-terracotta-600 dark:text-orange-400">
                     {formatARS(pendingData?.total_deuda_acumulada ?? 0)}
                   </strong>
                 </p>
@@ -637,8 +827,11 @@ export function ReportsAnalyticsPage() {
                 <SearchInput
                   value={pendingSearch}
                   onChange={setPendingSearch}
-                  onDebouncedChange={setDebouncedPendingSearch}
-                  placeholder="Buscar por nombre o DNI..."
+                  onDebouncedChange={(v) => {
+                    setDebouncedPendingSearch(v);
+                    setPendingPage(1);
+                  }}
+                  placeholder="Buscar nombre o DNI..."
                   className="w-full sm:w-56"
                 />
                 {[
@@ -680,151 +873,137 @@ export function ReportsAnalyticsPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
-                  <tr>
-                    <th className="px-4 py-3">Participante</th>
-                    <th className="px-4 py-3">DNI</th>
-                    <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3 text-right">Tarifa</th>
-                    <th className="px-4 py-3 text-right">Acreditado</th>
-                    <th className="px-4 py-3 text-right">Saldo Faltante</th>
-                    <th className="px-4 py-3 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                  {filteredPending.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="px-4 py-8 text-center text-stone-400"
-                      >
-                        ¡Excelente! No hay saldos pendientes para este filtro.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredPending
-                      .filter(
-                        (item) =>
-                          pendingRoleFilter === "ALL" ||
-                          item.rol_evento === pendingRoleFilter
-                      )
-                      .slice(
-                        (Math.min(
-                          pendingPage,
-                          Math.max(
-                            1,
-                            Math.ceil(filteredPending.length / pendingPageSize)
-                          )
-                        ) -
-                          1) *
-                          pendingPageSize,
-                        Math.min(
-                          pendingPage,
-                          Math.max(
-                            1,
-                            Math.ceil(filteredPending.length / pendingPageSize)
-                          )
-                        ) * pendingPageSize
-                      )
-                      .map((item) => (
-                      <tr
-                        key={item.inscripcion_id}
-                        className="hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60"
-                      >
-                        <td className="px-4 py-2.5 font-bold text-stone-900 dark:text-stone-100">
-                          {item.nombre_completo}
-                          <span className="ml-1.5 text-[10px] font-medium text-stone-400">
-                            {item.rol_evento}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-stone-600 dark:text-stone-400">
-                          {formatDNI(item.dni)}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <PaymentStatusBadge status={item.estado_pago} />
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-semibold text-stone-700 dark:text-stone-300">
-                          {formatARS(item.tarifa_asignada)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-semibold text-emerald-700 dark:text-emerald-400">
-                          {formatARS(item.total_acreditado)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-extrabold text-terracotta-600 dark:text-orange-400">
-                          {formatARS(item.saldo_faltante)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveSection("finance");
-                              openQuickPayment(item.inscripcion_id);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-pine-50 px-2.5 py-1 text-[11px] font-bold text-pine-700 hover:bg-pine-100 dark:bg-pine-900/50 dark:text-pine-200"
-                          >
-                            <Banknote className="h-3.5 w-3.5" />
-                            Cobrar
-                          </button>
-                        </td>
+            <ResponsiveDataList
+              items={paginatedPending}
+              keyExtractor={(item) => item.inscripcion_id}
+              emptyState={
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-8 text-center text-xs text-[var(--text-muted)] md:rounded-none md:border-0">
+                  No hay saldos pendientes para este filtro.
+                </div>
+              }
+              renderMobileRow={(item) => ({
+                title: item.nombre_completo,
+                subtitle: `DNI ${formatDNI(item.dni)} · ${item.rol_evento}`,
+                right: (
+                  <div className="flex flex-col items-end gap-0.5 text-right">
+                    <span className="text-[14px] font-semibold tabular-nums text-terracotta-600 dark:text-orange-400">
+                      {formatARS(item.saldo_faltante)}
+                    </span>
+                    <PaymentStatusDot status={item.estado_pago} />
+                  </div>
+                ),
+                onClick: () => openCamperProfile(item.inscripcion_id, "cuenta"),
+              })}
+              renderDesktop={() => (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
+                      <tr>
+                        <th className="px-4 py-3">Participante</th>
+                        <th className="px-4 py-3">DNI</th>
+                        <th className="px-4 py-3">Estado</th>
+                        <th className="px-4 py-3 text-right">Tarifa</th>
+                        <th className="px-4 py-3 text-right">Acreditado</th>
+                        <th className="px-4 py-3 text-right">Saldo Faltante</th>
+                        <th className="px-4 py-3 text-right">Acción</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                      {paginatedPending.map((item) => (
+                        <tr
+                          key={item.inscripcion_id}
+                          className="hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60"
+                        >
+                          <td className="px-4 py-2.5 font-bold text-stone-900 dark:text-stone-100">
+                            {item.nombre_completo}
+                            <span className="ml-1.5 text-[10px] font-medium text-stone-400">
+                              {item.rol_evento}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono tabular-nums text-stone-600 dark:text-stone-400">
+                            {formatDNI(item.dni)}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <PaymentStatusBadge status={item.estado_pago} />
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-stone-700 dark:text-stone-300">
+                            {formatARS(item.tarifa_asignada)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {formatARS(item.total_acreditado)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-extrabold tabular-nums text-terracotta-600 dark:text-orange-400">
+                            {formatARS(item.saldo_faltante)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveSection("finance");
+                                openQuickPayment(item.inscripcion_id);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-pine-50 px-2.5 py-1 text-[11px] font-bold text-pine-700 hover:bg-pine-100 dark:bg-pine-900/50 dark:text-pine-200"
+                            >
+                              <Banknote className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Cobrar
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            />
+
             {filteredPending.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 px-4 py-3 text-xs dark:border-stone-800">
-                <div className="flex items-center gap-2 text-stone-500">
-                  <span>Total: {filteredPending.length}</span>
-                  <select
-                    value={pendingPageSize}
-                    onChange={(e) => {
-                      setPendingPageSize(Number(e.target.value));
-                      setPendingPage(1);
-                    }}
-                    className="h-8 rounded-lg border border-stone-200 bg-white px-2 text-xs font-semibold dark:border-stone-700 dark:bg-stone-900"
-                  >
-                    {[10, 25, 50].map((s) => (
-                      <option key={s} value={s}>
-                        {s} / pág
-                      </option>
-                    ))}
-                  </select>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs md:mt-0 md:rounded-none md:border-x-0 md:border-b-0 md:border-t md:px-4 md:py-3">
+                <div className="flex items-center gap-2 text-[var(--text-muted)]">
+                  <span className="tabular-nums">Total: {filteredPending.length}</span>
+                  <span className="hidden sm:inline-flex">
+                    <select
+                      value={pendingPageSize}
+                      onChange={(e) => {
+                        setPendingPageSize(Number(e.target.value));
+                        setPendingPage(1);
+                      }}
+                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)]"
+                    >
+                      {[10, 25, 50].map((s) => (
+                        <option key={s} value={s}>
+                          {s} / pág
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={pendingPage <= 1}
+                    disabled={safePendingPage <= 1}
                     onClick={() => setPendingPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
                   >
-                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
                     Ant.
                   </button>
-                  <span className="tabular-nums text-stone-500">
-                    Pág. {pendingPage} /{" "}
-                    {Math.max(
-                      1,
-                      Math.ceil(filteredPending.length / pendingPageSize)
-                    )}
+                  <span className="tabular-nums text-[var(--text-muted)]">
+                    {safePendingPage} / {pendingTotalPages}
                   </span>
                   <button
                     type="button"
-                    disabled={
-                      pendingPage >=
-                      Math.ceil(filteredPending.length / pendingPageSize)
-                    }
+                    disabled={safePendingPage >= pendingTotalPages}
                     onClick={() => setPendingPage((p) => p + 1)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 px-2.5 font-semibold disabled:opacity-40 dark:border-stone-700"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 font-semibold disabled:opacity-40 md:min-h-0 md:h-8 md:px-2.5"
                   >
                     Sig.
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               </div>
             )}
           </Card>
+        </div>
       )}
 
       {/* Collapsible Official Insurance Roster Preview */}
@@ -833,60 +1012,99 @@ export function ReportsAnalyticsPage() {
           <button
             type="button"
             onClick={() => setShowInsurancePreview((prev) => !prev)}
-            className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-surface-subtle/60 dark:hover:bg-surface-darkSubtle/60"
+            className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-[var(--surface-subtle)]/60 md:px-5 md:py-4"
           >
-            <div>
-              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                <ShieldCheck className="h-4 w-4 text-pine-600" />
-                Planilla Oficial para el Seguro ({insurance?.total_asegurados ?? 0} asegurados)
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text)] md:font-extrabold">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-pine-600" strokeWidth={1.75} />
+                <span className="truncate">
+                  Planilla Seguro ({insurance?.total_asegurados ?? 0})
+                </span>
               </h3>
-              <p className="text-xs text-stone-500">
-                Orden alfabético estricto con N° de Orden, DNI, Fecha Nac. y Edad
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Orden alfabético con N° Orden, DNI, Nac. y Edad
               </p>
             </div>
-            <span className="text-xs font-bold text-pine-700 dark:text-pine-400">
-              {showInsurancePreview ? "Ocultar tabla" : "Ver tabla"}
+            <span className="shrink-0 text-xs font-semibold text-pine-700 dark:text-pine-300">
+              {showInsurancePreview ? "Ocultar" : "Ver lista"}
             </span>
           </button>
 
           {showInsurancePreview && (
-            <div className="overflow-x-auto border-t border-stone-200 dark:border-stone-800">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
-                  <tr>
-                    <th className="px-4 py-3">N° Orden</th>
-                    <th className="px-4 py-3">Apellido y Nombre</th>
-                    <th className="px-4 py-3">DNI</th>
-                    <th className="px-4 py-3">Fecha Nac.</th>
-                    <th className="px-4 py-3 text-right">Edad</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                  {(insurance?.filas ?? []).map((row) => (
-                    <tr key={row.numero_orden}>
-                      <td className="px-4 py-2 font-mono font-bold text-stone-500">
-                        {row.numero_orden}
-                      </td>
-                      <td className="px-4 py-2 font-semibold text-stone-900 dark:text-stone-100">
-                        {row.apellido_nombre}
-                      </td>
-                      <td className="px-4 py-2 font-mono text-stone-700 dark:text-stone-300">
-                        {formatDNI(row.dni)}
-                      </td>
-                      <td className="px-4 py-2 text-stone-600 dark:text-stone-400">
-                        {formatDateAR(row.fecha_nacimiento)}
-                      </td>
-                      <td className="px-4 py-2 text-right font-bold text-stone-900 dark:text-stone-100">
-                        {row.edad}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="border-t border-[var(--border)] p-3 md:p-0">
+              <ResponsiveDataList
+                items={insurance?.filas ?? []}
+                keyExtractor={(row) => row.numero_orden}
+                emptyState={
+                  <p className="px-4 py-6 text-center text-xs text-[var(--text-muted)]">
+                    No hay asegurados registrados.
+                  </p>
+                }
+                renderMobileRow={(row) => {
+                  const missingDni = !row.dni || row.dni.trim() === "";
+                  const missingDob =
+                    !row.fecha_nacimiento || row.fecha_nacimiento.trim() === "";
+                  const alertText =
+                    missingDni && missingDob
+                      ? "Falta DNI y Fecha de nacimiento"
+                      : missingDni
+                        ? "Falta DNI"
+                        : missingDob
+                          ? "Falta Fecha de nacimiento"
+                          : undefined;
+                  return {
+                    title: row.apellido_nombre,
+                    topRight: (
+                      <span className="text-[12px] font-semibold tabular-nums text-[var(--text-muted)]">
+                        #{row.numero_orden}
+                      </span>
+                    ),
+                    subtitle: `DNI ${row.dni ? formatDNI(row.dni) : "—"} · ${row.fecha_nacimiento ? formatDateAR(row.fecha_nacimiento) : "—"} · ${row.edad ?? "—"} años`,
+                    alertLine: alertText,
+                  };
+                }}
+                renderDesktop={() => (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:bg-surface-darkSubtle dark:text-stone-400">
+                        <tr>
+                          <th className="px-4 py-3">N° Orden</th>
+                          <th className="px-4 py-3">Apellido y Nombre</th>
+                          <th className="px-4 py-3">DNI</th>
+                          <th className="px-4 py-3">Fecha Nac.</th>
+                          <th className="px-4 py-3 text-right">Edad</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                        {(insurance?.filas ?? []).map((row) => (
+                          <tr key={row.numero_orden}>
+                            <td className="px-4 py-2 font-mono font-bold tabular-nums text-stone-500">
+                              {row.numero_orden}
+                            </td>
+                            <td className="px-4 py-2 font-semibold text-stone-900 dark:text-stone-100">
+                              {row.apellido_nombre}
+                            </td>
+                            <td className="px-4 py-2 font-mono tabular-nums text-stone-700 dark:text-stone-300">
+                              {formatDNI(row.dni)}
+                            </td>
+                            <td className="px-4 py-2 tabular-nums text-stone-600 dark:text-stone-400">
+                              {formatDateAR(row.fecha_nacimiento)}
+                            </td>
+                            <td className="px-4 py-2 text-right font-bold tabular-nums text-stone-900 dark:text-stone-100">
+                              {row.edad}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              />
             </div>
           )}
         </Card>
       )}
+      </SwipeableTabPanel>
 
       <BottomSheet
         open={busModalOpen}

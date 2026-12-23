@@ -17,6 +17,7 @@ interface ActionBottomSheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  subtitle?: string;
   actions: ActionSheetItem[];
 }
 
@@ -31,6 +32,7 @@ export function ActionBottomSheet({
   open,
   onClose,
   title = "Acciones",
+  subtitle,
   actions,
 }: ActionBottomSheetProps) {
   useEffect(() => {
@@ -65,16 +67,23 @@ export function ActionBottomSheet({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={{ type: "spring", damping: 32, stiffness: 340 }}
-            className="relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] pb-[calc(12px+env(safe-area-inset-bottom))]"
+            className="relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] pb-[max(env(safe-area-inset-bottom),16px)]"
           >
             <div className="flex justify-center pt-2.5">
               <span className="h-1 w-9 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
 
-            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
-              <h2 className="text-[15px] font-semibold text-[var(--text)]">
-                {title}
-              </h2>
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5">
+              <div className="min-w-0">
+                <h2 className="truncate text-[15px] font-semibold text-[var(--text)]">
+                  {title}
+                </h2>
+                {subtitle && (
+                  <p className="truncate text-[12px] text-[var(--text-muted)]">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={onClose}

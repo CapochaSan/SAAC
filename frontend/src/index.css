@@ -4,6 +4,9 @@
 
 :root,
 [data-theme="crema-bosque"] {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --header-h: 52px;
   --bg: #faf8f5;
   --background: var(--bg);
   --surface: #ffffff;
@@ -217,6 +220,77 @@
 
 .pb-safe-main {
   padding-bottom: calc(80px + env(safe-area-inset-bottom));
+}
+
+.ios-header-safe {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding-top: var(--sat);
+  min-height: calc(var(--header-h) + var(--sat));
+  background-color: color-mix(in srgb, var(--background) 96%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.ios-bottom-safe {
+  padding-bottom: max(var(--sab), 8px);
+}
+
+.ios-main-bottom-space {
+  padding-bottom: calc(80px + var(--sab));
+}
+
+@media (min-width: 768px) {
+  .ios-main-bottom-space {
+    padding-bottom: 2.5rem;
+  }
+}
+
+.ios-date-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-date-input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+@keyframes saacFadeSlideFromRight {
+  from {
+    opacity: 0.4;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes saacFadeSlideFromLeft {
+  from {
+    opacity: 0.4;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-fade-slide-left {
+  animation: saacFadeSlideFromRight 150ms ease-out;
+}
+
+.animate-fade-slide-right {
+  animation: saacFadeSlideFromLeft 150ms ease-out;
 }
 
 .no-scrollbar {

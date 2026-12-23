@@ -235,7 +235,7 @@ export function CamperInstallmentSection({
                         )
                       )
                     }
-                    className="col-span-3 h-8 rounded-lg border border-stone-200 bg-white px-1.5 text-[11px] dark:border-stone-700 dark:bg-stone-900"
+                    className="ios-date-input col-span-3 rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
                   />
                   <button
                     type="button"

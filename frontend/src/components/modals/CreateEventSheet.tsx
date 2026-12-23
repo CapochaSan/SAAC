@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Calendar, DollarSign, MapPin, Tent } from "lucide-react";
+import { DollarSign, MapPin, Tent } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { saacApi } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
@@ -128,36 +128,30 @@ export function CreateEventSheet() {
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
+          <div className="min-w-0">
             <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
               Fecha de Inicio *
             </label>
-            <div className="relative">
-              <Calendar className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
-              <input
-                type="date"
-                required
-                value={fechaInicio}
-                onChange={(e) => setFechaInicio(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-              />
-            </div>
+            <input
+              type="date"
+              required
+              value={fechaInicio}
+              onChange={(e) => setFechaInicio(e.target.value)}
+              className="ios-date-input h-11 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
               Fecha de Fin *
             </label>
-            <div className="relative">
-              <Calendar className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
-              <input
-                type="date"
-                required
-                min={fechaInicio}
-                value={fechaFin}
-                onChange={(e) => setFechaFin(e.target.value)}
-                className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-              />
-            </div>
+            <input
+              type="date"
+              required
+              min={fechaInicio}
+              value={fechaFin}
+              onChange={(e) => setFechaFin(e.target.value)}
+              className="ios-date-input h-11 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+            />
           </div>
         </div>
 

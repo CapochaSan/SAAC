@@ -108,7 +108,7 @@ export function MobileDrawer() {
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 360, damping: 34 }}
-            className="pt-safe relative z-10 flex h-full w-[85vw] max-w-[320px] flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-none"
+            className="relative z-10 flex h-full w-[85vw] max-w-[320px] flex-col border-l border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)] shadow-none"
           >
             {/* 1. Drawer Header: User profile + close */}
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 pb-3.5 pt-2">
@@ -456,7 +456,7 @@ export function MobileDrawer() {
             </div>
 
             {/* 5. Fixed Footer: Sober Logout */}
-            <div className="border-t border-[var(--border)] px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3">
+            <div className="border-t border-[var(--border)] px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-3">
               <button
                 type="button"
                 onClick={() => {

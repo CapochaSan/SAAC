@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export interface SegmentedTabItem<T extends string> {
@@ -24,16 +24,25 @@ export function SegmentedTabs<T extends string>({
   ariaLabel = "Secciones",
   className,
 }: SegmentedTabsProps<T>) {
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    const activeBtn = buttonRefs.current[value];
+    if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+      activeBtn.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
+  }, [value]);
+
   return (
-    <div
-      className={cn(
-        "border-b border-[var(--border)]",
-        className
-      )}
-    >
+    <div className={cn("border-b border-[var(--border)]", className)}>
       <div
         role="tablist"
         aria-label={ariaLabel}
+        data-no-swipe="true"
         className="no-scrollbar -mb-px flex items-center gap-1 overflow-x-auto"
       >
         {tabs.map((tab) => {
@@ -42,6 +51,9 @@ export function SegmentedTabs<T extends string>({
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                buttonRefs.current[tab.id] = el;
+              }}
               type="button"
               role="tab"
               aria-selected={active}
@@ -55,7 +67,9 @@ export function SegmentedTabs<T extends string>({
                   : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
               )}
             >
-              {tab.icon && <span className="hidden sm:inline-flex">{tab.icon}</span>}
+              {tab.icon && (
+                <span className="hidden sm:inline-flex">{tab.icon}</span>
+              )}
               <span>{tab.label}</span>
               {tab.count !== undefined && (
                 <span className="text-[11px] tabular-nums opacity-75 sm:text-[12px]">

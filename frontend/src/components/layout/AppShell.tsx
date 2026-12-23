@@ -361,9 +361,10 @@ export function AppShell({ children }: AppShellProps) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        {/* Mobile Header (clean 52px utilitarian bar: isotipo + CampSwitcher + conditional Offline + Search) */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/95 px-3 backdrop-blur-sm md:hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+        {/* Mobile Header (anchored at top:0, absorbing safe-area-inset-top as padding-top) */}
+        <header className="ios-header-safe flex flex-col justify-end border-b border-[var(--border)] px-3 md:hidden">
+          <div className="flex h-[52px] w-full items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <BrandLogo variant="compact" className="h-6 w-6 shrink-0" />
             <button
@@ -412,6 +413,7 @@ export function AppShell({ children }: AppShellProps) {
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
+          </div>
           </div>
         </header>
 
@@ -580,7 +582,7 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         {/* Page Container */}
-        <main className="pb-safe-main mx-auto w-full max-w-7xl flex-1 px-4 py-3 sm:px-6 md:py-5">
+        <main className="ios-main-bottom-space mx-auto w-full max-w-7xl flex-1 px-4 py-3 sm:px-6 md:py-5">
           {isOfflineSession && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-100">
               <div className="flex items-center gap-2">

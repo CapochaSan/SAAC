@@ -205,7 +205,7 @@ export function QuickEnrollSheet() {
               className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
               Fecha Nacimiento *
             </label>
@@ -214,7 +214,7 @@ export function QuickEnrollSheet() {
               required
               value={fechaNac}
               onChange={(e) => setFechaNac(e.target.value)}
-              className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+              className="ios-date-input h-11 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
             />
           </div>
         </div>

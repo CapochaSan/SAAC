@@ -8,8 +8,18 @@ import {
   LayoutGrid,
   List,
   Plus,
+  Search,
   Trophy,
 } from "lucide-react";
+import {
+  ActiveFilterChips,
+  FilterBottomSheet,
+  FilterTriggerButton,
+  type ActiveFilterChip,
+} from "@/components/mobile/FilterBottomSheet";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import {
   TEAM_COLOR_PRESETS,
   TeamColorPicker,
@@ -95,6 +105,12 @@ export function SubgroupsPage() {
     "ALL"
   );
   const [groupSearch, setGroupSearch] = useState("");
+  const [unifiedMobileQuery, setUnifiedMobileQuery] = useState("");
+  const [selectedGroupFilterName, setSelectedGroupFilterName] = useState("ALL");
+  const [mobileSubView, setMobileSubView] = useState<"unassigned" | "groups">(
+    "unassigned"
+  );
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"compact" | "expanded">("compact");
   const [searchQuery, setSearchQuery] = useState("");
   const [mutating, setMutating] = useState(false);
@@ -133,7 +149,7 @@ export function SubgroupsPage() {
   const { data: subgroupsData, isLoading: subgroupsLoading } =
     useSubgroupsQuery(activeEventId, tipoGrupo);
 
-  const { columns, unassigned, currentGroupByInscription } = useMemo(() => {
+  const { columns, allGroupNames, unassigned, currentGroupByInscription } = useMemo(() => {
     const serverGroups = subgroupsData?.grupos ?? [];
     const assignedIds = new Set<number>();
     const prevGroupMap = new Map<number, PreviousAssignmentSnapshot>();
@@ -185,7 +201,9 @@ export function SubgroupsPage() {
       });
     }
 
-    let cols = Array.from(colMap.values());
+    const allCols = Array.from(colMap.values());
+    const allGroupNamesList = allCols.map((c) => c.nombre_grupo);
+    let cols = allCols;
     if (sexFilter !== "ALL") {
       cols = cols.filter(
         (c) =>
@@ -194,9 +212,21 @@ export function SubgroupsPage() {
             c.members.some((m) => m.sexo === sexFilter))
       );
     }
-    const gq = groupSearch.trim().toLowerCase();
+    if (selectedGroupFilterName !== "ALL") {
+      cols = cols.filter((c) => c.nombre_grupo === selectedGroupFilterName);
+    }
+    const gq = (groupSearch.trim() || unifiedMobileQuery.trim()).toLowerCase();
     if (gq) {
-      cols = cols.filter((c) => c.nombre_grupo.toLowerCase().includes(gq));
+      cols = cols.filter(
+        (c) =>
+          c.nombre_grupo.toLowerCase().includes(gq) ||
+          (Boolean(unifiedMobileQuery.trim()) &&
+            c.members.some(
+              (m) =>
+                m.nombre_completo.toLowerCase().includes(gq) ||
+                m.dni.toLowerCase().includes(gq)
+            ))
+      );
     }
     if (groupFilter === "LIBRES") {
       cols = cols.filter(
@@ -221,6 +251,7 @@ export function SubgroupsPage() {
 
     return {
       columns: cols,
+      allGroupNames: allGroupNamesList,
       unassigned: unassignedList,
       currentGroupByInscription: prevGroupMap,
     };
@@ -229,9 +260,11 @@ export function SubgroupsPage() {
     enrollments,
     groupFilter,
     groupSearch,
+    selectedGroupFilterName,
     sexFilter,
     subgroupsData?.grupos,
     tipoGrupo,
+    unifiedMobileQuery,
   ]);
 
   // Keep emptied groups visible on the board so removing/moving the last member doesn't make the card disappear
@@ -627,9 +660,98 @@ export function SubgroupsPage() {
     }
   };
 
+  const DIMENSION_IDS = useMemo(
+    () => DIMENSIONS.map((d) => d.id),
+    []
+  );
+
+  useEffect(() => {
+    setSelectedGroupFilterName("ALL");
+  }, [tipoGrupo]);
+
+  const effectiveSearchQuery = unifiedMobileQuery || searchQuery;
+
+  const clearMobileFilters = () => {
+    setSexFilter("ALL");
+    setSelectedGroupFilterName("ALL");
+    setGroupFilter("ALL");
+    setViewMode("compact");
+  };
+
+  const mobileFilterChips: ActiveFilterChip[] = [
+    ...(sexFilter !== "ALL"
+      ? [
+          {
+            id: "sex",
+            label: `Sexo: ${sexFilter === "F" ? "Femenino" : "Masculino"}`,
+            onRemove: () => setSexFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(selectedGroupFilterName !== "ALL"
+      ? [
+          {
+            id: "grp",
+            label: selectedGroupFilterName,
+            onRemove: () => setSelectedGroupFilterName("ALL"),
+          },
+        ]
+      : []),
+    ...(groupFilter !== "ALL"
+      ? [
+          {
+            id: "occ",
+            label: groupFilter === "LIBRES" ? "Con libres" : "Llenos",
+            onRemove: () => setGroupFilter("ALL"),
+          },
+        ]
+      : []),
+    ...(viewMode === "expanded"
+      ? [
+          {
+            id: "dens",
+            label: "Vista expandida",
+            onRemove: () => setViewMode("compact"),
+          },
+        ]
+      : []),
+  ];
+
+  const newGroupLabel =
+    tipoGrupo === "HABITACION"
+      ? "Nuevo Dormitorio"
+      : tipoGrupo === "EQUIPO_COMPETICION"
+      ? "Nuevo Equipo"
+      : "Nuevo Grupo";
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-3.5 md:space-y-5">
+      <MobilePageHeader
+        title="Grupos"
+        primaryAction={
+          canEdit
+            ? {
+                label: "Nuevo",
+                icon: Plus,
+                onClick: () => setNewGroupOpen(true),
+              }
+            : undefined
+        }
+        overflowTitle="Acciones de Grupos"
+        overflowActions={[
+          {
+            id: "grp-export-pdf",
+            label: exportingPdf ? "Generando PDF..." : "Exportar PDF",
+            description: `Descargar listado de ${DIMENSIONS.find((d) => d.id === tipoGrupo)?.label.toLowerCase() ?? "grupos"}`,
+            icon: FileText,
+            tone: "terracotta",
+            disabled: exportingPdf || !activeEventId,
+            onClick: () => void handleExportTeamsPdf(),
+          },
+        ]}
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">
             Grupos
@@ -647,7 +769,7 @@ export function SubgroupsPage() {
             onClick={handleExportTeamsPdf}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 py-2 text-xs font-bold text-stone-800 transition hover:border-pine-500 disabled:opacity-60 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
           >
-            <FileText className="h-3.5 w-3.5 text-terracotta-500" />
+            <FileText className="h-3.5 w-3.5 text-terracotta-500" strokeWidth={1.75} />
             {exportingPdf ? "Generando..." : "Exportar PDF"}
           </button>
 
@@ -657,20 +779,173 @@ export function SubgroupsPage() {
               onClick={() => setNewGroupOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-pine-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-pine-700"
             >
-              <Plus className="h-3.5 w-3.5" />
-              Nuevo{" "}
-              {tipoGrupo === "HABITACION"
-                ? "Dormitorio"
-                : tipoGrupo === "EQUIPO_COMPETICION"
-                ? "Equipo"
-                : "Grupo"}
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {newGroupLabel}
             </button>
           )}
         </div>
       </div>
 
-      {/* Dimension tabs + Search + Sex filter */}
-      <Card className="space-y-3">
+      {/* Mobile: 1-row SegmentedTabs + compact 2-row search/filter/view */}
+      <div className="space-y-2.5 md:hidden">
+        <SegmentedTabs
+          ariaLabel="Categorías de grupos"
+          value={tipoGrupo}
+          onChange={setTipoGrupo}
+          tabs={DIMENSIONS.map((dim) => {
+            const Icon = dim.icon;
+            return {
+              id: dim.id,
+              label: dim.label,
+              icon: <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />,
+            };
+          })}
+        />
+
+        {/* Row 1: unified search + Filters sheet trigger */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              value={unifiedMobileQuery}
+              onChange={(e) => setUnifiedMobileQuery(e.target.value)}
+              placeholder="Buscar persona o grupo..."
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pl-9 pr-3 text-[15px] text-[var(--text)] outline-none focus:border-pine-500"
+            />
+          </div>
+          <FilterTriggerButton
+            activeCount={mobileFilterChips.length}
+            onClick={() => setMobileFiltersOpen(true)}
+          />
+        </div>
+
+        <ActiveFilterChips
+          chips={mobileFilterChips}
+          onClearAll={clearMobileFilters}
+        />
+
+        {/* Row 2: 2-option segmented pill */}
+        <div className="grid h-10 grid-cols-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
+          <button
+            type="button"
+            onClick={() => setMobileSubView("unassigned")}
+            className={cn(
+              "rounded-lg text-[13px] font-medium tabular-nums transition",
+              mobileSubView === "unassigned"
+                ? "bg-[var(--surface)] text-[var(--text)]"
+                : "text-[var(--text-muted)]"
+            )}
+          >
+            Sin Asignar ({unassigned.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileSubView("groups")}
+            className={cn(
+              "rounded-lg text-[13px] font-medium tabular-nums transition",
+              mobileSubView === "groups"
+                ? "bg-[var(--surface)] text-[var(--text)]"
+                : "text-[var(--text-muted)]"
+            )}
+          >
+            Grupos ({columns.length})
+          </button>
+        </div>
+
+        <FilterBottomSheet
+          open={mobileFiltersOpen}
+          onClose={() => setMobileFiltersOpen(false)}
+          title="Filtrar grupos"
+          resultCount={mobileSubView === "unassigned" ? unassigned.length : columns.length}
+          onClear={clearMobileFilters}
+        >
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Sexo
+            </label>
+            <select
+              value={sexFilter}
+              onChange={(e) => setSexFilter(e.target.value as "ALL" | Sexo)}
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todos</option>
+              <option value="F">Femenino (F)</option>
+              <option value="M">Masculino (M)</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Grupo específico
+            </label>
+            <select
+              value={selectedGroupFilterName}
+              onChange={(e) => setSelectedGroupFilterName(e.target.value)}
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todos los grupos</option>
+              {allGroupNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Ocupación
+            </label>
+            <select
+              value={groupFilter}
+              onChange={(e) =>
+                setGroupFilter(e.target.value as "ALL" | "LIBRES" | "LLENOS")
+              }
+              className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[15px] text-[var(--text)]"
+            >
+              <option value="ALL">Todos los grupos</option>
+              <option value="LIBRES">Con lugares libres</option>
+              <option value="LLENOS">Llenos</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Densidad de tarjetas
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setViewMode("compact")}
+                className={cn(
+                  "min-h-[44px] rounded-lg border text-[13px] font-medium transition",
+                  viewMode === "compact"
+                    ? "border-pine-600 bg-[var(--primary-soft)] text-pine-700 dark:text-pine-200"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                )}
+              >
+                Compacta
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("expanded")}
+                className={cn(
+                  "min-h-[44px] rounded-lg border text-[13px] font-medium transition",
+                  viewMode === "expanded"
+                    ? "border-pine-600 bg-[var(--primary-soft)] text-pine-700 dark:text-pine-200"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                )}
+              >
+                Expandida
+              </button>
+            </div>
+          </div>
+        </FilterBottomSheet>
+      </div>
+
+      {/* Desktop Dimension tabs + Search + Sex filter */}
+      <Card className="hidden space-y-3 md:block">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
             {DIMENSIONS.map((dim) => {
@@ -785,24 +1060,31 @@ export function SubgroupsPage() {
         </div>
       </Card>
 
-      {/* Drag & Drop + Multi-Select + Quick Move/Remove Board */}
-      {(subgroupsLoading || enrollmentsLoading) && !subgroupsData ? (
-        <PageListSkeleton rows={6} withStats={false} />
-      ) : (
-        <DragDropBoard
-          tipoGrupo={tipoGrupo}
-          unassigned={unassigned}
-          columns={columns}
-          canEdit={canEdit}
-          searchQuery={searchQuery}
-          viewMode={viewMode}
-          isBusy={mutating}
-          onAssignMembers={handleAssignMembers}
-          onRemoveMembers={handleRemoveMembers}
-          onToggleCaptain={handleToggleCaptain}
-          onRenameTeam={handleOpenRenameTeam}
-        />
-      )}
+      {/* Drag & Drop + Multi-Select + Quick Move/Remove Board (Swipeable across dimensions on mobile) */}
+      <SwipeableTabPanel
+        tabs={DIMENSION_IDS}
+        activeTab={tipoGrupo}
+        onChange={setTipoGrupo}
+      >
+        {(subgroupsLoading || enrollmentsLoading) && !subgroupsData ? (
+          <PageListSkeleton rows={6} withStats={false} />
+        ) : (
+          <DragDropBoard
+            tipoGrupo={tipoGrupo}
+            unassigned={unassigned}
+            columns={columns}
+            canEdit={canEdit}
+            searchQuery={effectiveSearchQuery}
+            viewMode={viewMode}
+            mobileSubView={mobileSubView}
+            isBusy={mutating}
+            onAssignMembers={handleAssignMembers}
+            onRemoveMembers={handleRemoveMembers}
+            onToggleCaptain={handleToggleCaptain}
+            onRenameTeam={handleOpenRenameTeam}
+          />
+        )}
+      </SwipeableTabPanel>
 
       {/* Rename & Customize Group BottomSheet (works for ALL 4 dimensions!) */}
       <BottomSheet

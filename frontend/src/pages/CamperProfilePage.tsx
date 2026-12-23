@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -81,11 +81,16 @@ export function CamperProfilePage({
   const roles = useEffectiveRoles();
   const canEditFinance = canAccessFinance(roles);
   const canReadHealth = canAccessHealth(roles);
-  const { openQuickMedical, openQuickPayment } = useAppStore();
+  const { openQuickMedical, openQuickPayment, activeCamperInitialTab } =
+    useAppStore();
   const showSnackbar = useSnackbarStore((s) => s.show);
 
-  const [tab, setTab] = useState<ProfileTab>("datos");
+  const [tab, setTab] = useState<ProfileTab>(activeCamperInitialTab ?? "datos");
   const [openReceiptId, setOpenReceiptId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setTab(activeCamperInitialTab ?? "datos");
+  }, [enrollmentId, activeCamperInitialTab]);
 
   const { data: statement, isLoading: statementLoading } =
     useAccountStatementQuery(tab === "cuenta" ? enrollmentId : null);

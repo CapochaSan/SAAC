@@ -5,7 +5,6 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
-  Calendar,
   CheckCircle2,
   Copy,
   DollarSign,
@@ -21,6 +20,9 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
+import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -320,9 +322,69 @@ export function EventSettingsPage() {
   const exactNameMatch =
     currentEvent !== null && confirmName.trim() === currentEvent.nombre.trim();
 
+  const handleCopyWhatsAppInfo = async () => {
+    if (!currentEvent) return;
+    const mapsLink =
+      ubicacionUrl.trim() ||
+      (coordenadas.trim()
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+            coordenadas.trim()
+          )}`
+        : "");
+    const ambito = esGeneralIglesia
+      ? "Campamento General · Iglesia Río de Vida (Río II)"
+      : `Ministerio: ${ministerioNombre || "Iglesia Río de Vida (Río II)"}`;
+    const lines = [
+      `*${nombre || currentEvent.nombre}*`,
+      ambito,
+      `Fechas: ${formatDateAR(fechaInicio)} al ${formatDateAR(fechaFin)}`,
+      ubicacion ? `Lugar: ${ubicacion}` : "",
+      mapsLink ? `Cómo llegar: ${mapsLink}` : "",
+      costoBase ? `Tarifa Acampante: ${formatARS(Number(costoBase))}` : "",
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      showSnackbar({
+        message: "Info del campamento copiada para WhatsApp.",
+        tone: "success",
+      });
+    } catch {
+      showSnackbar({
+        message: "No se pudo copiar al portapapeles.",
+        tone: "error",
+      });
+    }
+  };
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4 md:space-y-5">
+      <MobilePageHeader
+        title="Config. Campamento"
+        overflowTitle="Acciones del campamento"
+        overflowActions={
+          currentEvent
+            ? [
+                {
+                  id: "cfg-team",
+                  label: "Gestionar Equipo",
+                  description: "Invitar o editar colaboradores",
+                  icon: Users,
+                  tone: "pine",
+                  onClick: () => setCollaboratorsOpen(true),
+                },
+                {
+                  id: "cfg-wa",
+                  label: "Copiar info para WhatsApp",
+                  description: "Fechas, predio, Maps y tarifa",
+                  icon: Copy,
+                  onClick: () => void handleCopyWhatsAppInfo(),
+                },
+              ]
+            : undefined
+        }
+      />
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -330,7 +392,7 @@ export function EventSettingsPage() {
             className="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-surface-light text-stone-600 transition hover:text-stone-900 dark:border-stone-800 dark:bg-surface-dark dark:text-stone-300"
             aria-label="Volver al inicio"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
           </button>
           <div>
             <div className="flex items-center gap-2">
@@ -360,7 +422,7 @@ export function EventSettingsPage() {
                   onClick={() => setSamiModalOpen(true)}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
                 >
-                  <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  <Download className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
                   Importar desde SAMI
                 </button>
                 <button
@@ -368,7 +430,7 @@ export function EventSettingsPage() {
                   onClick={() => setSendSamiModalOpen(true)}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
                 >
-                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
+                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
                   Sincronizar con SAMI
                 </button>
               </>
@@ -378,7 +440,7 @@ export function EventSettingsPage() {
               onClick={() => setCollaboratorsOpen(true)}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-light px-3.5 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-dark dark:text-stone-100"
             >
-              <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              <Users className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
               Gestionar Equipo
             </button>
           </div>
@@ -392,47 +454,35 @@ export function EventSettingsPage() {
         </Card>
       ) : (
         <>
-          {/* Sub-section Tabs */}
-          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-1 dark:border-stone-800 dark:bg-surface-darkSubtle">
-            {(
-              [
-                { id: "general", label: "General" },
-                {
-                  id: "importacion",
-                  label: "Importación y Sincronización",
-                },
-                { id: "peligro", label: "Zona de Peligro" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSettingsTab(tab.id)}
-                className={cn(
-                  "flex-1 rounded-lg px-3 py-2 text-xs font-bold transition sm:flex-none",
-                  settingsTab === tab.id
-                    ? tab.id === "peligro"
-                      ? "bg-red-600 text-white"
-                      : "bg-surface-light text-stone-900 shadow-sm dark:bg-surface-dark dark:text-stone-100"
-                    : "text-stone-500 hover:text-stone-800 dark:text-stone-400"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {/* Single-row underline tabs */}
+          <SegmentedTabs
+            ariaLabel="Secciones de configuración del campamento"
+            value={settingsTab}
+            onChange={setSettingsTab}
+            tabs={[
+              { id: "general", label: "General" },
+              { id: "importacion", label: "Importación y Sync" },
+              { id: "peligro", label: "Zona de Peligro", tone: "terracotta" },
+            ]}
+          />
 
+          <SwipeableTabPanel
+            tabs={["general", "importacion", "peligro"] as const}
+            activeTab={settingsTab}
+            onChange={setSettingsTab}
+          >
           {settingsTab === "general" && (
-          <Card className="p-5">
-            <h3 className="mb-4 flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-              <Tent className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-              Datos Generales del Campamento
-            </h3>
+          <Card className="overflow-hidden p-4 md:p-5">
+            <form onSubmit={handleSaveGeneral} className="space-y-5">
+              {/* Section 1: Identidad y Fechas */}
+              <section className="space-y-3">
+                <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <Tent className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Identidad y Fechas
+                </h3>
 
-            <form onSubmit={handleSaveGeneral} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
                     Nombre del Campamento *
                   </label>
                   <input
@@ -442,252 +492,231 @@ export function EventSettingsPage() {
                     maxLength={150}
                     value={nombre}
                     onChange={(e) => setNombre(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle px-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                    className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
                   />
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Ubicación / Predio
-                  </label>
-                  <div className="relative">
-                    <MapPin className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
-                    <input
-                      type="text"
-                      maxLength={255}
-                      value={ubicacion}
-                      onChange={(e) => setUbicacion(e.target.value)}
-                      placeholder="Ej. Predio El Bosque, Córdoba"
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Fecha de Inicio *
-                  </label>
-                  <div className="relative">
-                    <Calendar className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                      Fecha de Inicio *
+                    </label>
                     <input
                       type="date"
                       required
                       value={fechaInicio}
                       onChange={(e) => setFechaInicio(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                      className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
                     />
                   </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Fecha de Fin *
-                  </label>
-                  <div className="relative">
-                    <Calendar className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                      Fecha de Fin *
+                    </label>
                     <input
                       type="date"
                       required
                       min={fechaInicio}
                       value={fechaFin}
                       onChange={(e) => setFechaFin(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                      className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
                     />
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Tarifa Base Acampante (ARS) *
-                  </label>
-                  <div className="relative">
-                    <DollarSign className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
-                    <input
-                      type="number"
-                      required
-                      min="0"
-                      step="0.01"
-                      value={costoBase}
-                      onChange={(e) => setCostoBase(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-                    />
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-3.5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-semibold text-[var(--text)]">
+                        Ámbito del Campamento
+                      </p>
+                      <p className="text-[12px] text-[var(--text-muted)]">
+                        Definí si es un retiro general de la iglesia o de un ministerio.
+                      </p>
+                    </div>
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--text)] sm:min-h-0">
+                      <input
+                        type="checkbox"
+                        checked={esGeneralIglesia}
+                        onChange={(e) => setEsGeneralIglesia(e.target.checked)}
+                        className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+                      />
+                      Retiro General de la Iglesia
+                    </label>
                   </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Tarifa Profe (opcional)
-                  </label>
-                  <div className="relative">
-                    <DollarSign className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={costoProfe}
-                      onChange={(e) => setCostoProfe(e.target.value)}
-                      placeholder="Por defecto 50%"
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Link de Google Maps (opcional)
-                  </label>
-                  <div className="relative">
-                    <Link2 className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
-                    <input
-                      type="url"
-                      maxLength={500}
-                      value={ubicacionUrl}
-                      onChange={(e) => setUbicacionUrl(e.target.value)}
-                      placeholder="https://maps.google.com/..."
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-                    />
-                  </div>
+                  {!esGeneralIglesia && (
+                    <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
+                          Ministerio (desde SAMI o manual)
+                        </label>
+                        {samiMinisterios.length > 0 ? (
+                          <select
+                            value={ministerioId}
+                            onChange={(e) => {
+                              const selectedId = e.target.value;
+                              setMinisterioId(selectedId);
+                              const found = samiMinisterios.find(
+                                (m) => m.id === selectedId
+                              );
+                              if (found) setMinisterioNombre(found.nombre);
+                            }}
+                            className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text)] md:h-10 md:rounded-xl md:text-xs"
+                          >
+                            <option value="">Seleccionar ministerio...</option>
+                            {samiMinisterios.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={ministerioNombre}
+                            onChange={(e) => setMinisterioNombre(e.target.value)}
+                            placeholder="Ej. Adolescentes, Jóvenes, Varones..."
+                            className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text)] md:h-10 md:rounded-xl md:text-xs"
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-end">
+                        <button
+                          type="button"
+                          onClick={() => setCollaboratorsOpen(true)}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-pine-700 transition hover:border-pine-500 dark:text-pine-300 md:min-h-0 md:h-10 md:w-auto md:rounded-xl"
+                        >
+                          <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Vincular líderes al equipo
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                    Coordenadas GPS (opcional)
+              </section>
+
+              {/* Section 2: Ubicación y WhatsApp */}
+              <section className="space-y-3 border-t border-[var(--border)] pt-5">
+                <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <MapPin className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Ubicación y WhatsApp
+                </h3>
+
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                    Ubicación / Predio
                   </label>
                   <div className="relative">
-                    <Globe className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
+                    <MapPin className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
                     <input
                       type="text"
-                      maxLength={100}
-                      value={coordenadas}
-                      onChange={(e) => setCoordenadas(e.target.value)}
-                      placeholder="-31.6512, -63.8991"
-                      className="h-11 w-full rounded-xl border border-stone-200 bg-surface-subtle pl-10 pr-3 text-sm text-stone-900 focus:border-pine-500 focus:bg-surface-light focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                      maxLength={255}
+                      value={ubicacion}
+                      onChange={(e) => setUbicacion(e.target.value)}
+                      placeholder="Ej. Predio El Bosque, Córdoba"
+                      className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] pl-10 pr-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
                     />
                   </div>
                 </div>
-              </div>
 
-              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/60 p-3.5 dark:border-stone-800 dark:bg-surface-darkSubtle">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-stone-800 dark:text-stone-200">
-                      Ámbito del Campamento
-                    </p>
-                    <p className="text-[11px] text-stone-500">
-                      Definí si es un retiro general de toda la iglesia o pertenece a un ministerio.
-                    </p>
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                      Link de Google Maps (opcional)
+                    </label>
+                    <div className="relative">
+                      <Link2 className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
+                      <input
+                        type="url"
+                        maxLength={500}
+                        value={ubicacionUrl}
+                        onChange={(e) => setUbicacionUrl(e.target.value)}
+                        placeholder="https://maps.google.com/..."
+                        className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] pl-10 pr-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
+                      />
+                    </div>
                   </div>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-stone-800 dark:text-stone-200">
-                    <input
-                      type="checkbox"
-                      checked={esGeneralIglesia}
-                      onChange={(e) => setEsGeneralIglesia(e.target.checked)}
-                      className="h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
-                    />
-                    Campamento General de la Iglesia (Retiro)
-                  </label>
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                      Coordenadas GPS (opcional)
+                    </label>
+                    <div className="relative">
+                      <Globe className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={coordenadas}
+                        onChange={(e) => setCoordenadas(e.target.value)}
+                        placeholder="-31.6512, -63.8991"
+                        className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] pl-10 pr-3 text-[15px] tabular-nums text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                {!esGeneralIglesia && (
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-stone-600 dark:text-stone-300">
-                        Ministerio (desde SAMI o manual)
-                      </label>
-                      {samiMinisterios.length > 0 ? (
-                        <select
-                          value={ministerioId}
-                          onChange={(e) => {
-                            const selectedId = e.target.value;
-                            setMinisterioId(selectedId);
-                            const found = samiMinisterios.find(
-                              (m) => m.id === selectedId
-                            );
-                            if (found) setMinisterioNombre(found.nombre);
-                          }}
-                          className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
-                        >
-                          <option value="">Seleccionar ministerio...</option>
-                          {samiMinisterios.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.nombre}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          value={ministerioNombre}
-                          onChange={(e) => setMinisterioNombre(e.target.value)}
-                          placeholder="Ej. Adolescentes, Jóvenes, Varones..."
-                          className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
-                        />
-                      )}
-                    </div>
-                    <div className="flex items-end">
-                      <button
-                        type="button"
-                        onClick={() => setCollaboratorsOpen(true)}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-pine-300 bg-white px-3 text-xs font-bold text-pine-700 transition hover:bg-pine-50 dark:border-pine-800 dark:bg-stone-900 dark:text-pine-300"
-                      >
-                        <Users className="h-3.5 w-3.5" />
-                        Invitar / vincular líderes al equipo
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={async () => {
-                    const mapsLink =
-                      ubicacionUrl.trim() ||
-                      (coordenadas.trim()
-                        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                            coordenadas.trim()
-                          )}`
-                        : "");
-                    const ambito = esGeneralIglesia
-                      ? "Campamento General · Iglesia Río de Vida (Río II)"
-                      : `Ministerio: ${ministerioNombre || "Iglesia Río de Vida (Río II)"}`;
-                    const lines = [
-                      `🏕️ *${nombre || currentEvent.nombre}*`,
-                      ambito,
-                      `📅 *Fechas:* ${formatDateAR(fechaInicio)} al ${formatDateAR(fechaFin)}`,
-                      ubicacion ? `📍 *Lugar:* ${ubicacion}` : "",
-                      mapsLink ? `🗺️ *Cómo llegar:* ${mapsLink}` : "",
-                      costoBase
-                        ? `💳 *Tarifa Acampante:* ${formatARS(Number(costoBase))}`
-                        : "",
-                    ].filter(Boolean);
-                    try {
-                      await navigator.clipboard.writeText(lines.join("\n"));
-                      showSnackbar({
-                        message: "Info del campamento copiada para WhatsApp.",
-                        tone: "success",
-                      });
-                    } catch {
-                      showSnackbar({
-                        message: "No se pudo copiar al portapapeles.",
-                        tone: "error",
-                      });
-                    }
-                  }}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-stone-200 bg-surface-subtle px-4 text-xs font-bold text-stone-800 transition hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                  onClick={() => void handleCopyWhatsAppInfo()}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--text)] transition hover:border-pine-500 md:w-auto md:rounded-xl"
                 >
-                  <Copy className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+                  <Copy className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
                   Copiar info para WhatsApp
                 </button>
+              </section>
+
+              {/* Section 3: Tarifas base */}
+              <section className="space-y-3 border-t border-[var(--border)] pt-5">
+                <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  <DollarSign className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Tarifas base
+                </h3>
+
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                      Tarifa Base Acampante (ARS) *
+                    </label>
+                    <div className="relative">
+                      <DollarSign className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
+                      <input
+                        type="number"
+                        required
+                        min="0"
+                        step="0.01"
+                        value={costoBase}
+                        onChange={(e) => setCostoBase(e.target.value)}
+                        className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] pl-10 pr-3 text-[15px] tabular-nums text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
+                      Tarifa Profe (opcional)
+                    </label>
+                    <div className="relative">
+                      <DollarSign className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={costoProfe}
+                        onChange={(e) => setCostoProfe(e.target.value)}
+                        placeholder="Por defecto 50%"
+                        className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] pl-10 pr-3 text-[15px] tabular-nums text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:rounded-xl md:text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div className="flex justify-end border-t border-[var(--border)] pt-4">
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-pine-600 px-5 text-xs font-bold text-white transition hover:bg-pine-700 disabled:opacity-60"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-pine-600 px-5 text-sm font-semibold text-white transition hover:bg-pine-700 disabled:opacity-60 md:min-h-[44px] md:w-auto md:text-xs md:font-bold"
                 >
-                  <Save className="h-4 w-4" />
+                  <Save className="h-4 w-4" strokeWidth={1.75} />
                   {saving ? "Guardando..." : "Guardar Cambios"}
                 </button>
               </div>
@@ -696,50 +725,120 @@ export function EventSettingsPage() {
           )}
 
           {settingsTab === "importacion" && (
-          <Card className="p-5">
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                  <FileSpreadsheet className="h-4 w-4 text-pine-600 dark:text-pine-400" />
-                  Importar Datos desde Excel (.xlsx / .csv)
-                </h3>
-                <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                  Deduplica por DNI e importa automáticamente Padrón/Seguro,
-                  Cuentas Corrientes (Entregó, Ventas, Ofrendas), Colectivo
-                  Ida/Vuelta, Equipos con Capitanes y Fichas Médicas.
-                </p>
-              </div>
-              {canManageSami && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSamiModalOpen(true)}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
-                  >
-                    <Download className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
-                    Importar desde SAMI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSendSamiModalOpen(true)}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
-                  >
-                    <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
-                    Sincronizar con SAMI
-                  </button>
-                  <button
-                    type="button"
-                    disabled={registeringParticipations}
-                    onClick={handleRegisterSamiParticipations}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" />
-                    {registeringParticipations
-                      ? "Registrando en SAMI..."
-                      : "Registrar participación en SAMI"}
-                  </button>
+          <div className="space-y-4">
+          {canManageSami && (
+            <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-pine-700 dark:text-pine-300">
+                    <Download className="h-4 w-4" strokeWidth={1.75} />
+                  </span>
+                  <div>
+                    <h3 className="text-[14px] font-semibold text-[var(--text)]">
+                      Importar desde SAMI
+                    </h3>
+                    <p className="text-[12px] text-[var(--text-muted)]">
+                      Traé participantes desde la base de la iglesia con filtros por edad, sexo y ministerio.
+                    </p>
+                  </div>
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setSamiModalOpen(true)}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--text)] transition hover:border-pine-500 sm:w-auto md:rounded-xl"
+                >
+                  <Download className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Importar desde SAMI
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-pine-700 dark:text-pine-300">
+                    <Send className="h-4 w-4" strokeWidth={1.75} />
+                  </span>
+                  <div>
+                    <h3 className="text-[14px] font-semibold text-[var(--text)]">
+                      Sincronizar con SAMI
+                    </h3>
+                    <p className="text-[12px] text-[var(--text-muted)]">
+                      Vinculá existentes para completar DNI o creá visitantes nuevos sin duplicados.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSendSamiModalOpen(true)}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--text)] transition hover:border-pine-500 sm:w-auto md:rounded-xl"
+                >
+                  <Send className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Sincronizar con SAMI
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-pine-700 dark:text-pine-300">
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
+                  </span>
+                  <div>
+                    <h3 className="text-[14px] font-semibold text-[var(--text)]">
+                      Registrar participación en SAMI
+                    </h3>
+                    <p className="text-[12px] text-[var(--text-muted)]">
+                      Guardá en el historial de cada persona vinculada su participación en este campamento.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={registeringParticipations}
+                  onClick={handleRegisterSamiParticipations}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--text)] transition hover:border-pine-500 disabled:opacity-60 sm:w-auto md:rounded-xl"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  {registeringParticipations
+                    ? "Registrando..."
+                    : "Registrar participación"}
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-pine-700 dark:text-pine-300">
+                    <Users className="h-4 w-4" strokeWidth={1.75} />
+                  </span>
+                  <div>
+                    <h3 className="text-[14px] font-semibold text-[var(--text)]">
+                      Gestionar Equipo
+                    </h3>
+                    <p className="text-[12px] text-[var(--text-muted)]">
+                      Administrá quiénes tienen acceso operativo a este campamento.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCollaboratorsOpen(true)}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--text)] transition hover:border-pine-500 sm:w-auto md:rounded-xl"
+                >
+                  <Users className="h-3.5 w-3.5 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                  Gestionar Equipo
+                </button>
+              </div>
+            </div>
+          )}
+
+          <Card className="p-4 md:p-5">
+            <div className="mb-3">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+                <FileSpreadsheet className="h-4 w-4 text-pine-600 dark:text-pine-400" strokeWidth={1.75} />
+                Importar Datos desde Excel (.xlsx / .csv)
+              </h3>
+              <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                Deduplica por DNI e importa automáticamente Padrón/Seguro,
+                Cuentas Corrientes, Colectivo, Equipos y Fichas Médicas.
+              </p>
             </div>
 
             <div
@@ -833,12 +932,13 @@ export function EventSettingsPage() {
               </button>
             </div>
           </Card>
+          </div>
           )}
 
           {settingsTab === "peligro" && (
-          <>
+          <div className="space-y-4">
           {/* Archive / Restore Card */}
-          <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between md:p-5">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
                 {archived ? (
@@ -881,7 +981,7 @@ export function EventSettingsPage() {
           </Card>
 
           {/* Danger Zone: Permanent Delete with Exact Name Confirmation */}
-          <Card className="border-red-200 p-5 dark:border-red-900/70">
+          <Card className="border-red-500/30 bg-red-500/[0.03] p-4 md:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-extrabold text-red-700 dark:text-red-400">
@@ -907,8 +1007,9 @@ export function EventSettingsPage() {
               </button>
             </div>
           </Card>
-          </>
+          </div>
           )}
+          </SwipeableTabPanel>
         </>
       )}
 

@@ -166,13 +166,10 @@ export function App() {
     }
 
     const themeHex = activeTheme.themeColor;
-    let meta = document.querySelector<HTMLMetaElement>(
-      'meta[name="theme-color"][data-dynamic="true"]'
-    );
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement("meta");
       meta.name = "theme-color";
-      meta.setAttribute("data-dynamic", "true");
       document.head.appendChild(meta);
     }
     meta.content = themeHex;

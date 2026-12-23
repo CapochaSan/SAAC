@@ -31,6 +31,7 @@ import { CompactStatRow } from "@/components/mobile/CompactStatRow";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
 import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import { EXPENSE_CATEGORIES } from "@/components/modals/QuickExpenseSheet";
 import { CamperInstallmentSection } from "@/components/finance/CamperInstallmentSection";
 import { BottomSheet } from "@/components/ui/BottomSheet";
@@ -676,6 +677,17 @@ export function FinancePage() {
         />
       )}
 
+      <SwipeableTabPanel
+        tabs={
+          isFinanceAdmin
+            ? (["resumen", "cuentas", "cuotas", "egresos"] as const)
+            : (["cuentas"] as const)
+        }
+        activeTab={financeTab}
+        onChange={setFinanceTab}
+        enabled={isFinanceAdmin}
+        className="space-y-4"
+      >
       {/* TAB 1: RESUMEN */}
       {isFinanceAdmin && financeTab === "resumen" && (
         <div className="space-y-4">
@@ -996,67 +1008,71 @@ export function FinancePage() {
 
             <form
               onSubmit={handleCreateTemplate}
-              className="space-y-3 rounded-2xl border border-stone-200 p-4 dark:border-stone-800"
+              className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
             >
-              <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                Nueva Plantilla
-              </h4>
-              <div className="flex flex-wrap items-center gap-3">
-                <input
-                  type="text"
-                  required
-                  value={tplNombre}
-                  onChange={(e) => setTplNombre(e.target.value)}
-                  placeholder="Nombre (ej. Plan 3 Cuotas)"
-                  className="h-9 min-w-[200px] flex-1 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
-                />
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-700 dark:text-stone-300">
+              {/* Block A: Name & default */}
+              <div className="space-y-3 p-4">
+                <h4 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Nueva Plantilla
+                </h4>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   <input
-                    type="checkbox"
-                    checked={tplEsDefault}
-                    onChange={(e) => setTplEsDefault(e.target.checked)}
-                    className="h-4 w-4 rounded border-stone-300 text-pine-600"
+                    type="text"
+                    required
+                    value={tplNombre}
+                    onChange={(e) => setTplNombre(e.target.value)}
+                    placeholder="Nombre (ej. Plan 3 Cuotas)"
+                    className="h-11 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:h-10 md:rounded-xl md:text-sm"
                   />
-                  Usar como plan por defecto
-                </label>
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--text)] sm:min-h-0">
+                    <input
+                      type="checkbox"
+                      checked={tplEsDefault}
+                      onChange={(e) => setTplEsDefault(e.target.checked)}
+                      className="h-4 w-4 rounded border-stone-300 text-pine-600"
+                    />
+                    Usar como plan sugerido
+                  </label>
+                </div>
               </div>
 
-              <div className="rounded-xl border border-stone-200/80 bg-surface-subtle/60 p-3 dark:border-stone-800 dark:bg-surface-darkSubtle">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:text-stone-300">
+              {/* Block B: Flattened Quick Generator */}
+              <div className="space-y-3 bg-[var(--surface-subtle)]/50 p-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                     Generador rápido de cuotas
                   </span>
-                  <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-[11px] font-semibold dark:border-stone-700 dark:bg-stone-900">
+                  <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px] font-semibold sm:inline-flex">
                     <button
                       type="button"
                       onClick={() => setGenMode("fixed")}
                       className={cn(
-                        "rounded-md px-2 py-1 transition",
+                        "min-h-[36px] rounded-md px-2.5 py-1 transition sm:min-h-0",
                         genMode === "fixed"
                           ? "bg-pine-600 text-white"
-                          : "text-stone-600 dark:text-stone-300"
+                          : "text-[var(--text-muted)]"
                       )}
                     >
-                      Monto fijo por cuota
+                      Monto fijo
                     </button>
                     <button
                       type="button"
                       onClick={() => setGenMode("percent")}
                       className={cn(
-                        "rounded-md px-2 py-1 transition",
+                        "min-h-[36px] rounded-md px-2.5 py-1 transition sm:min-h-0",
                         genMode === "percent"
                           ? "bg-pine-600 text-white"
-                          : "text-stone-600 dark:text-stone-300"
+                          : "text-[var(--text-muted)]"
                       )}
                     >
-                      Total + % recargo/desc.
+                      Total + %
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <div>
-                    <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div className="min-w-0">
+                    <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                       Cant. cuotas
                     </label>
                     <input
@@ -1065,12 +1081,12 @@ export function FinancePage() {
                       max="24"
                       value={genCount}
                       onChange={(e) => setGenCount(e.target.value)}
-                      className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                      className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] tabular-nums text-[var(--text)] md:h-9 md:text-xs"
                     />
                   </div>
                   {genMode === "fixed" ? (
-                    <div className="sm:col-span-2">
-                      <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                    <div className="min-w-0 sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                         Precio por cuota (ARS)
                       </label>
                       <input
@@ -1080,13 +1096,13 @@ export function FinancePage() {
                         value={genFixedAmount}
                         onChange={(e) => setGenFixedAmount(e.target.value)}
                         placeholder="Ej. 35000"
-                        className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                        className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] tabular-nums text-[var(--text)] md:h-9 md:text-xs"
                       />
                     </div>
                   ) : (
                     <>
-                      <div>
-                        <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                           Monto base (ARS)
                         </label>
                         <input
@@ -1096,11 +1112,11 @@ export function FinancePage() {
                           value={genBaseTotal}
                           onChange={(e) => setGenBaseTotal(e.target.value)}
                           placeholder="Ej. 120000"
-                          className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                          className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] tabular-nums text-[var(--text)] md:h-9 md:text-xs"
                         />
                       </div>
-                      <div>
-                        <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                           Recargo / Desc. (%)
                         </label>
                         <input
@@ -1109,20 +1125,20 @@ export function FinancePage() {
                           value={genPercent}
                           onChange={(e) => setGenPercent(e.target.value)}
                           placeholder="Ej. 10 o -5"
-                          className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                          className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] tabular-nums text-[var(--text)] md:h-9 md:text-xs"
                         />
                       </div>
                     </>
                   )}
-                  <div>
-                    <label className="mb-0.5 block text-[10px] font-semibold text-stone-500">
+                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                    <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                       1° vencimiento
                     </label>
                     <input
                       type="date"
                       value={genFirstDate}
                       onChange={(e) => setGenFirstDate(e.target.value)}
-                      className="h-8 w-full rounded-lg border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
+                      className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text)] md:min-h-[36px] md:h-9 md:text-xs"
                     />
                   </div>
                   <div className="col-span-2 flex items-end sm:col-span-1">
@@ -1166,7 +1182,7 @@ export function FinancePage() {
                         });
                         setTplCuotas(rows);
                       }}
-                      className="h-8 w-full rounded-lg bg-pine-600 px-2.5 text-[11px] font-bold text-white hover:bg-pine-700"
+                      className="min-h-[44px] w-full rounded-lg bg-pine-600 px-3 text-xs font-semibold text-white hover:bg-pine-700 md:min-h-0 md:h-9"
                     >
                       Generar cuotas
                     </button>
@@ -1174,71 +1190,109 @@ export function FinancePage() {
                 </div>
               </div>
 
-              <div className="space-y-2">
+              {/* Block C: Editable Installment Rows */}
+              <div className="divide-y divide-[var(--border)]">
                 {tplCuotas.map((c, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-12 items-center gap-2"
+                    className="space-y-2.5 p-4 md:grid md:grid-cols-[1fr_140px_160px_44px] md:items-end md:gap-2.5 md:space-y-0 md:py-3"
                   >
-                    <input
-                      type="text"
-                      required
-                      value={c.nombre}
-                      onChange={(e) =>
-                        setTplCuotas((prev) =>
-                          prev.map((row, i) =>
-                            i === idx ? { ...row, nombre: e.target.value } : row
+                    <div className="flex items-end gap-2 md:block">
+                      <div className="min-w-0 flex-1">
+                        <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)] md:hidden">
+                          Nombre cuota
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={c.nombre}
+                          onChange={(e) =>
+                            setTplCuotas((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, nombre: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          placeholder="Nombre cuota"
+                          className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[14px] text-[var(--text)] md:h-9 md:bg-[var(--surface)] md:text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTplCuotas((prev) =>
+                            prev.filter((_, i) => i !== idx)
                           )
-                        )
-                      }
-                      placeholder="Nombre cuota"
-                      className="col-span-5 h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
-                    />
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.01"
-                      required
-                      value={c.monto}
-                      onChange={(e) =>
-                        setTplCuotas((prev) =>
-                          prev.map((row, i) =>
-                            i === idx ? { ...row, monto: e.target.value } : row
-                          )
-                        )
-                      }
-                      placeholder="Monto ARS"
-                      className="col-span-3 h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
-                    />
-                    <input
-                      type="date"
-                      required
-                      value={c.fecha_vencimiento}
-                      onChange={(e) =>
-                        setTplCuotas((prev) =>
-                          prev.map((row, i) =>
-                            i === idx
-                              ? { ...row, fecha_vencimiento: e.target.value }
-                              : row
-                          )
-                        )
-                      }
-                      className="col-span-3 h-9 rounded-xl border border-stone-200 bg-white px-2 text-xs dark:border-stone-700 dark:bg-stone-900"
-                    />
+                        }
+                        aria-label={`Eliminar ${c.nombre || "cuota"}`}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] hover:text-red-600 md:hidden"
+                      >
+                        <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                    <div className="grid min-w-0 grid-cols-2 gap-2.5 md:contents">
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)] md:hidden">
+                          Monto (ARS)
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          required
+                          value={c.monto}
+                          onChange={(e) =>
+                            setTplCuotas((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, monto: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          placeholder="Monto ARS"
+                          className="h-11 w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[14px] tabular-nums text-[var(--text)] md:h-9 md:bg-[var(--surface)] md:text-xs"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)] md:hidden">
+                          Vencimiento
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={c.fecha_vencimiento}
+                          onChange={(e) =>
+                            setTplCuotas((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? { ...row, fecha_vencimiento: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[14px] text-[var(--text)] md:min-h-[36px] md:h-9 md:bg-[var(--surface)] md:text-xs"
+                        />
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() =>
                         setTplCuotas((prev) => prev.filter((_, i) => i !== idx))
                       }
-                      className="col-span-1 flex h-9 items-center justify-center text-stone-400 hover:text-red-600"
+                      aria-label={`Eliminar ${c.nombre || "cuota"}`}
+                      className="hidden h-9 w-[44px] items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-red-600 md:flex"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4" strokeWidth={1.75} />
                     </button>
                   </div>
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Footer actions */}
+              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
@@ -1252,9 +1306,9 @@ export function FinancePage() {
                         },
                       ])
                     }
-                    className="inline-flex items-center gap-1 text-xs font-bold text-pine-700 hover:underline dark:text-pine-300"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-pine-700 hover:underline dark:text-pine-300 sm:min-h-0"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                     Agregar cuota
                   </button>
                   {tplCuotas.length > 1 && (
@@ -1276,7 +1330,7 @@ export function FinancePage() {
                           prev.map((row) => ({ ...row, monto: firstValid }))
                         );
                       }}
-                      className="text-xs font-semibold text-stone-600 hover:text-pine-700 hover:underline dark:text-stone-400 dark:hover:text-pine-300"
+                      className="min-h-[44px] text-xs font-medium text-[var(--text-muted)] hover:text-pine-700 hover:underline dark:hover:text-pine-300 sm:min-h-0"
                     >
                       Aplicar mismo monto a todas
                     </button>
@@ -1285,7 +1339,7 @@ export function FinancePage() {
                 <button
                   type="submit"
                   disabled={savingTemplate}
-                  className="h-9 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white hover:bg-pine-700 disabled:opacity-50"
+                  className="min-h-[44px] w-full rounded-lg bg-pine-600 px-5 text-xs font-semibold text-white hover:bg-pine-700 disabled:opacity-50 sm:w-auto md:h-9"
                 >
                   {savingTemplate ? "Guardando..." : "Guardar plantilla"}
                 </button>
@@ -1352,7 +1406,7 @@ export function FinancePage() {
                 required
                 value={planVencimiento}
                 onChange={(e) => setPlanVencimiento(e.target.value)}
-                className="h-9 rounded-xl border border-stone-200 bg-white px-3 text-xs dark:border-stone-700 dark:bg-stone-900"
+                className="ios-date-input rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text)] md:min-h-[36px] md:h-9 md:rounded-xl md:text-xs"
               />
               <button
                 type="submit"
@@ -1870,6 +1924,7 @@ export function FinancePage() {
           )}
         </>
       ) : null}
+      </SwipeableTabPanel>
 
       {/* Individual Statement Bottom Sheet */}
       <BottomSheet

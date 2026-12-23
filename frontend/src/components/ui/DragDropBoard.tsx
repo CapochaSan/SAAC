@@ -52,6 +52,7 @@ export interface DragDropBoardProps {
   canEdit: boolean;
   searchQuery?: string;
   viewMode?: "compact" | "expanded";
+  mobileSubView?: "unassigned" | "groups";
   isBusy?: boolean;
   onAssignMembers: (
     participants: BoardParticipant[],
@@ -100,6 +101,7 @@ export function DragDropBoard({
   canEdit,
   searchQuery = "",
   viewMode = "expanded",
+  mobileSubView,
   isBusy = false,
   onAssignMembers,
   onRemoveMembers,
@@ -556,15 +558,7 @@ export function DragDropBoard({
     [groupNameById, moveSheetParticipants]
   );
 
-  const selectedSexSummary = useMemo(() => {
-    if (selectedParticipants.length === 0) return "";
-    const m = selectedParticipants.filter((p) => p.sexo === "M").length;
-    const f = selectedParticipants.filter((p) => p.sexo === "F").length;
-    const parts: string[] = [];
-    if (f > 0) parts.push(`${f}F`);
-    if (m > 0) parts.push(`${m}M`);
-    return parts.join(" · ");
-  }, [selectedParticipants]);
+  const effectiveMobileView = mobileSubView ?? mobileView;
 
   return (
     <div
@@ -627,8 +621,13 @@ export function DragDropBoard({
         </div>
       )}
 
-      {/* Mobile View Switcher (< lg only) so phone users don't scroll past 50+ unassigned kids */}
-      <div className="flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark lg:hidden">
+      {/* Mobile View Switcher (tablet < lg only when mobileSubView is controlled by SubgroupsPage) */}
+      <div
+        className={cn(
+          "items-center gap-1.5 rounded-2xl border border-stone-200 bg-surface-light p-1.5 dark:border-stone-800 dark:bg-surface-dark lg:hidden",
+          mobileSubView ? "hidden md:flex" : "flex"
+        )}
+      >
         {[
           { id: "all" as const, label: "Vista completa" },
           {
@@ -672,11 +671,11 @@ export function DragDropBoard({
             handleDropOnUnassigned();
           }}
           className={cn(
-            "rounded-2xl border bg-surface-light p-4 transition dark:bg-surface-dark lg:col-span-4",
-            mobileView === "groups" && "hidden lg:block",
+            "rounded-xl border bg-[var(--surface)] p-3.5 shadow-none transition md:rounded-2xl md:p-4 lg:col-span-4",
+            effectiveMobileView === "groups" && "hidden lg:block",
             dragOverTarget === "__UNASSIGNED__"
               ? "border-dashed border-terracotta-500 bg-terracotta-50/40 ring-2 ring-terracotta-500/20 dark:bg-orange-950/20"
-              : "border-stone-200 dark:border-stone-800"
+              : "border-[var(--border)]"
           )}
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -786,36 +785,40 @@ export function DragDropBoard({
                       )
                     }
                     className={cn(
-                      "flex min-h-[50px] items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition select-none",
+                      "flex min-h-[56px] items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-sm shadow-none transition select-none md:min-h-[50px] md:px-3 md:py-2.5",
                       canEdit && "cursor-pointer",
                       isSelected
-                        ? "border-pine-600 bg-pine-50 shadow-sm dark:border-pine-500 dark:bg-pine-900/40"
-                        : "border-stone-200/80 bg-surface-subtle/60 hover:border-stone-300 dark:border-stone-800 dark:bg-surface-darkSubtle"
+                        ? "border-pine-600 bg-[var(--primary-soft)]"
+                        : "border-[var(--border)] bg-[var(--surface)] hover:border-stone-300"
                     )}
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                       {canEdit && (
                         <span
                           aria-hidden="true"
-                          className={cn(
-                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition",
-                            isSelected
-                              ? "border-pine-600 bg-pine-600 text-white"
-                              : "border-stone-300 bg-surface-light text-transparent dark:border-stone-600 dark:bg-surface-dark"
-                          )}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center md:h-auto md:w-auto"
                         >
-                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          <span
+                            className={cn(
+                              "flex h-5 w-5 items-center justify-center rounded-md border transition",
+                              isSelected
+                                ? "border-pine-600 bg-pine-600 text-white"
+                                : "border-stone-300 bg-[var(--surface)] text-transparent dark:border-stone-600"
+                            )}
+                          >
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          </span>
                         </span>
                       )}
                       {canEdit && (
                         <GripVertical className="hidden h-4 w-4 shrink-0 text-stone-400 sm:block" />
                       )}
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-stone-900 dark:text-stone-100">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[15px] font-medium leading-snug text-[var(--text)] md:text-sm md:font-semibold">
                           {p.nombre_completo}
                         </p>
-                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                          {p.rol_evento} · DNI {p.dni}
+                        <p className="truncate text-[13px] tabular-nums text-[var(--text-muted)] md:text-[11px]">
+                          {p.rol_evento} · {p.sexo} · DNI {p.dni}
                         </p>
                       </div>
                     </div>
@@ -883,8 +886,8 @@ export function DragDropBoard({
         {/* Formed group columns */}
         <div
           className={cn(
-            "grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:col-span-8",
-            mobileView === "unassigned" && "hidden lg:grid"
+            "grid grid-cols-1 items-start gap-3 sm:grid-cols-2 md:gap-4 lg:col-span-8",
+            effectiveMobileView === "unassigned" && "hidden lg:grid"
           )}
         >
           {columns.length === 0 ? (
@@ -964,10 +967,10 @@ export function DragDropBoard({
                       handleDropOnGroup(col);
                     }}
                     className={cn(
-                      "flex h-auto flex-col gap-2.5 rounded-2xl border bg-surface-light p-4 transition dark:bg-surface-dark",
+                      "flex h-auto flex-col gap-2.5 rounded-xl border bg-[var(--surface)] p-3.5 shadow-none transition md:rounded-2xl md:p-4",
                       dragOverTarget === col.nombre_grupo
                         ? "border-dashed border-pine-500 ring-2 ring-pine-500/20"
-                        : "border-stone-200 hover:border-pine-500/60 dark:border-stone-800"
+                        : "border-[var(--border)] hover:border-pine-500/60"
                     )}
                     style={
                       teamColor
@@ -998,7 +1001,7 @@ export function DragDropBoard({
                             }
                           />
                         </div>
-                        <p className="mt-1 text-xs font-semibold text-stone-600 dark:text-stone-300">
+                        <p className="mt-1 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                           {col.cupo_maximo != null
                             ? `${col.members.length} / ${col.cupo_maximo} lugares`
                             : `${col.members.length} integrantes`}
@@ -1015,9 +1018,9 @@ export function DragDropBoard({
                             setManageAddSearch("");
                             setManagingGroupName(col.nombre_grupo);
                           }}
-                          className="inline-flex h-8 items-center gap-1 rounded-xl border border-stone-200 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-subtle)] md:min-h-0 md:h-8 md:rounded-xl md:px-2.5"
                         >
-                          <Settings2 className="h-3.5 w-3.5" />
+                          <Settings2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                           Gestionar
                         </button>
                       </div>
@@ -1184,24 +1187,23 @@ export function DragDropBoard({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-x-3 bottom-[4.9rem] z-[45] md:bottom-6 md:left-1/2 md:right-auto md:w-auto md:min-w-[480px] md:max-w-2xl md:-translate-x-1/2"
+            className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-[45] md:bottom-6 md:left-1/2 md:right-auto md:w-auto md:min-w-[480px] md:max-w-2xl md:-translate-x-1/2"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-pine-500/40 bg-stone-900/95 px-3.5 py-2.5 text-white shadow-xl backdrop-blur-md dark:border-pine-500/50 dark:bg-stone-950/95">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-stone-900 px-3.5 py-2.5 text-white shadow-none dark:border-stone-700 dark:bg-stone-950">
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-7 min-w-[28px] items-center justify-center rounded-xl bg-pine-600 px-2 text-xs font-extrabold text-white">
-                  {selectedParticipants.length}
-                </span>
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-bold leading-tight">
+                  <p className="truncate text-[13px] font-semibold leading-tight tabular-nums">
                     {selectedParticipants.length === 1
                       ? selectedParticipants[0].nombre_completo
                       : `${selectedParticipants.length} seleccionados`}
                   </p>
-                  <p className="text-[11px] text-stone-300">
-                    {selectedSexSummary}
-                    {selectedAssignedParticipants.length > 0 &&
-                      ` · ${selectedAssignedParticipants.length} en grupos`}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="mt-0.5 text-[11px] font-medium text-stone-300 underline hover:text-white"
+                  >
+                    Limpiar
+                  </button>
                 </div>
               </div>
 
@@ -1213,13 +1215,12 @@ export function DragDropBoard({
                     setSheetGroupFilter("");
                     setMoveSheetParticipants(selectedParticipants);
                   }}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white transition hover:bg-pine-500 disabled:opacity-60"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-pine-600 px-3.5 text-[13px] font-semibold text-white transition hover:bg-pine-500 disabled:opacity-60 md:min-h-0 md:h-9 md:text-xs"
                 >
-                  <ArrowRightLeft className="h-3.5 w-3.5" />
                   <span>
                     {selectedAssignedParticipants.length > 0
-                      ? "Mover a..."
-                      : "Asignar a..."}
+                      ? "Mover a grupo →"
+                      : "Asignar a grupo →"}
                   </span>
                 </button>
 

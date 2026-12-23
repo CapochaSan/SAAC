@@ -27,6 +27,7 @@ import {
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { ResponsiveDataList } from "@/components/mobile/ResponsiveDataList";
 import { SegmentedTabs } from "@/components/mobile/SegmentedTabs";
+import { SwipeableTabPanel } from "@/components/mobile/SwipeableTabPanel";
 import { Card } from "@/components/ui/Card";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { PageCardsSkeleton } from "@/components/ui/Skeleton";
@@ -385,6 +386,12 @@ export function HealthKitchenPage() {
         ]}
       />
 
+      <SwipeableTabPanel
+        tabs={["cocina", "fichas", "emergencias"] as const}
+        activeTab={healthTab}
+        onChange={setHealthTab}
+        className="space-y-4 md:space-y-5"
+      >
       {/* TAB 1: ALERTAS Y COCINA */}
       {healthTab === "cocina" && (
         <>
@@ -546,7 +553,7 @@ export function HealthKitchenPage() {
 
       {/* TAB 2: FICHAS MÉDICAS */}
       {healthTab === "fichas" && (
-      <>
+      <div className="space-y-4 md:space-y-5">
       {/* Mobile Search + FilterSheet */}
       <div className="space-y-2 md:hidden">
         <div className="flex items-center gap-2">
@@ -781,18 +788,20 @@ export function HealthKitchenPage() {
                 Mostrando <strong>{startIdx + 1}</strong>–
                 <strong>{endIdx}</strong> de <strong>{totalItems}</strong>
               </span>
-              <select
-                aria-label="Fichas por página"
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-                className="hidden h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--text)] sm:inline-block"
-              >
-                {[10, 24, 48, 96].map((sz) => (
-                  <option key={sz} value={sz}>
-                    {sz} / pág
-                  </option>
-                ))}
-              </select>
+              <span className="hidden sm:inline-flex">
+                <select
+                  aria-label="Fichas por página"
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)]"
+                >
+                  {[10, 24, 48, 96].map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz} / pág
+                    </option>
+                  ))}
+                </select>
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -820,7 +829,7 @@ export function HealthKitchenPage() {
           </div>
         </>
       )}
-      </>
+      </div>
       )}
 
       {/* TAB 3: EMERGENCIAS Y HOSPITALES */}
@@ -1087,6 +1096,7 @@ export function HealthKitchenPage() {
           </Card>
         </div>
       )}
+      </SwipeableTabPanel>
     </div>
   );
 }

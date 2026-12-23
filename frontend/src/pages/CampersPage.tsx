@@ -1453,18 +1453,20 @@ export function CampersPage() {
               </strong>{" "}
               de <strong className="text-[var(--text)]">{filtered.length}</strong>
             </span>
-            <select
-              value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
-              aria-label="Items por página"
-              className="hidden h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--text)] sm:inline-block"
-            >
-              {[10, 25, 50, 100].map((size) => (
-                <option key={size} value={size}>
-                  {size} por página
-                </option>
-              ))}
-            </select>
+            <span className="hidden sm:inline-flex">
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                aria-label="Items por página"
+                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)]"
+              >
+                {[10, 25, 50, 100].map((size) => (
+                  <option key={size} value={size}>
+                    {size} por página
+                  </option>
+                ))}
+              </select>
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -1561,7 +1563,7 @@ export function CampersPage() {
                     className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
                     Fecha de Nacimiento *
                   </label>
@@ -1570,7 +1572,7 @@ export function CampersPage() {
                     required
                     value={editFechaNac}
                     onChange={(e) => setEditFechaNac(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                    className="ios-date-input h-11 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
                   />
                 </div>
               </div>
