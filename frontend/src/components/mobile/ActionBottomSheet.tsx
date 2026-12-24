@@ -18,6 +18,7 @@ interface ActionBottomSheetProps {
   onClose: () => void;
   title?: string;
   subtitle?: string;
+  allowDesktop?: boolean;
   actions: ActionSheetItem[];
 }
 
@@ -33,6 +34,7 @@ export function ActionBottomSheet({
   onClose,
   title = "Acciones",
   subtitle,
+  allowDesktop = false,
   actions,
 }: ActionBottomSheetProps) {
   useEffect(() => {
@@ -48,7 +50,12 @@ export function ActionBottomSheet({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:hidden"
+          className={cn(
+            "fixed inset-0 z-50 flex items-end",
+            allowDesktop
+              ? "md:items-center md:justify-center md:p-4"
+              : "md:hidden"
+          )}
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -67,9 +74,12 @@ export function ActionBottomSheet({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={{ type: "spring", damping: 32, stiffness: 340 }}
-            className="relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] pb-[max(env(safe-area-inset-bottom),16px)]"
+            className={cn(
+              "relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] pb-[max(env(safe-area-inset-bottom),16px)]",
+              allowDesktop && "md:max-w-md md:rounded-2xl md:border md:pb-2"
+            )}
           >
-            <div className="flex justify-center pt-2.5">
+            <div className={cn("flex justify-center pt-2.5", allowDesktop && "md:hidden")}>
               <span className="h-1 w-9 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
 
@@ -79,7 +89,7 @@ export function ActionBottomSheet({
                   {title}
                 </h2>
                 {subtitle && (
-                  <p className="truncate text-[12px] text-[var(--text-muted)]">
+                  <p className="truncate text-[12px] tabular-nums text-[var(--text-muted)]">
                     {subtitle}
                   </p>
                 )}

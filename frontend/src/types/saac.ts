@@ -195,6 +195,7 @@ export interface PersonDTO {
   nombre_completo: string;
   fecha_nacimiento: string;
   sexo: Sexo;
+  telefono?: string | null;
   direccion?: string | null;
   tutor_nombre?: string | null;
   tutor_telefono?: string | null;

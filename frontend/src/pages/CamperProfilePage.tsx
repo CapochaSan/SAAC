@@ -12,13 +12,19 @@ import {
   Link2,
   MessageCircle,
   Phone,
+  PhoneCall,
   Printer,
   Receipt,
+  ShieldAlert,
   User,
   Users,
   Wallet,
 } from "lucide-react";
 import { CamperInstallmentSection } from "@/components/finance/CamperInstallmentSection";
+import {
+  ActionBottomSheet,
+  type ActionSheetItem,
+} from "@/components/mobile/ActionBottomSheet";
 import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -60,9 +66,13 @@ function calcAge(fechaNac?: string | null): number | null {
   return age >= 0 ? age : null;
 }
 
+function normalizePhoneDigits(phone?: string | null): string {
+  return (phone ?? "").replace(/\D/g, "");
+}
+
 function buildWhatsAppUrl(phone?: string | null): string | null {
   if (!phone) return null;
-  const digits = phone.replace(/\D/g, "");
+  const digits = normalizePhoneDigits(phone);
   if (digits.length < 7) return null;
   const normalized =
     digits.length === 10 && !digits.startsWith("54")
@@ -88,6 +98,7 @@ export function CamperProfilePage({
 
   const [tab, setTab] = useState<ProfileTab>(activeCamperInitialTab ?? "datos");
   const [openReceiptId, setOpenReceiptId] = useState<number | null>(null);
+  const [tutorSheetOpen, setTutorSheetOpen] = useState(false);
 
   useEffect(() => {
     setTab(activeCamperInitialTab ?? "datos");
@@ -230,9 +241,69 @@ export function CamperProfilePage({
     (m) => m.inscripcion_id === enrollment.id
   )?.ficha_medica;
 
-  const contactPhone =
-    medRecord?.tutor_telefono_emergencia ?? person?.tutor_telefono ?? null;
-  const whatsAppUrl = buildWhatsAppUrl(contactPhone);
+  const tutorName =
+    (medRecord?.tutor_nombre ?? person?.tutor_nombre)?.trim() || null;
+  const tutorPhone =
+    (medRecord?.tutor_telefono_emergencia ?? person?.tutor_telefono)?.trim() ||
+    null;
+  const rawPersonalPhone = person?.telefono?.trim() || null;
+  const personalPhone =
+    rawPersonalPhone &&
+    normalizePhoneDigits(rawPersonalPhone).length >= 7 &&
+    (!tutorPhone ||
+      normalizePhoneDigits(rawPersonalPhone) !==
+        normalizePhoneDigits(tutorPhone))
+      ? rawPersonalPhone
+      : null;
+
+  const personalWhatsAppUrl = buildWhatsAppUrl(personalPhone);
+  const tutorWhatsAppUrl = buildWhatsAppUrl(tutorPhone);
+
+  const hasPersonalAndTutor = Boolean(personalWhatsAppUrl && tutorPhone);
+  const hasOnlyTutor = Boolean(!personalWhatsAppUrl && tutorPhone);
+
+  const tutorSheetActions: ActionSheetItem[] = [
+    ...(tutorPhone
+      ? [
+          {
+            id: "call-tutor",
+            label: "Llamar al tutor",
+            description: tutorPhone,
+            icon: PhoneCall,
+            tone: "pine" as const,
+            onClick: () => {
+              window.location.href = `tel:${tutorPhone}`;
+            },
+          },
+        ]
+      : []),
+    ...(tutorWhatsAppUrl
+      ? [
+          {
+            id: "wa-tutor",
+            label: "WhatsApp al tutor",
+            description: tutorName
+              ? `Enviar mensaje a ${tutorName}`
+              : tutorPhone ?? undefined,
+            icon: MessageCircle,
+            tone: "pine" as const,
+            onClick: () => {
+              window.open(tutorWhatsAppUrl, "_blank", "noopener,noreferrer");
+            },
+          },
+        ]
+      : []),
+    {
+      id: "go-health",
+      label: "Ver ficha médica (Salud)",
+      description: "Ir a alergias, obra social y contacto de emergencia",
+      icon: HeartPulse,
+      tone: "default",
+      onClick: () => {
+        setTab("salud");
+      },
+    },
+  ];
 
   const handleCopyWhatsApp = async (
     monto: string,
@@ -327,17 +398,57 @@ export function CamperProfilePage({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:items-center">
-                  {whatsAppUrl && (
+                <div
+                  className={cn(
+                    "grid gap-2 sm:flex sm:flex-row sm:items-center",
+                    hasOnlyTutor ? "grid-cols-[auto_1fr]" : "grid-cols-2"
+                  )}
+                >
+                  {hasPersonalAndTutor && personalWhatsAppUrl && (
+                    <>
+                      <a
+                        href={personalWhatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="WhatsApp del campamentista"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 md:h-10 md:px-4"
+                      >
+                        <MessageCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                        <span>WhatsApp</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setTutorSheetOpen(true)}
+                        aria-label="Contacto de emergencia o tutor"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] transition hover:bg-[var(--surface-subtle)] md:h-10 md:px-3.5"
+                      >
+                        <ShieldAlert className="h-4 w-4 shrink-0 text-terracotta-500" strokeWidth={1.75} />
+                        <span>Tutor</span>
+                      </button>
+                    </>
+                  )}
+                  {!hasPersonalAndTutor && personalWhatsAppUrl && (
                     <a
-                      href={whatsAppUrl}
+                      href={personalWhatsAppUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label="WhatsApp del campamentista"
                       className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 md:h-10 md:px-4"
                     >
-                      <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
-                      WhatsApp
+                      <MessageCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                      <span>WhatsApp</span>
                     </a>
+                  )}
+                  {hasOnlyTutor && (
+                    <button
+                      type="button"
+                      onClick={() => setTutorSheetOpen(true)}
+                      aria-label="Contacto de emergencia o tutor"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] transition hover:bg-[var(--surface-subtle)] md:h-10 md:px-4"
+                    >
+                      <PhoneCall className="h-4 w-4 shrink-0 text-pine-600 dark:text-pine-300" strokeWidth={1.75} />
+                      <span>Emergencia / Tutor</span>
+                    </button>
                   )}
                   {onEditCamper && (
                     <button
@@ -345,11 +456,12 @@ export function CamperProfilePage({
                       onClick={() => onEditCamper(enrollment)}
                       className={cn(
                         "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-pine-600 px-3 text-xs font-bold text-white transition hover:bg-pine-700 md:h-10 md:px-4",
-                        !whatsAppUrl && "col-span-2"
+                        hasPersonalAndTutor && "col-span-2 sm:col-auto",
+                        !personalWhatsAppUrl && !tutorPhone && "col-span-2 sm:col-auto"
                       )}
                     >
-                      <Edit3 className="h-4 w-4" strokeWidth={1.75} />
-                      Editar datos
+                      <Edit3 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                      <span>Editar datos</span>
                     </button>
                   )}
                 </div>
@@ -397,16 +509,30 @@ export function CamperProfilePage({
               </div>
               <div>
                 <p className="text-[11px] text-stone-500">
-                  Teléfono / Contacto
+                  {personalPhone
+                    ? "Teléfono personal"
+                    : "Contacto de emergencia / Tutor"}
                 </p>
-                {contactPhone ? (
+                {personalPhone ? (
                   <a
-                    href={`tel:${contactPhone}`}
-                    className="mt-0.5 inline-flex items-center gap-1 font-bold text-pine-700 hover:underline dark:text-pine-300"
+                    href={`tel:${personalPhone}`}
+                    className="mt-0.5 inline-flex items-center gap-1 font-bold tabular-nums text-pine-700 hover:underline dark:text-pine-300"
                   >
-                    <Phone className="h-3.5 w-3.5" />
-                    {contactPhone}
+                    <Phone className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {personalPhone}
                   </a>
+                ) : tutorPhone ? (
+                  <button
+                    type="button"
+                    onClick={() => setTutorSheetOpen(true)}
+                    className="mt-0.5 inline-flex items-center gap-1 text-left font-bold tabular-nums text-pine-700 hover:underline dark:text-pine-300"
+                  >
+                    <PhoneCall className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>
+                      {tutorName ? `${tutorName} · ` : ""}
+                      {tutorPhone}
+                    </span>
+                  </button>
                 ) : (
                   <p className="mt-0.5 text-stone-400">Sin teléfono</p>
                 )}
@@ -622,24 +748,24 @@ export function CamperProfilePage({
                 <p className="text-[11px] text-stone-500">
                   Teléfono de emergencia
                 </p>
-                {contactPhone ? (
+                {tutorPhone ? (
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     <a
-                      href={`tel:${contactPhone}`}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-bold text-stone-800 hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
+                      href={`tel:${tutorPhone}`}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-surface-subtle px-3 text-xs font-bold tabular-nums text-stone-800 hover:border-pine-500 dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
                     >
-                      <Phone className="h-3.5 w-3.5 text-pine-600" />
-                      {contactPhone}
+                      <Phone className="h-3.5 w-3.5 text-pine-600" strokeWidth={1.75} />
+                      {tutorPhone}
                     </a>
-                    {whatsAppUrl && (
+                    {tutorWhatsAppUrl && (
                       <a
-                        href={whatsAppUrl}
+                        href={tutorWhatsAppUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
                       >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        Enviar WhatsApp
+                        <MessageCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Enviar WhatsApp al tutor
                       </a>
                     )}
                   </div>
@@ -870,6 +996,17 @@ export function CamperProfilePage({
             ),
           },
         ]}
+      />
+
+      <ActionBottomSheet
+        open={tutorSheetOpen}
+        allowDesktop
+        onClose={() => setTutorSheetOpen(false)}
+        title="Contacto de Emergencia / Tutor"
+        subtitle={
+          [tutorName, tutorPhone].filter(Boolean).join(" · ") || undefined
+        }
+        actions={tutorSheetActions}
       />
     </div>
   );

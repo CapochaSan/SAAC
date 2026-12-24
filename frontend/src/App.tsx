@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AppSplashScreen } from "@/components/AppSplashScreen";
 import { AppShell } from "@/components/layout/AppShell";
 import { CreateEventSheet } from "@/components/modals/CreateEventSheet";
 import { EventCollaboratorsSheet } from "@/components/modals/EventCollaboratorsSheet";
@@ -8,7 +9,6 @@ import { QuickMedicalSheet } from "@/components/modals/QuickMedicalSheet";
 import { QuickPaymentSheet } from "@/components/modals/QuickPaymentSheet";
 import { InstallPWABanner } from "@/components/ui/InstallPWABanner";
 import { OnboardingWalkthrough } from "@/components/ui/OnboardingWalkthrough";
-import { PageListSkeleton } from "@/components/ui/Skeleton";
 import { TopProgressBar } from "@/components/ui/TopProgressBar";
 import { saacApi } from "@/lib/api";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
@@ -154,6 +154,33 @@ export function App() {
     Boolean(token && user)
   );
 
+  const activeBrandTheme = getBrandTheme(brandTheme);
+  const splashPrimary =
+    activeBrandTheme.id === "crema-bosque"
+      ? "#1B4332"
+      : activeBrandTheme.swatches[1];
+  const splashAccent =
+    activeBrandTheme.id === "crema-bosque"
+      ? "#C05621"
+      : activeBrandTheme.swatches[2];
+
+  const [bootSplashVisible, setBootSplashVisible] = useState(true);
+  const bootStartRef = useRef<number>(Date.now());
+  const bootReady = !token || !user || eventsFetched;
+
+  useEffect(() => {
+    if (!bootSplashVisible) return;
+    if (ssoStatus === "loading") return;
+    const elapsed = Date.now() - bootStartRef.current;
+    const targetWait = bootReady
+      ? Math.max(0, 460 - elapsed)
+      : Math.max(0, 950 - elapsed);
+    const timer = window.setTimeout(() => {
+      setBootSplashVisible(false);
+    }, targetWait);
+    return () => window.clearTimeout(timer);
+  }, [bootReady, bootSplashVisible, ssoStatus]);
+
   // Sync data-theme + light/dark class on <html> and update <meta name="theme-color">
   useEffect(() => {
     const activeTheme = getBrandTheme(brandTheme);
@@ -225,14 +252,16 @@ export function App() {
 
   if (ssoStatus === "loading") {
     return (
-      <div className="min-h-screen bg-surface-light p-6 dark:bg-surface-dark">
+      <div className="min-h-screen bg-[var(--background)]">
         <TopProgressBar />
-        <div className="mx-auto mt-12 max-w-2xl space-y-4">
-          <p className="text-center text-sm font-semibold text-stone-700 dark:text-stone-200">
-            Validando acceso compartido desde SAMI...
-          </p>
-          <PageListSkeleton rows={4} withStats={false} />
-        </div>
+        <AppSplashScreen
+          visible={true}
+          appCode="SAAC"
+          subtitle="Validando acceso desde SAMI..."
+          logoSrc={activeBrandTheme.logoSrc}
+          primaryColor={splashPrimary}
+          accentColor={splashAccent}
+        />
       </div>
     );
   }
@@ -269,6 +298,14 @@ export function App() {
         <TopProgressBar />
         <LoginPage />
         <InstallPWABanner />
+        <AppSplashScreen
+          visible={bootSplashVisible}
+          appCode="SAAC"
+          subtitle="Iglesia Río de Vida"
+          logoSrc={activeBrandTheme.logoSrc}
+          primaryColor={splashPrimary}
+          accentColor={splashAccent}
+        />
       </>
     );
   }
@@ -313,6 +350,14 @@ export function App() {
       <QuickMedicalSheet />
       <OnboardingWalkthrough open={showOnboarding} />
       <InstallPWABanner />
+      <AppSplashScreen
+        visible={bootSplashVisible}
+        appCode="SAAC"
+        subtitle="Iglesia Río de Vida"
+        logoSrc={activeBrandTheme.logoSrc}
+        primaryColor={splashPrimary}
+        accentColor={splashAccent}
+      />
     </AppShell>
   );
 }
