@@ -31,6 +31,7 @@ import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventEnrollmentsQuery } from "@/hooks/useSaacQueries";
 import { ApiError, saacApi } from "@/lib/api";
 import { formatDNI } from "@/lib/format";
+import { formatWhatsAppUrl } from "@/utils/phone";
 import { canManageSubgroups, cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -59,8 +60,7 @@ const VEHICLE_TYPE_LABELS: Record<TransportVehicleType, string> = {
 };
 
 function buildWhatsAppHref(tel: string): string {
-  const digits = tel.replace(/\D/g, "");
-  return `https://wa.me/${digits}`;
+  return formatWhatsAppUrl(tel) ?? "#";
 }
 
 export function TransportPage() {

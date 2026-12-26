@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { toJpeg } from "html-to-image";
+import { jsPDF } from "jspdf";
 import {
   BookOpen,
   CalendarClock,
+  Check,
   Clock,
   Coffee,
   Compass,
+  Download,
   FileDown,
   Flame,
   Gamepad2,
   Heart,
+  Image as ImageIcon,
+  LayoutGrid,
+  List,
   MapPin,
   MoreHorizontal,
   Music,
@@ -27,6 +34,10 @@ import {
 import { ActionBottomSheet } from "@/components/mobile/ActionBottomSheet";
 import { MobilePageHeader } from "@/components/mobile/MobilePageHeader";
 import { SwipeableTabPager } from "@/components/mobile/SwipeableTabPager";
+import {
+  POSTER_HITOS,
+  SchedulePosterView,
+} from "@/components/schedule/SchedulePosterView";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
@@ -151,12 +162,25 @@ export function SchedulePage() {
 
   const [schedule, setSchedule] = useState<EventScheduleResponseDTO>({
     permitir_solapamiento_cronograma: true,
+    cronograma_hitos_por_dia: {},
     categories: [],
     activities: [],
   });
   const [loading, setLoading] = useState(true);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [activeDayTab, setActiveDayTab] = useState<string>("");
+  const [viewMode, setViewMode] = useState<"timeline" | "poster">("timeline");
+  const [timeFormat, setTimeFormat] = useState<"24h" | "ampm">("24h");
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingPoster, setExportingPoster] = useState(false);
+  const [exportDayIso, setExportDayIso] = useState<string | null>(null);
+  const exportNodeRef = useRef<HTMLDivElement | null>(null);
+
+  // Hitos editor
+  const [hitosModalOpen, setHitosModalOpen] = useState(false);
+  const [hitosTargetDay, setHitosTargetDay] = useState<string>("");
+  const [hitosDraft, setHitosDraft] = useState<string[]>([]);
+  const [savingHitos, setSavingHitos] = useState(false);
 
   // Menus & Modals
   const [menuOpen, setMenuOpen] = useState(false);
@@ -298,6 +322,10 @@ export function SchedulePage() {
     e.preventDefault();
     if (!activeEventId) return;
     setActError(null);
+    if (campDays.length > 0 && !campDays.includes(actFecha)) {
+      setActError("Seleccioná un día válido dentro del campamento.");
+      return;
+    }
     if (actFin <= actInicio) {
       setActError("La hora de fin debe ser posterior a la hora de inicio.");
       return;
@@ -536,6 +564,147 @@ export function SchedulePage() {
     );
   };
 
+  const openHitosEditor = (dayIso: string) => {
+    setHitosTargetDay(dayIso);
+    const existing = schedule.cronograma_hitos_por_dia?.[dayIso] ?? [];
+    setHitosDraft([...existing].slice(0, 4));
+    setHitosModalOpen(true);
+  };
+
+  const toggleHitoDraft = (id: string) => {
+    setHitosDraft((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 4) return prev;
+      return [...prev, id];
+    });
+  };
+
+  const handleSaveHitos = async () => {
+    if (!activeEventId || !hitosTargetDay) return;
+    setSavingHitos(true);
+    try {
+      const updatedMap = {
+        ...(schedule.cronograma_hitos_por_dia ?? {}),
+        [hitosTargetDay]: hitosDraft,
+      };
+      const res = await saacApi.updateScheduleSettings(activeEventId, {
+        cronograma_hitos_por_dia: { [hitosTargetDay]: hitosDraft },
+      });
+      setSchedule((prev) => ({
+        ...prev,
+        cronograma_hitos_por_dia: res.cronograma_hitos_por_dia ?? updatedMap,
+      }));
+      setHitosModalOpen(false);
+      showSnackbar({ message: "Hitos del día actualizados.", tone: "success" });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudieron guardar los hitos.",
+        tone: "error",
+      });
+    } finally {
+      setSavingHitos(false);
+    }
+  };
+
+  const slugifyCampName = (name: string) =>
+    name
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "Campamento";
+
+  const captureDayJpeg = async (dayIso: string): Promise<string> => {
+    setExportDayIso(dayIso);
+    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const node = exportNodeRef.current;
+    if (!node) throw new Error("No se pudo preparar la vista para exportar.");
+    return toJpeg(node, {
+      pixelRatio: 2.5,
+      quality: 0.95,
+      backgroundColor: "#FDFBF7",
+      cacheBust: true,
+    });
+  };
+
+  const handleExportPosterJpeg = async () => {
+    if (!currentEvent) return;
+    const targetDay =
+      activeDayTab && activeDayTab !== "__otros__" ? activeDayTab : campDays[0];
+    if (!targetDay) return;
+    setExportingPoster(true);
+    try {
+      const dataUrl = await captureDayJpeg(targetDay);
+      const dayIdx = Math.max(0, campDays.indexOf(targetDay));
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `Cronograma-${slugifyCampName(currentEvent.nombre)}-Dia-${dayIdx + 1}.jpg`;
+      a.click();
+      showSnackbar({ message: "Imagen JPEG descargada.", tone: "success" });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo exportar la imagen.",
+        tone: "error",
+      });
+    } finally {
+      setExportDayIso(null);
+      setExportingPoster(false);
+    }
+  };
+
+  const handleExportPosterPdf = async (allDays: boolean) => {
+    if (!currentEvent) return;
+    const days = allDays
+      ? campDays
+      : [activeDayTab && activeDayTab !== "__otros__" ? activeDayTab : campDays[0]].filter(Boolean);
+    if (days.length === 0) return;
+    setExportingPoster(true);
+    try {
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const maxW = pageW - margin * 2;
+      const maxH = pageH - margin * 2;
+
+      for (let i = 0; i < days.length; i++) {
+        const dayIso = days[i];
+        const dataUrl = await captureDayJpeg(dayIso);
+        const props = pdf.getImageProperties(dataUrl);
+        let drawW = maxW;
+        let drawH = (props.height * drawW) / props.width;
+        if (drawH > maxH) {
+          drawH = maxH;
+          drawW = (props.width * drawH) / props.height;
+        }
+        const x = (pageW - drawW) / 2;
+        const y = margin;
+        if (i > 0) pdf.addPage();
+        pdf.addImage(dataUrl, "JPEG", x, y, drawW, drawH, undefined, "FAST");
+      }
+
+      const fileName = allDays
+        ? `Cronograma-${slugifyCampName(currentEvent.nombre)}-Completo.pdf`
+        : `Cronograma-${slugifyCampName(currentEvent.nombre)}-Dia-${Math.max(0, campDays.indexOf(days[0])) + 1}.pdf`;
+      pdf.save(fileName);
+      showSnackbar({
+        message: allDays ? "PDF completo descargado." : "PDF del día descargado.",
+        tone: "success",
+      });
+    } catch (err) {
+      showSnackbar({
+        message:
+          err instanceof Error ? err.message : "No se pudo generar el PDF.",
+        tone: "error",
+      });
+    } finally {
+      setExportDayIso(null);
+      setExportingPoster(false);
+    }
+  };
+
   const renderDayContent = (tabId: string) => {
     const rawList =
       tabId === "__otros__"
@@ -544,6 +713,23 @@ export function SchedulePage() {
     const filtered = selectedCategoryId
       ? rawList.filter((a) => a.categoria_id === selectedCategoryId)
       : rawList;
+
+    if (viewMode === "poster" && tabId !== "__otros__") {
+      const dayIdx = Math.max(0, campDays.indexOf(tabId));
+      return (
+        <SchedulePosterView
+          campName={currentEvent?.nombre ?? "Campamento"}
+          dayIso={tabId}
+          dayIndex={dayIdx}
+          activities={filtered}
+          hitos={schedule.cronograma_hitos_por_dia?.[tabId] ?? []}
+          timeFormat={timeFormat}
+          canEdit={canEdit}
+          onEditActivity={openEditActivity}
+          onOpenHitosEditor={() => openHitosEditor(tabId)}
+        />
+      );
+    }
 
     if (loading) {
       return (
@@ -772,6 +958,86 @@ export function SchedulePage() {
         </div>
       </div>
 
+      {/* View Switcher + Poster Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Modo de visualización del cronograma"
+          className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "timeline"}
+            onClick={() => setViewMode("timeline")}
+            className={cn(
+              "inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition",
+              viewMode === "timeline"
+                ? "bg-[var(--primary)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text)]"
+            )}
+          >
+            <List className="h-4 w-4" strokeWidth={1.75} />
+            Línea de tiempo
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "poster"}
+            onClick={() => setViewMode("poster")}
+            className={cn(
+              "inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition",
+              viewMode === "poster"
+                ? "bg-[var(--primary)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text)]"
+            )}
+          >
+            <LayoutGrid className="h-4 w-4" strokeWidth={1.75} />
+            Vista Póster
+          </button>
+        </div>
+
+        {viewMode === "poster" ? (
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 text-[12px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setTimeFormat("24h")}
+                className={cn(
+                  "min-h-[34px] rounded-lg px-2.5 tabular-nums transition",
+                  timeFormat === "24h"
+                    ? "bg-[var(--surface-subtle)] text-[var(--text)]"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                24h
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimeFormat("ampm")}
+                className={cn(
+                  "min-h-[34px] rounded-lg px-2.5 tabular-nums transition",
+                  timeFormat === "ampm"
+                    ? "bg-[var(--surface-subtle)] text-[var(--text)]"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                AM/PM
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={exportingPoster}
+              onClick={() => setExportMenuOpen(true)}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-semibold text-[var(--text)] hover:bg-[var(--surface-subtle)] disabled:opacity-60"
+            >
+              <Download className="h-4 w-4" strokeWidth={1.75} />
+              {exportingPoster ? "Exportando..." : "Exportar"}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
       {/* Category Filter Strip (1 horizontal row) */}
       <div className="flex items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 touch-pan-x">
         <button
@@ -871,20 +1137,38 @@ export function SchedulePage() {
       >
         <form onSubmit={handleSaveActivity} className="space-y-3.5">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
-              Día *
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text)]">
+              Día del campamento *
             </label>
-            <input
-              type="date"
-              required
-              value={actFecha}
-              onChange={(e) => setActFecha(e.target.value)}
-              className="ios-date-input h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] tabular-nums text-[var(--text)]"
-            />
+            <div className="flex flex-wrap gap-2">
+              {campDays.map((iso, idx) => {
+                const selected = actFecha === iso;
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    onClick={() => setActFecha(iso)}
+                    className={cn(
+                      "inline-flex min-h-[44px] items-center rounded-xl border px-3 text-[13px] font-semibold tabular-nums transition",
+                      selected
+                        ? "border-[var(--primary)] bg-[var(--primary)] text-white"
+                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                    )}
+                  >
+                    {formatDayTabLabel(iso, idx)}
+                  </button>
+                );
+              })}
+            </div>
+            {campDays.length > 0 && !campDays.includes(actFecha) ? (
+              <p className="mt-1.5 text-[12px] font-medium text-amber-700">
+                La fecha original ({formatShortDate(actFecha)}) está fuera del rango del campamento. Seleccioná un día válido arriba.
+              </p>
+            ) : null}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block">
+            <label className="block min-w-0 overflow-hidden">
               <span className="mb-1 block text-xs font-semibold text-[var(--text)]">
                 Hora inicio *
               </span>
@@ -893,10 +1177,10 @@ export function SchedulePage() {
                 required
                 value={actInicio}
                 onChange={(e) => setActInicio(e.target.value)}
-                className="ios-time-input h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] tabular-nums text-[var(--text)]"
+                className="ios-time-input h-11 w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] tabular-nums text-[var(--text)]"
               />
             </label>
-            <label className="block">
+            <label className="block min-w-0 overflow-hidden">
               <span className="mb-1 block text-xs font-semibold text-[var(--text)]">
                 Hora fin *
               </span>
@@ -905,7 +1189,7 @@ export function SchedulePage() {
                 required
                 value={actFin}
                 onChange={(e) => setActFin(e.target.value)}
-                className="ios-time-input h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] tabular-nums text-[var(--text)]"
+                className="ios-time-input h-11 w-full min-w-0 max-w-full box-border appearance-none rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[16px] tabular-nums text-[var(--text)]"
               />
             </label>
           </div>
@@ -927,14 +1211,14 @@ export function SchedulePage() {
           </div>
 
           <div>
-            <div className="mb-1 flex items-center justify-between">
+            <div className="mb-1 flex min-w-0 items-center justify-between gap-2">
               <label className="text-xs font-semibold text-[var(--text)]">
                 Categoría
               </label>
               <button
                 type="button"
                 onClick={() => openCategoryForm()}
-                className="text-xs font-semibold text-[var(--primary)] hover:underline"
+                className="shrink-0 whitespace-nowrap text-[13px] font-semibold text-[var(--primary)] hover:underline"
               >
                 + Crear categoría
               </button>
@@ -1170,6 +1454,129 @@ export function SchedulePage() {
           </form>
         </div>
       </BottomSheet>
+
+      {/* Poster Export Menu */}
+      <ActionBottomSheet
+        open={exportMenuOpen}
+        title="Exportar cronograma póster"
+        onClose={() => setExportMenuOpen(false)}
+        actions={[
+          {
+            id: "jpeg-day",
+            label: "Descargar JPEG (Día actual)",
+            description: "Imagen de alta resolución lista para compartir",
+            icon: ImageIcon,
+            onClick: () => void handleExportPosterJpeg(),
+          },
+          {
+            id: "pdf-day",
+            label: "Descargar PDF (Día actual)",
+            description: "Hoja A4 vertical lista para imprimir",
+            icon: FileDown,
+            onClick: () => void handleExportPosterPdf(false),
+          },
+          {
+            id: "pdf-all",
+            label: "Descargar PDF (Todos los días)",
+            description: "1 página A4 por cada día del campamento",
+            icon: FileDown,
+            onClick: () => void handleExportPosterPdf(true),
+          },
+        ]}
+      />
+
+      {/* Hitos del día Editor */}
+      <BottomSheet
+        open={hitosModalOpen}
+        onClose={() => setHitosModalOpen(false)}
+        title="Editar hitos del día"
+        subtitle={
+          hitosTargetDay
+            ? `Seleccioná hasta 4 íconos destacados (${hitosDraft.length}/4)`
+            : undefined
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {POSTER_HITOS.map(({ id, label, Icon }) => {
+              const selected = hitosDraft.includes(id);
+              const disabled = !selected && hitosDraft.length >= 4;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => toggleHitoDraft(id)}
+                  className={cn(
+                    "relative flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-center transition",
+                    selected
+                      ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--text)]"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)]",
+                    disabled && "opacity-45"
+                  )}
+                >
+                  {selected ? (
+                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)] text-white">
+                      <Check className="h-3 w-3" strokeWidth={2.5} />
+                    </span>
+                  ) : null}
+                  <Icon className="h-5 w-5" strokeWidth={1.75} />
+                  <span className="text-[11px] font-semibold leading-tight">
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setHitosModalOpen(false)}
+              className="min-h-[44px] rounded-xl border border-[var(--border)] px-4 text-sm font-semibold text-[var(--text)]"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingHitos}
+              onClick={() => void handleSaveHitos()}
+              className="min-h-[44px] rounded-xl bg-[var(--primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              {savingHitos ? "Guardando..." : "Guardar hitos"}
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Dedicated Offscreen Export Node (clean A4 proportion, no edit buttons) */}
+      {exportDayIso ? (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "fixed",
+            left: "-10000px",
+            top: 0,
+            pointerEvents: "none",
+            zIndex: -1,
+          }}
+        >
+          <div ref={exportNodeRef}>
+            <SchedulePosterView
+              campName={currentEvent?.nombre ?? "Campamento"}
+              dayIso={exportDayIso}
+              dayIndex={Math.max(0, campDays.indexOf(exportDayIso))}
+              activities={schedule.activities.filter(
+                (a) =>
+                  a.fecha === exportDayIso &&
+                  (!selectedCategoryId || a.categoria_id === selectedCategoryId)
+              )}
+              hitos={schedule.cronograma_hitos_por_dia?.[exportDayIso] ?? []}
+              timeFormat={timeFormat}
+              exportMode
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

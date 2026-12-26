@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ActivityCategoryCreate(BaseModel):
@@ -81,10 +81,33 @@ class ScheduleActivityResponse(BaseModel):
 
 
 class ScheduleSettingsUpdate(BaseModel):
-    permitir_solapamiento_cronograma: bool
+    permitir_solapamiento_cronograma: Optional[bool] = None
+    cronograma_hitos_por_dia: Optional[Dict[str, List[str]]] = None
+
+    @field_validator("cronograma_hitos_por_dia")
+    @classmethod
+    def validate_hitos(
+        cls, value: Optional[Dict[str, List[str]]]
+    ) -> Optional[Dict[str, List[str]]]:
+        if value is None:
+            return None
+        cleaned: Dict[str, List[str]] = {}
+        for day_iso, icons in value.items():
+            if not isinstance(icons, list):
+                raise ValueError("Los hitos por día deben ser una lista.")
+            uniq: List[str] = []
+            for ic in icons:
+                s = str(ic).strip()
+                if s and s not in uniq:
+                    uniq.append(s)
+            if len(uniq) > 4:
+                raise ValueError("Se permiten como máximo 4 hitos por día.")
+            cleaned[str(day_iso).strip()] = uniq
+        return cleaned
 
 
 class EventScheduleResponse(BaseModel):
     permitir_solapamiento_cronograma: bool
+    cronograma_hitos_por_dia: Dict[str, List[str]] = Field(default_factory=dict)
     categories: List[ActivityCategoryResponse]
     activities: List[ScheduleActivityResponse]

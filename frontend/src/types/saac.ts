@@ -569,6 +569,13 @@ export interface ImportFromSamiResponseDTO {
   errores: Array<{ dni: string; motivo: string }>;
 }
 
+export interface SamiConflictFieldDTO {
+  field: string;
+  label: string;
+  samiValue: string;
+  saacValue: string;
+}
+
 export interface SamiVisitantePreviewItemDTO {
   inscripcionId: number;
   personaId: number;
@@ -589,6 +596,8 @@ export interface SamiVisitantePreviewItemDTO {
   estadoSami: "YA_EXISTE" | "POSIBLE_COINCIDENCIA" | "NUEVO";
   samiPersonaIdSugerido?: string | null;
   samiNombreSugerido?: string | null;
+  samiCurrentData?: Record<string, string | null> | null;
+  conflicts?: SamiConflictFieldDTO[];
 }
 
 export interface SamiVisitantesPreviewResponseDTO {
@@ -604,6 +613,11 @@ export interface SamiVisitantesPreviewResponseDTO {
 
 export interface SyncVisitantesToSamiRequestDTO {
   dnis?: string[];
+  personIds?: number[];
+  inscripcionIds?: number[];
+  fieldsToSync?: string[];
+  allowOverwrite?: boolean;
+  registerParticipation?: boolean;
   selecciones?: Array<{
     dni: string;
     accion?: "VINCULAR" | "CREAR";
@@ -782,6 +796,7 @@ export interface ScheduleActivityDTO {
 
 export interface EventScheduleResponseDTO {
   permitir_solapamiento_cronograma: boolean;
+  cronograma_hitos_por_dia?: Record<string, string[]>;
   categories: ActivityCategoryDTO[];
   activities: ScheduleActivityDTO[];
 }

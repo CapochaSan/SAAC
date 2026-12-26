@@ -66,19 +66,14 @@ function calcAge(fechaNac?: string | null): number | null {
   return age >= 0 ? age : null;
 }
 
+import { formatWhatsAppUrl, sanitizePhone } from "@/utils/phone";
+
 function normalizePhoneDigits(phone?: string | null): string {
-  return (phone ?? "").replace(/\D/g, "");
+  return (sanitizePhone(phone) ?? "").replace(/\D/g, "");
 }
 
 function buildWhatsAppUrl(phone?: string | null): string | null {
-  if (!phone) return null;
-  const digits = normalizePhoneDigits(phone);
-  if (digits.length < 7) return null;
-  const normalized =
-    digits.length === 10 && !digits.startsWith("54")
-      ? `549${digits}`
-      : digits;
-  return `https://wa.me/${normalized}`;
+  return formatWhatsAppUrl(phone);
 }
 
 export function CamperProfilePage({

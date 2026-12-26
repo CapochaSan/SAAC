@@ -48,6 +48,11 @@ sequenceDiagram
   2. `dni` normalizado (solo dígitos, sin puntos ni espacios).
   3. Nombre completo normalizado (sin tildes, minúsculas, tokenizado).
 - **Campos sincronizados:** `apellido`, `nombre`, `dni`, `fecha_nacimiento`, `telefono`, `direccion` (`domicilio`), `tutor_nombre` (`tutorNombre`) y `tutor_telefono` (`telefonoEmergencia`).
-- **Nunca destructivo:** los campos vacíos en origen **no** sobrescriben datos ya cargados en destino, ni se degrada el estado eclesiástico en SAMI.
+- **Nunca destructivo por defecto (`allowOverwrite: false`):** los campos vacíos en origen **no** sobrescriben datos ya cargados en destino, ni se degrada el estado eclesiástico en SAMI.
+- **Sincronización selectiva con detección de conflictos:**
+  - `GET /api/v1/events/{event_id}/sami-visitantes-preview` devuelve `samiCurrentData` y `conflicts` comparando los valores saneados de SAAC contra SAMI.
+  - En el modal **Sincronizar con SAMI**, el usuario puede elegir los campos exactos (`fieldsToSync`) y optar entre **Solo completar campos vacíos en SAMI** (por defecto) o **Permitir reemplazar datos existentes en SAMI** (`allowOverwrite: true`). Si hay conflictos activos en modo reemplazo, se muestra advertencia con diff expandible (`valor SAMI` tachado → `valor SAAC`) y confirmación explícita obligatoria.
+  - Cada actualización real en SAMI queda registrada en `AuditoriaSistema` (`PERSONA_ACTUALIZADA`, compatible con rollback Super-Admin, sin RN-06).
+- **Saneamiento centralizado de teléfonos:** `app/utils/phone.py` (backend) y `frontend/src/utils/phone.ts` (frontend) eliminan `.0`/`.00`, notación científica y normalizan enlaces `https://wa.me/` con regla Argentina `549` (tratando `351` sin `+` siempre como Córdoba).
 - **Tolerancia a lotes grandes:** `httpx.AsyncClient(timeout=60.0)` con manejo diferenciado entre `ReadTimeout` y `ConnectError`.
 - **Aislamiento RN-06:** SAAC jamás recibe ni almacena notas pastorales confidenciales ni auditorías privadas de SAMI.

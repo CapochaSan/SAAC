@@ -76,4 +76,6 @@ Organizado en 3 pestañas: **Resumen / Vehículos**, **Asignación de Pasajeros*
   - Navegá por días con `SwipeableTabPager` 1:1 (más pestaña **Otros días** si quedaron actividades fuera del rango).
   - Filtrá por categoría en la barra horizontal de chips y gestioná tus categorías desde el menú **`⋯`**.
   - Elegí entre **permitir actividades en paralelo** (columnas en desktop / bloque **`En paralelo`** en mobile) o **bloquear superposiciones** (`409 Conflict` con detalle del choque).
-  - Exportá el cronograma a **PDF** y consultalo **offline** gracias al guardado en IndexedDB.
+  - La fecha de cada actividad se elige estrictamente dentro de los días del campamento (selector por día).
+  - **Vista Póster (Imprimible):** cambiá entre **Línea de tiempo** y **Vista Póster** (`CRONOGRAMA DIARIO`) para revisar la agenda en formato de alto contraste, alternar horario **24h / AM-PM**, tocar cualquier fila para editarla y elegir hasta **4 hitos del día** (íconos circulares como Fogón, Nocturno, Deportes, Adoración, etc.).
+  - Desde **Exportar** podés descargar **JPEG (Día actual)**, **PDF (Día actual)** o **PDF (Todos los días, A4 vertical)**. También podés consultar el cronograma **offline** gracias al guardado en IndexedDB.

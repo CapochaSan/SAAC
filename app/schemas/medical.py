@@ -11,6 +11,7 @@ from pydantic import (
 
 from app.domain.enums import EstadoInscripcion, GrupoSanguineo, RolEvento, Sexo
 from app.domain.value_objects import DNI
+from app.utils.phone import sanitize_phone
 
 
 def _clean_optional_text(value: Optional[str]) -> Optional[str]:
@@ -105,6 +106,11 @@ class MedicalRecordUpdate(BaseModel):
     @classmethod
     def validate_blood_group(cls, value: object) -> object:
         return _normalize_blood_type(value)
+
+    @field_validator("tutor_telefono_emergencia", mode="before")
+    @classmethod
+    def sanitize_tutor_telefono_emergencia(cls, value: object) -> Optional[str]:
+        return sanitize_phone(value)
 
     @field_validator(
         "obra_social",

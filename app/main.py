@@ -13,6 +13,7 @@ from app.api.v1.router import api_v1_router
 from app.core.config import settings
 from app.core.database import Base, engine
 from app.domain.name_utils import split_spanish_full_name
+from app.utils.phone import sanitize_phone
 import app.repositories.sqlalchemy.models  # noqa: F401  (register all ORM models before create_all)
 from app.core.exceptions import (
     AuthenticationError,
@@ -227,6 +228,14 @@ def _ensure_schema_columns(sync_conn) -> None:
             "BOOLEAN NOT NULL DEFAULT TRUE",
             "BOOLEAN NOT NULL DEFAULT 1",
         )
+        _add_column_if_missing(
+            sync_conn,
+            "events",
+            ev_cols,
+            "cronograma_hitos_por_dia",
+            "TEXT",
+            "TEXT",
+        )
 
     if "activity_categories" not in table_names:
         if dialect_name == "postgresql":
@@ -401,6 +410,38 @@ def _ensure_superadmin_privileges(sync_conn) -> None:
                 )
 
 
+def _sanitize_existing_phones(sync_conn) -> None:
+    """Idempotently clean trailing '.0'/'.00', scientific notation and stray characters in phone columns."""
+    inspector = inspect(sync_conn)
+    table_names = set(inspector.get_table_names())
+    targets = [
+        ("persons", "tutor_telefono"),
+        ("medical_records", "tutor_telefono_emergencia"),
+        ("transport_vehicles", "responsable_telefono"),
+    ]
+    for table_name, col_name in targets:
+        if table_name not in table_names:
+            continue
+        cols = {c["name"] for c in inspector.get_columns(table_name)}
+        if col_name not in cols:
+            continue
+        rows = sync_conn.execute(
+            text(
+                f"SELECT id, {col_name} FROM {table_name} "
+                f"WHERE {col_name} IS NOT NULL AND {col_name} != ''"
+            )
+        ).fetchall()
+        for row_id, raw_val in rows:
+            cleaned = sanitize_phone(raw_val)
+            if cleaned != raw_val:
+                sync_conn.execute(
+                    text(
+                        f"UPDATE {table_name} SET {col_name} = :val WHERE id = :rid"
+                    ),
+                    {"val": cleaned, "rid": row_id},
+                )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup (ensure new ORM tables exist) and graceful shutdown."""
@@ -408,6 +449,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             await conn.run_sync(_ensure_schema_columns)
+            await conn.run_sync(_sanitize_existing_phones)
             await conn.run_sync(_ensure_superadmin_privileges)
     except Exception as exc:
         logger.warning("No se pudo ejecutar create_all al iniciar: %s", exc)

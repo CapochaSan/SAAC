@@ -181,6 +181,9 @@ class EventModel(Base):
     permitir_solapamiento_cronograma: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    cronograma_hitos_por_dia: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_external: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"

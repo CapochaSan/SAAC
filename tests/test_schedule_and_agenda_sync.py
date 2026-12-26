@@ -86,6 +86,32 @@ async def test_schedule_categories_activities_overlap_and_pdf(
     )
     assert bad_act.status_code == 422
 
+    # 3b. Validación estricta de días del campamento (422)
+    out_of_range = await client.post(
+        f"/api/v1/events/{event_id}/schedule/activities",
+        headers=headers,
+        json={
+            "categoria_id": new_cat_id,
+            "titulo": "Fuera de rango",
+            "fecha": "2026-12-10",
+            "hora_inicio": "10:00",
+            "hora_fin": "11:00",
+        },
+    )
+    assert out_of_range.status_code == 422
+    assert "días del campamento" in out_of_range.json()["detail"]
+
+    # 3c. Persistencia de hitos del día (máximo 4)
+    hitos_res = await client.patch(
+        f"/api/v1/events/{event_id}/schedule/settings",
+        headers=headers,
+        json={"cronograma_hitos_por_dia": {"2026-12-05": ["Flame", "Music"]}},
+    )
+    assert hitos_res.status_code == 200
+    assert hitos_res.json()["cronograma_hitos_por_dia"] == {
+        "2026-12-05": ["Flame", "Music"]
+    }
+
     # 4. Alta de actividad 1 (10:00 - 12:00)
     a1_res = await client.post(
         f"/api/v1/events/{event_id}/schedule/activities",

@@ -1068,17 +1068,22 @@ export const saacApi = {
 
   updateScheduleSettings: (
     eventId: number,
-    permitirSolapamiento: boolean
+    payload: boolean | {
+      permitir_solapamiento_cronograma?: boolean;
+      cronograma_hitos_por_dia?: Record<string, string[]>;
+    }
   ) =>
-    request<{ permitir_solapamiento_cronograma: boolean }>(
-      `/events/${eventId}/schedule/settings`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          permitir_solapamiento_cronograma: permitirSolapamiento,
-        }),
-      }
-    ),
+    request<{
+      permitir_solapamiento_cronograma: boolean;
+      cronograma_hitos_por_dia?: Record<string, string[]>;
+    }>(`/events/${eventId}/schedule/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(
+        typeof payload === "boolean"
+          ? { permitir_solapamiento_cronograma: payload }
+          : payload
+      ),
+    }),
 
   downloadSchedulePdf: async (eventId: number) => {
     const authState = useAuthStore.getState();

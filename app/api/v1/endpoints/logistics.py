@@ -27,6 +27,7 @@ from app.models.logistics import (
     TransportVehiclePassengerModel,
 )
 from app.repositories.sqlalchemy.models import EnrollmentModel, EventModel
+from app.utils.phone import sanitize_phone
 from app.core.permissions import (
     FINANCIAL_ADMIN_ROLES,
     KITCHEN_REPORT_ROLES,
@@ -605,11 +606,7 @@ async def create_transport_vehicle(
         responsable_nombre=(
             payload.responsable_nombre.strip() if payload.responsable_nombre else None
         ),
-        responsable_telefono=(
-            payload.responsable_telefono.strip()
-            if payload.responsable_telefono
-            else None
-        ),
+        responsable_telefono=sanitize_phone(payload.responsable_telefono),
         observaciones=(
             payload.observaciones.strip() if payload.observaciones else None
         ),
@@ -658,8 +655,8 @@ async def update_transport_vehicle(
     if payload.responsable_nombre is not None:
         vehicle.responsable_nombre = payload.responsable_nombre.strip() or None
     if payload.responsable_telefono is not None:
-        vehicle.responsable_telefono = (
-            payload.responsable_telefono.strip() or None
+        vehicle.responsable_telefono = sanitize_phone(
+            payload.responsable_telefono
         )
     if payload.observaciones is not None:
         vehicle.observaciones = payload.observaciones.strip() or None

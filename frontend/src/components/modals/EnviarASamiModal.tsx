@@ -3,6 +3,8 @@ import {
   AlertCircle,
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Link2,
   Loader2,
   RefreshCw,
@@ -41,6 +43,16 @@ function calcAge(birthISO?: string | null): number | null {
   return age;
 }
 
+const SYNC_FIELD_OPTIONS: Array<{ key: string; label: string; defaultChecked: boolean }> = [
+  { key: "nombreApellido", label: "Nombre y Apellido", defaultChecked: false },
+  { key: "fechaNacimiento", label: "Fecha de nacimiento", defaultChecked: true },
+  { key: "sexo", label: "Sexo", defaultChecked: true },
+  { key: "telefono", label: "Teléfono personal", defaultChecked: true },
+  { key: "domicilio", label: "Domicilio", defaultChecked: true },
+  { key: "tutorNombre", label: "Padre / Madre / Tutor", defaultChecked: true },
+  { key: "telefonoEmergencia", label: "Teléfono de emergencia", defaultChecked: true },
+];
+
 export function EnviarASamiModal({
   open,
   onClose,
@@ -67,6 +79,12 @@ export function EnviarASamiModal({
   const [matchActions, setMatchActions] = useState<
     Record<string, "VINCULAR" | "CREAR">
   >({});
+  const [fieldsToSync, setFieldsToSync] = useState<Set<string>>(
+    () => new Set(SYNC_FIELD_OPTIONS.filter((f) => f.defaultChecked).map((f) => f.key))
+  );
+  const [allowOverwrite, setAllowOverwrite] = useState(false);
+  const [overwriteConfirmed, setOverwriteConfirmed] = useState(false);
+  const [diffExpanded, setDiffExpanded] = useState(false);
 
   const fetchPreview = useCallback(async () => {
     if (!open || !eventId) return;
@@ -113,9 +131,22 @@ export function EnviarASamiModal({
       setAgeRange("ALL");
       setSelectedDnis(new Set());
       setMatchActions({});
+      setAllowOverwrite(false);
+      setOverwriteConfirmed(false);
+      setDiffExpanded(false);
       setErrorMsg(null);
     }
   }, [open]);
+
+  const toggleFieldToSync = (key: string) => {
+    setFieldsToSync((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    setOverwriteConfirmed(false);
+  };
 
   const availableRoles = useMemo(() => {
     const set = new Set<string>();
@@ -126,9 +157,40 @@ export function EnviarASamiModal({
   }, [items]);
 
   const selectableItems = useMemo(
-    () => items.filter((i) => i.estadoSami !== "YA_EXISTE"),
-    [items]
+    () =>
+      items.filter(
+        (i) =>
+          i.estadoSami !== "YA_EXISTE" ||
+          allowOverwrite ||
+          (i.samiCurrentData != null)
+      ),
+    [items, allowOverwrite]
   );
+
+  const activeConflicts = useMemo(() => {
+    if (!allowOverwrite) return [];
+    const list: Array<{
+      dni: string;
+      nombreCompleto: string;
+      changes: Array<{ field: string; label: string; samiValue: string; saacValue: string }>;
+    }> = [];
+    for (const item of items) {
+      if (!selectedDnis.has(item.dni)) continue;
+      if (item.estadoSami === "NUEVO") continue;
+      if (item.estadoSami === "POSIBLE_COINCIDENCIA" && (matchActions[item.dni] ?? "VINCULAR") === "CREAR") {
+        continue;
+      }
+      const matched = (item.conflicts ?? []).filter((c) => fieldsToSync.has(c.field));
+      if (matched.length > 0) {
+        list.push({
+          dni: item.dni,
+          nombreCompleto: item.nombreCompleto,
+          changes: matched,
+        });
+      }
+    }
+    return list;
+  }, [allowOverwrite, items, selectedDnis, matchActions, fieldsToSync]);
 
   const getEffectiveAction = useCallback(
     (item: SamiVisitantePreviewItemDTO): "SYNCED" | "VINCULAR" | "CREAR" => {
@@ -157,12 +219,15 @@ export function EnviarASamiModal({
   const selectedSummary = useMemo(() => {
     let links = 0;
     let creates = 0;
+    let updates = 0;
     for (const item of selectableItems) {
       if (!selectedDnis.has(item.dni)) continue;
-      if (getEffectiveAction(item) === "VINCULAR") links++;
+      const eff = getEffectiveAction(item);
+      if (eff === "VINCULAR") links++;
+      else if (eff === "SYNCED") updates++;
       else creates++;
     }
-    return { links, creates, total: links + creates };
+    return { links, creates, updates, total: links + creates + updates };
   }, [selectableItems, selectedDnis, getEffectiveAction]);
 
   const filteredItems = useMemo(() => {
@@ -199,8 +264,14 @@ export function EnviarASamiModal({
   ]);
 
   const filteredSelectableItems = useMemo(
-    () => filteredItems.filter((i) => i.estadoSami !== "YA_EXISTE"),
-    [filteredItems]
+    () =>
+      filteredItems.filter(
+        (i) =>
+          i.estadoSami !== "YA_EXISTE" ||
+          allowOverwrite ||
+          (i.samiCurrentData != null)
+      ),
+    [filteredItems, allowOverwrite]
   );
 
   const allSelectableSelected =
@@ -237,13 +308,16 @@ export function EnviarASamiModal({
 
   const handleSend = async () => {
     if (!eventId || selectedDnis.size === 0) return;
+    if (allowOverwrite && activeConflicts.length > 0 && !overwriteConfirmed) {
+      return;
+    }
     setSending(true);
     try {
       const selecciones = selectableItems
         .filter((item) => selectedDnis.has(item.dni))
         .map((item) => {
           const eff = getEffectiveAction(item);
-          if (eff === "VINCULAR") {
+          if (eff === "VINCULAR" || eff === "SYNCED") {
             return {
               dni: item.dni,
               accion: "VINCULAR" as const,
@@ -253,7 +327,11 @@ export function EnviarASamiModal({
           return { dni: item.dni, accion: "CREAR" as const };
         });
 
-      const res = await saacApi.syncVisitantesToSami(eventId, { selecciones });
+      const res = await saacApi.syncVisitantesToSami(eventId, {
+        selecciones,
+        fieldsToSync: ["dni", ...Array.from(fieldsToSync)],
+        allowOverwrite,
+      });
       const parts: string[] = [];
       if ((res.vinculados ?? 0) > 0) {
         parts.push(`se vincularon ${res.vinculados} con DNI`);
@@ -297,8 +375,13 @@ export function EnviarASamiModal({
   };
 
   const primaryButtonLabel = useMemo(() => {
-    const { links, creates, total } = selectedSummary;
+    const { links, creates, updates, total } = selectedSummary;
     if (total === 0) return "Sincronizar con SAMI";
+    if (updates > 0 && links === 0 && creates === 0) {
+      return allowOverwrite
+        ? `Actualizar ${updates} en SAMI`
+        : `Completar vacíos de ${updates}`;
+    }
     if (links > 0 && creates > 0) {
       return `Sincronizar ${total} (${links} vincular · ${creates} nuevos)`;
     }
@@ -306,7 +389,7 @@ export function EnviarASamiModal({
       return `Vincular y actualizar ${links} en SAMI`;
     }
     return `Crear ${creates} como Visitante${creates === 1 ? "" : "s"}`;
-  }, [selectedSummary]);
+  }, [selectedSummary, allowOverwrite]);
 
   return (
     <BottomSheet
@@ -422,6 +505,142 @@ export function EnviarASamiModal({
           </div>
         )}
 
+        {/* Selective fields & overwrite policy */}
+        <div className="space-y-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-stone-900/60">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:text-stone-400">
+            Campos a sincronizar
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {SYNC_FIELD_OPTIONS.map((opt) => {
+              const active = fieldsToSync.has(opt.key);
+              return (
+                <label
+                  key={opt.key}
+                  className={cn(
+                    "inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                    active
+                      ? "border-pine-500 bg-pine-50 text-pine-800 dark:border-pine-700 dark:bg-pine-950/40 dark:text-pine-200"
+                      : "border-stone-200 bg-white text-stone-600 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400"
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={() => toggleFieldToSync(opt.key)}
+                    className="h-3.5 w-3.5 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+                  />
+                  {opt.label}
+                </label>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+            <label
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-semibold transition",
+                !allowOverwrite
+                  ? "border-pine-500 bg-white text-stone-900 dark:border-pine-700 dark:bg-stone-800 dark:text-stone-100"
+                  : "border-stone-200 bg-transparent text-stone-600 dark:border-stone-700 dark:text-stone-400"
+              )}
+            >
+              <input
+                type="radio"
+                name="sami-overwrite-mode"
+                checked={!allowOverwrite}
+                onChange={() => {
+                  setAllowOverwrite(false);
+                  setOverwriteConfirmed(false);
+                }}
+                className="h-3.5 w-3.5 text-pine-600"
+              />
+              Solo completar campos vacíos en SAMI
+            </label>
+            <label
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-semibold transition",
+                allowOverwrite
+                  ? "border-amber-400 bg-amber-50/70 text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200"
+                  : "border-stone-200 bg-transparent text-stone-600 dark:border-stone-700 dark:text-stone-400"
+              )}
+            >
+              <input
+                type="radio"
+                name="sami-overwrite-mode"
+                checked={allowOverwrite}
+                onChange={() => {
+                  setAllowOverwrite(true);
+                  setOverwriteConfirmed(false);
+                }}
+                className="h-3.5 w-3.5 text-amber-600"
+              />
+              Permitir reemplazar datos existentes en SAMI
+            </label>
+          </div>
+        </div>
+
+        {/* Overwrite warning banner + expandable diff */}
+        {allowOverwrite && activeConflicts.length > 0 && (
+          <div className="space-y-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  Atención: Vas a reemplazar datos existentes en SAMI para{" "}
+                  <strong className="tabular-nums">{activeConflicts.length}</strong>{" "}
+                  persona{activeConflicts.length === 1 ? "" : "s"}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDiffExpanded((v) => !v)}
+                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold underline"
+                >
+                  {diffExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                  {diffExpanded ? "Ocultar detalle de cambios" : "Ver detalle de cambios"}
+                </button>
+              </div>
+            </div>
+            {diffExpanded && (
+              <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border border-amber-200 bg-white/80 p-2.5 text-[11px] dark:border-amber-900 dark:bg-stone-950/50">
+                {activeConflicts.map((c) => (
+                  <div key={c.dni} className="space-y-0.5 border-b border-amber-100 pb-1.5 last:border-b-0 last:pb-0 dark:border-amber-900/50">
+                    <p className="font-bold text-stone-900 dark:text-stone-100">
+                      {c.nombreCompleto}{" "}
+                      <span className="font-normal tabular-nums text-stone-500">
+                        (DNI {formatDNI(c.dni)})
+                      </span>
+                    </p>
+                    {c.changes.map((ch) => (
+                      <p key={ch.field} className="text-stone-700 dark:text-stone-300">
+                        <span className="font-semibold">{ch.label}:</span>{" "}
+                        <span className="line-through text-rose-700 dark:text-rose-400">
+                          {ch.samiValue}
+                        </span>{" "}
+                        →{" "}
+                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                          {ch.saacValue}
+                        </span>
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="flex cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 text-[11px] font-semibold dark:border-amber-900">
+              <input
+                type="checkbox"
+                checked={overwriteConfirmed}
+                onChange={(e) => setOverwriteConfirmed(e.target.checked)}
+                className="h-4 w-4 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+              />
+              Confirmo que revisé los cambios y deseo sobrescribir estos datos en SAMI
+            </label>
+          </div>
+        )}
+
         {/* Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-2.5 dark:border-stone-800">
           <span className="text-xs font-semibold text-stone-600 dark:text-stone-400">
@@ -489,7 +708,10 @@ export function EnviarASamiModal({
             </div>
           ) : (
             filteredItems.map((item) => {
-              const disabled = item.estadoSami === "YA_EXISTE";
+              const disabled =
+                item.estadoSami === "YA_EXISTE" &&
+                !allowOverwrite &&
+                item.samiCurrentData == null;
               const isPossible = item.estadoSami === "POSIBLE_COINCIDENCIA";
               const checked = selectedDnis.has(item.dni);
               const age = calcAge(item.fechaNacimiento);
@@ -557,13 +779,19 @@ export function EnviarASamiModal({
                       </div>
                     </label>
 
-                    {disabled && (
+                    {item.estadoSami === "YA_EXISTE" && (
                       <span
-                        title="Ya existe en SAMI; no se modificará ni degradará su estado actual en la iglesia."
+                        title={
+                          allowOverwrite
+                            ? "Ya existe en SAMI; se actualizarán solo los campos seleccionados."
+                            : "Ya existe en SAMI; solo se completarán campos vacíos sin alterar su estado actual."
+                        }
                         className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300"
                       >
                         <UserCheck className="h-3 w-3" />
-                        Ya en SAMI (sin cambios)
+                        {allowOverwrite && (item.conflicts?.filter((c) => fieldsToSync.has(c.field)).length ?? 0) > 0
+                          ? "Ya en SAMI (con cambios)"
+                          : "Ya en SAMI"}
                       </span>
                     )}
                   </div>
@@ -685,7 +913,13 @@ export function EnviarASamiModal({
               </button>
               <button
                 type="button"
-                disabled={sending || registeringOnly || selectedDnis.size === 0 || !eventId}
+                disabled={
+                  sending ||
+                  registeringOnly ||
+                  selectedDnis.size === 0 ||
+                  !eventId ||
+                  (allowOverwrite && activeConflicts.length > 0 && !overwriteConfirmed)
+                }
                 onClick={() => void handleSend()}
                 className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine-600 px-4 text-xs font-bold text-white transition hover:bg-pine-700 disabled:cursor-not-allowed disabled:opacity-50"
               >

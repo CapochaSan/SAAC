@@ -74,6 +74,7 @@ from app.repositories.sqlalchemy.subgroup_repository import (
     SQLAlchemySubgroupRepository,
 )
 from app.services.medical_service import has_meaningful_text
+from app.utils.phone import sanitize_phone
 
 _TEST_DNIS = {"33333333", "11111111", "00000000", "12345678"}
 
@@ -280,12 +281,23 @@ def _clean_medical_answer(value: Any) -> Optional[str]:
 
 
 def _parse_dni_safe(value: Any) -> Optional[str]:
-    raw = str(value or "").strip()
+    if value is None:
+        return None
+    if isinstance(value, float):
+        if value != value:  # NaN
+            return None
+        raw = str(int(round(value)))
+    else:
+        raw = str(value).strip()
     if not raw:
         return None
-    # Strip trailing ".0" when openpyxl reads numeric cells as floats
-    if raw.endswith(".0") and raw[:-2].isdigit():
-        raw = raw[:-2]
+    # Strip trailing ".0" / ".00" when openpyxl reads numeric cells as floats
+    raw = re.sub(r"[.,]0+$", "", raw)
+    if re.match(r"^[+-]?\d+(?:[.,]\d+)?[eE][+-]?\d+$", raw):
+        try:
+            raw = str(int(Decimal(raw.replace(",", ".")).to_integral_value()))
+        except (InvalidOperation, ValueError):
+            return None
     try:
         cleaned = DNI(raw).value
         if cleaned in _TEST_DNIS:
@@ -994,7 +1006,9 @@ class ExcelImporterService:
                 condiciones = _clean_medical_answer(_cell_str(row, col_alergias))
                 alimentos = _clean_medical_answer(_cell_str(row, col_alimentos))
                 tutor_nombre = _clean_medical_answer(_cell_str(row, col_tutor))
-                tutor_tel = _clean_medical_answer(_cell_str(row, col_tel))
+                tutor_tel = sanitize_phone(
+                    row[col_tel] if col_tel >= 0 and col_tel < len(row) else None
+                )
 
                 # Split DNI image URLs (dorso & reverso)
                 imgs_raw = _cell_str(row, col_imgs)

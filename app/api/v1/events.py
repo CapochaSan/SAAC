@@ -33,6 +33,7 @@ from app.domain.enums import (
 )
 from app.domain.financial_rules import ZERO, calculate_role_tariff
 from app.domain.name_utils import compose_full_name, split_spanish_full_name
+from app.utils.phone import format_whatsapp_url, sanitize_phone
 from app.models.event_access import ExternalInviteModel
 from app.repositories.sqlalchemy.models import (
     EnrollmentModel,
@@ -1218,6 +1219,13 @@ async def import_from_sami(
     )
 
 
+class SamiConflictField(BaseModel):
+    field: str
+    label: str
+    samiValue: str
+    saacValue: str
+
+
 class SamiVisitantePreviewItem(BaseModel):
     inscripcionId: int
     personaId: int
@@ -1238,6 +1246,8 @@ class SamiVisitantePreviewItem(BaseModel):
     estadoSami: str = "NUEVO"
     samiPersonaIdSugerido: Optional[str] = None
     samiNombreSugerido: Optional[str] = None
+    samiCurrentData: Optional[Dict[str, Optional[str]]] = None
+    conflicts: List[SamiConflictField] = Field(default_factory=list)
 
 
 class SamiVisitantesPreviewResponse(BaseModel):
@@ -1259,7 +1269,11 @@ class SyncVisitanteSeleccionInput(BaseModel):
 
 class SyncVisitantesToSamiRequest(BaseModel):
     dnis: List[str] = Field(default_factory=list, max_length=2000)
+    personIds: List[int] = Field(default_factory=list, max_length=2000)
     inscripcionIds: List[int] = Field(default_factory=list, max_length=2000)
+    fieldsToSync: Optional[List[str]] = None
+    allowOverwrite: bool = False
+    registerParticipation: bool = False
     selecciones: List[SyncVisitanteSeleccionInput] = Field(
         default_factory=list, max_length=2000
     )
@@ -1329,17 +1343,19 @@ async def preview_sami_visitantes(
 
     sami_data = resp.json()
     sami_items = sami_data.get("items", [])
-    sami_ids = {
-        str(item.get("samiPersonaId") or "").strip()
-        for item in sami_items
-        if item.get("samiPersonaId")
-    }
+    sami_by_id: Dict[str, Dict[str, Any]] = {}
+    sami_ids: set[str] = set()
+    sami_by_dni: Dict[str, Dict[str, Any]] = {}
     sami_id_by_dni: Dict[str, str] = {}
     for item in sami_items:
-        s_dni = re.sub(r"\D", "", str(item.get("dni") or ""))
         s_pid = str(item.get("samiPersonaId") or "").strip()
+        if s_pid:
+            sami_ids.add(s_pid)
+            sami_by_id[s_pid] = item
+        s_dni = re.sub(r"\D", "", str(item.get("dni") or ""))
         if s_dni and s_pid and s_dni not in sami_id_by_dni:
             sami_id_by_dni[s_dni] = s_pid
+            sami_by_dni[s_dni] = item
     sami_dnis = set(sami_id_by_dni.keys())
     sami_by_name: Dict[str, Dict[str, Any]] = {}
     for s_item in sami_items:
@@ -1389,15 +1405,24 @@ async def preview_sami_visitantes(
         estado_sami = "NUEVO"
         sami_id_sug: Optional[str] = None
         sami_nombre_sug: Optional[str] = None
+        matched_sami_item: Optional[Dict[str, Any]] = None
 
         if ya_existe:
             estado_sami = "YA_EXISTE"
             existentes += 1
+            if person_sami_id and person_sami_id in sami_by_id:
+                matched_sami_item = sami_by_id[person_sami_id]
+            elif dni_clean in sami_by_dni:
+                matched_sami_item = sami_by_dni[dni_clean]
+            if matched_sami_item is not None:
+                sami_id_sug = str(matched_sami_item.get("samiPersonaId") or "") or None
+                sami_nombre_sug = str(matched_sami_item.get("nombreCompleto") or "") or None
         else:
             name_key = _normalize_name_tokens(person.nombre_completo)
             match_sami = sami_by_name.get(name_key) if name_key else None
             if match_sami is not None:
                 estado_sami = "POSIBLE_COINCIDENCIA"
+                matched_sami_item = match_sami
                 sami_id_sug = str(match_sami.get("samiPersonaId") or "") or None
                 sami_nombre_sug = str(match_sami.get("nombreCompleto") or "") or None
                 posibles += 1
@@ -1421,6 +1446,75 @@ async def preview_sami_visitantes(
         fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
         p_ap = (person.apellido or fb_ap).strip() or None
         p_nom = (person.nombre or fb_nom).strip() or None
+        saac_tel = sanitize_phone(person.tutor_telefono)
+        saac_dob = person.fecha_nacimiento.isoformat() if person.fecha_nacimiento else None
+        saac_dom = (person.direccion or "").strip() or None
+        saac_tutor = (person.tutor_nombre or "").strip() or None
+        saac_full = person.nombre_completo.strip()
+
+        sami_current: Optional[Dict[str, Optional[str]]] = None
+        conflicts: List[SamiConflictField] = []
+        if matched_sami_item is not None:
+            s_tel = sanitize_phone(matched_sami_item.get("telefono"))
+            s_tel_em = sanitize_phone(
+                matched_sami_item.get("telefonoEmergencia")
+                or matched_sami_item.get("tutorTelefono")
+            )
+            s_dob = str(matched_sami_item.get("fechaNacimiento") or "").strip() or None
+            s_sex_raw = str(matched_sami_item.get("sexo") or "").strip().upper()
+            s_sex = s_sex_raw if s_sex_raw in ("M", "F") else None
+            s_dom = str(matched_sami_item.get("domicilio") or "").strip() or None
+            s_tutor = str(matched_sami_item.get("tutorNombre") or "").strip() or None
+            s_full = str(matched_sami_item.get("nombreCompleto") or "").strip() or None
+
+            sami_current = {
+                "nombreCompleto": s_full,
+                "fechaNacimiento": s_dob,
+                "sexo": s_sex,
+                "telefono": s_tel,
+                "domicilio": s_dom,
+                "tutorNombre": s_tutor,
+                "telefonoEmergencia": s_tel_em,
+            }
+
+            def _cmp(
+                field: str,
+                label: str,
+                s_val: Optional[str],
+                a_val: Optional[str],
+                is_name: bool = False,
+                is_phone: bool = False,
+            ) -> None:
+                if not s_val or not a_val:
+                    return
+                if is_name:
+                    if _normalize_name_tokens(s_val) == _normalize_name_tokens(a_val):
+                        return
+                elif is_phone:
+                    s_wa = format_whatsapp_url(s_val)
+                    a_wa = format_whatsapp_url(a_val)
+                    if s_wa and a_wa and s_wa == a_wa:
+                        return
+                    if s_val.strip().lower() == a_val.strip().lower():
+                        return
+                elif s_val.strip().lower() == a_val.strip().lower():
+                    return
+                conflicts.append(
+                    SamiConflictField(
+                        field=field,
+                        label=label,
+                        samiValue=s_val,
+                        saacValue=a_val,
+                    )
+                )
+
+            _cmp("nombreApellido", "Nombre y Apellido", s_full, saac_full, is_name=True)
+            _cmp("fechaNacimiento", "Fecha de nacimiento", s_dob, saac_dob)
+            _cmp("sexo", "Sexo", s_sex, sexo_norm)
+            _cmp("telefono", "Teléfono personal", s_tel, saac_tel, is_phone=True)
+            _cmp("domicilio", "Domicilio", s_dom, saac_dom)
+            _cmp("tutorNombre", "Padre / Madre / Tutor", s_tutor, saac_tutor)
+            _cmp("telefonoEmergencia", "Teléfono de emergencia", s_tel_em, saac_tel, is_phone=True)
 
         items.append(
             SamiVisitantePreviewItem(
@@ -1429,24 +1523,22 @@ async def preview_sami_visitantes(
                 dni=dni_clean,
                 nombre=p_nom,
                 apellido=p_ap,
-                nombreCompleto=person.nombre_completo.strip(),
-                fechaNacimiento=(
-                    person.fecha_nacimiento.isoformat()
-                    if person.fecha_nacimiento
-                    else None
-                ),
+                nombreCompleto=saac_full,
+                fechaNacimiento=saac_dob,
                 edad=edad_calc,
                 sexo=sexo_norm,
-                telefono=person.tutor_telefono or None,
-                domicilio=person.direccion or None,
-                tutorNombre=person.tutor_nombre or None,
-                telefonoEmergencia=person.tutor_telefono or None,
-                tutorTelefono=person.tutor_telefono or None,
+                telefono=saac_tel,
+                domicilio=saac_dom,
+                tutorNombre=saac_tutor,
+                telefonoEmergencia=saac_tel,
+                tutorTelefono=saac_tel,
                 rolEvento=enr.rol_evento,
                 yaExisteEnSami=ya_existe,
                 estadoSami=estado_sami,
                 samiPersonaIdSugerido=sami_id_sug,
                 samiNombreSugerido=sami_nombre_sug,
+                samiCurrentData=sami_current,
+                conflicts=conflicts,
             )
         )
 
@@ -1506,7 +1598,8 @@ async def sync_visitantes_to_sami(
         re.sub(r"\D", "", d) for d in payload.dnis if re.sub(r"\D", "", d)
     } | set(seleccion_by_dni.keys())
     target_ids = set(payload.inscripcionIds)
-    if not target_dnis and not target_ids:
+    target_person_ids = set(payload.personIds)
+    if not target_dnis and not target_ids and not target_person_ids:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Debés seleccionar al menos un participante para enviar a SAMI.",
@@ -1534,13 +1627,14 @@ async def sync_visitantes_to_sami(
         dni_clean = re.sub(r"\D", "", person.dni or "")
         if not dni_clean or dni_clean in seen_dnis:
             continue
-        if (target_dnis and dni_clean not in target_dnis) and (
-            target_ids and enr.id not in target_ids
-        ):
-            continue
-        if target_dnis and not target_ids and dni_clean not in target_dnis:
-            continue
-        if target_ids and not target_dnis and enr.id not in target_ids:
+        matched_filter = False
+        if target_dnis and dni_clean in target_dnis:
+            matched_filter = True
+        if target_ids and enr.id in target_ids:
+            matched_filter = True
+        if target_person_ids and person.id in target_person_ids:
+            matched_filter = True
+        if not matched_filter:
             continue
 
         seen_dnis.add(dni_clean)
@@ -1551,6 +1645,7 @@ async def sync_visitantes_to_sami(
         fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
         p_ap = (person.apellido or fb_ap).strip() or None
         p_nom = (person.nombre or fb_nom).strip() or None
+        clean_tel = sanitize_phone(person.tutor_telefono)
         entry: Dict[str, Any] = {
             "dni": dni_clean,
             "nombre": p_nom,
@@ -1562,11 +1657,11 @@ async def sync_visitantes_to_sami(
                 else None
             ),
             "sexo": sexo_norm,
-            "telefono": person.tutor_telefono or None,
+            "telefono": clean_tel,
             "domicilio": person.direccion or None,
             "tutorNombre": person.tutor_nombre or None,
-            "telefonoEmergencia": person.tutor_telefono or None,
-            "tutorTelefono": person.tutor_telefono or None,
+            "telefonoEmergencia": clean_tel,
+            "tutorTelefono": clean_tel,
         }
         if person.sami_persona_id:
             entry["samiPersonaId"] = person.sami_persona_id
@@ -1577,15 +1672,20 @@ async def sync_visitantes_to_sami(
                 entry["samiPersonaId"] = sel.samiPersonaId
         personas_payload.append(entry)
 
+    sami_payload: Dict[str, Any] = {
+        "eventId": str(event.id),
+        "eventName": event.nombre,
+        "allowOverwrite": bool(payload.allowOverwrite),
+        "personas": personas_payload,
+    }
+    if payload.fieldsToSync is not None:
+        sami_payload["fieldsToSync"] = payload.fieldsToSync
+
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 f"{sami_url}/api/v1/integracion/saac/visitantes",
-                json={
-                    "eventId": str(event.id),
-                    "eventName": event.nombre,
-                    "personas": personas_payload,
-                },
+                json=sami_payload,
                 headers={"X-Ecosistema-Key": api_key},
             )
     except httpx.ReadTimeout as exc:

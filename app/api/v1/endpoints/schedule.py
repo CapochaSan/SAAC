@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 from io import BytesIO
 from typing import Dict, List, Optional
@@ -110,6 +111,35 @@ async def _ensure_default_categories(
             .order_by(ActivityCategoryModel.orden.asc(), ActivityCategoryModel.id.asc())
         )
     ).scalars().all()
+
+
+def _parse_hitos(raw: Optional[str]) -> Dict[str, List[str]]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            return {}
+        out: Dict[str, List[str]] = {}
+        for k, v in parsed.items():
+            if isinstance(v, list):
+                out[str(k)] = [str(x).strip() for x in v if str(x).strip()][:4]
+        return out
+    except Exception:
+        return {}
+
+
+def _assert_date_in_camp_range(event_orm: EventModel, fecha_val: date) -> None:
+    if fecha_val < event_orm.fecha_inicio or fecha_val > event_orm.fecha_fin:
+        start_txt = event_orm.fecha_inicio.strftime("%d/%m")
+        end_txt = event_orm.fecha_fin.strftime("%d/%m")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "La fecha de la actividad debe estar dentro de los días del "
+                f"campamento ({start_txt} al {end_txt})."
+            ),
+        )
 
 
 async def _check_overlap(
@@ -281,6 +311,9 @@ async def list_activities(
         permitir_solapamiento_cronograma=bool(
             getattr(event_orm, "permitir_solapamiento_cronograma", True)
         ),
+        cronograma_hitos_por_dia=_parse_hitos(
+            getattr(event_orm, "cronograma_hitos_por_dia", None)
+        ),
         categories=[ActivityCategoryResponse.model_validate(c) for c in cats],
         activities=[ScheduleActivityResponse.model_validate(a) for a in acts],
     )
@@ -300,6 +333,7 @@ async def create_activity(
 ) -> ScheduleActivityResponse:
     await _assert_can_edit_schedule(event_id, current_user, event_service)
     event_orm = await _get_event_orm(session, event_id)
+    _assert_date_in_camp_range(event_orm, payload.fecha)
 
     await _check_overlap(
         session,
@@ -365,6 +399,7 @@ async def update_activity(
         raise HTTPException(status_code=404, detail="Actividad no encontrada.")
 
     next_fecha = payload.fecha if payload.fecha is not None else act.fecha
+    _assert_date_in_camp_range(event_orm, next_fecha)
     next_ini = payload.hora_inicio if payload.hora_inicio is not None else act.hora_inicio
     next_fin = payload.hora_fin if payload.hora_fin is not None else act.hora_fin
     if next_fin <= next_ini:
@@ -441,10 +476,28 @@ async def update_schedule_settings(
 ) -> dict:
     await _assert_can_edit_schedule(event_id, current_user, event_service)
     event_orm = await _get_event_orm(session, event_id)
-    event_orm.permitir_solapamiento_cronograma = payload.permitir_solapamiento_cronograma
+    if payload.permitir_solapamiento_cronograma is not None:
+        event_orm.permitir_solapamiento_cronograma = (
+            payload.permitir_solapamiento_cronograma
+        )
+    if payload.cronograma_hitos_por_dia is not None:
+        current_hitos = _parse_hitos(
+            getattr(event_orm, "cronograma_hitos_por_dia", None)
+        )
+        for day_iso, icons in payload.cronograma_hitos_por_dia.items():
+            if len(icons) == 0:
+                current_hitos.pop(day_iso, None)
+            else:
+                current_hitos[day_iso] = icons[:4]
+        event_orm.cronograma_hitos_por_dia = json.dumps(current_hitos)
     await session.commit()
     return {
-        "permitir_solapamiento_cronograma": event_orm.permitir_solapamiento_cronograma
+        "permitir_solapamiento_cronograma": bool(
+            event_orm.permitir_solapamiento_cronograma
+        ),
+        "cronograma_hitos_por_dia": _parse_hitos(
+            getattr(event_orm, "cronograma_hitos_por_dia", None)
+        ),
     }
 
 

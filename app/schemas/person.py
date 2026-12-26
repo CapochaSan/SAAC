@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.domain.enums import Sexo
 from app.domain.name_utils import resolve_person_names
 from app.domain.value_objects import DNI
+from app.utils.phone import sanitize_phone
 
 
 class PersonCreate(BaseModel):
@@ -25,6 +26,11 @@ class PersonCreate(BaseModel):
     @classmethod
     def normalize_and_validate_dni(cls, value: str) -> str:
         return DNI(value).value
+
+    @field_validator("tutor_telefono", mode="before")
+    @classmethod
+    def sanitize_tutor_telefono(cls, value: object) -> Optional[str]:
+        return sanitize_phone(value)
 
     @model_validator(mode="after")
     def ensure_names(self) -> "PersonCreate":
