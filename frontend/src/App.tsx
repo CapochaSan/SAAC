@@ -23,6 +23,7 @@ import { FinancePage } from "@/pages/FinancePage";
 import { HealthKitchenPage } from "@/pages/HealthKitchenPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { ReportsAnalyticsPage } from "@/pages/ReportsAnalyticsPage";
+import { SchedulePage } from "@/pages/SchedulePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { SubgroupsPage } from "@/pages/SubgroupsPage";
 import { TransportPage } from "@/pages/TransportPage";
@@ -108,6 +109,12 @@ export function App() {
       setActiveSection("event_settings");
       return;
     }
+    const scheduleMatch = path.match(/^\/events\/(\d+)\/schedule\/?$/);
+    if (scheduleMatch) {
+      setActiveEventId(Number(scheduleMatch[1]));
+      setActiveSection("schedule");
+      return;
+    }
     const transportMatch = path.match(/^\/events\/(\d+)\/transport\/?$/);
     if (transportMatch) {
       setActiveEventId(Number(transportMatch[1]));
@@ -144,6 +151,8 @@ export function App() {
       targetPath = "/admin/users";
     } else if (activeSection === "event_settings" && activeEventId) {
       targetPath = `/events/${activeEventId}/settings`;
+    } else if (activeSection === "schedule" && activeEventId) {
+      targetPath = `/events/${activeEventId}/schedule`;
     } else if (activeSection === "transport" && activeEventId) {
       targetPath = `/events/${activeEventId}/transport`;
     } else if (activeSection === "reports" && activeEventId) {
@@ -352,6 +361,8 @@ export function App() {
         return <HealthKitchenPage />;
       case "transport":
         return <TransportPage />;
+      case "schedule":
+        return <SchedulePage />;
       case "reports":
         return <ReportsAnalyticsPage />;
       case "admin_users":

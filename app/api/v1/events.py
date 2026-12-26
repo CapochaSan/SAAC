@@ -58,6 +58,100 @@ from app.services.excel_importer import ExcelImporterService
 router = APIRouter(prefix="/events", tags=["Eventos / Campamentos"])
 
 
+async def _sync_event_to_sami_agenda(
+    session: AsyncSession,
+    event_id: int,
+    force_delete: bool = False,
+) -> Dict[str, Any]:
+    """Non-blocking S2S upsert/delete of a SAAC camp as ACTIVIDAD_ESPECIAL in SAMI Agenda."""
+    ev = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if ev is None and not force_delete:
+        return {"synced": False, "sami_agenda_event_id": None, "message": "Evento no encontrado."}
+
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    if not sami_url or not api_key:
+        return {
+            "synced": False,
+            "sami_agenda_event_id": getattr(ev, "sami_agenda_event_id", None),
+            "message": "Integración con SAMI no configurada en este entorno.",
+        }
+
+    headers = {"X-Ecosistema-Key": api_key}
+    should_delete = (
+        force_delete
+        or ev is None
+        or not bool(ev.sincronizar_agenda_sami)
+        or not bool(ev.activo)
+        or str(ev.status) == "ARCHIVED"
+    )
+
+    if should_delete:
+        if ev is not None and not ev.sami_agenda_event_id and not force_delete:
+            return {"synced": True, "sami_agenda_event_id": None, "message": "Sincronización desactivada."}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                await client.delete(
+                    f"{sami_url}/api/v1/integracion/saac/agenda-sync/{event_id}",
+                    headers=headers,
+                )
+            if ev is not None and not force_delete:
+                ev.sami_agenda_event_id = None
+                await session.commit()
+            return {"synced": True, "sami_agenda_event_id": None, "message": "Actividad retirada de la Agenda de SAMI."}
+        except httpx.HTTPError:
+            return {
+                "synced": False,
+                "sami_agenda_event_id": getattr(ev, "sami_agenda_event_id", None),
+                "message": "No se pudo conectar con SAMI para quitar el evento de Agenda.",
+            }
+
+    assert ev is not None
+    payload = {
+        "saacEventId": str(ev.id),
+        "titulo": ev.nombre,
+        "fechaInicio": ev.fecha_inicio.isoformat(),
+        "horaInicio": ev.hora_inicio or "09:00",
+        "fechaFin": ev.fecha_fin.isoformat(),
+        "horaFin": ev.hora_fin or "18:00",
+        "ubicacion": ev.ubicacion or None,
+        "esGeneralIglesia": bool(ev.es_general_iglesia),
+        "ministerioId": None if ev.es_general_iglesia else (ev.ministerio_id or None),
+        "descripcion": f"Campamento gestionado en SAAC ({ev.nombre}).",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{sami_url}/api/v1/integracion/saac/agenda-sync",
+                json=payload,
+                headers=headers,
+            )
+        if resp.status_code != 200:
+            return {
+                "synced": False,
+                "sami_agenda_event_id": ev.sami_agenda_event_id,
+                "message": f"SAMI respondió HTTP {resp.status_code} al sincronizar la Agenda.",
+            }
+        data = resp.json()
+        sami_id = str(data.get("samiAgendaEventId") or "").strip() or None
+        ev.sami_agenda_event_id = sami_id
+        await session.commit()
+        return {
+            "synced": True,
+            "sami_agenda_event_id": sami_id,
+            "synced_at": data.get("syncedAt"),
+            "message": "Campamento sincronizado con la Agenda de SAMI.",
+        }
+    except httpx.HTTPError:
+        return {
+            "synced": False,
+            "sami_agenda_event_id": ev.sami_agenda_event_id,
+            "message": "Cambios guardados en SAAC, pero SAMI no respondió. Podés reintentar la sincronización.",
+        }
+
+
 @router.post(
     "/",
     response_model=EventResponse,
@@ -73,9 +167,31 @@ router = APIRouter(prefix="/events", tags=["Eventos / Campamentos"])
 async def create_event(
     payload: EventCreate,
     event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
     current_user: UserEntity = Depends(get_current_user),
 ) -> EventResponse:
     created = await event_service.create_event(payload, creator=current_user)
+    extra_create: Dict[str, Any] = {}
+    if payload.hora_inicio is not None:
+        extra_create["hora_inicio"] = payload.hora_inicio
+    if payload.hora_fin is not None:
+        extra_create["hora_fin"] = payload.hora_fin
+    if payload.sincronizar_agenda_sami:
+        extra_create["sincronizar_agenda_sami"] = True
+    if extra_create:
+        from sqlalchemy import update as sa_update
+
+        await session.execute(
+            sa_update(EventModel)
+            .where(EventModel.id == created.id)
+            .values(**extra_create)
+        )
+        await session.commit()
+        for k, v in extra_create.items():
+            setattr(created, k, v)
+    if payload.sincronizar_agenda_sami:
+        sync_res = await _sync_event_to_sami_agenda(session, created.id)
+        setattr(created, "sami_agenda_event_id", sync_res.get("sami_agenda_event_id"))
     return EventResponse.model_validate(created)
 
 
@@ -150,6 +266,16 @@ async def update_event(
         extra_updates["ministerio_id"] = payload.ministerio_id.strip() or None
     if payload.ministerio_nombre is not None:
         extra_updates["ministerio_nombre"] = payload.ministerio_nombre.strip() or None
+    if payload.hora_inicio is not None:
+        extra_updates["hora_inicio"] = payload.hora_inicio.strip() or None
+    if payload.hora_fin is not None:
+        extra_updates["hora_fin"] = payload.hora_fin.strip() or None
+    if payload.sincronizar_agenda_sami is not None:
+        extra_updates["sincronizar_agenda_sami"] = payload.sincronizar_agenda_sami
+    if payload.permitir_solapamiento_cronograma is not None:
+        extra_updates["permitir_solapamiento_cronograma"] = (
+            payload.permitir_solapamiento_cronograma
+        )
 
     if extra_updates:
         from sqlalchemy import update as sa_update
@@ -163,7 +289,42 @@ async def update_event(
         for k, v in extra_updates.items():
             setattr(updated, k, v)
 
+    ev_orm = (
+        await session.execute(select(EventModel).where(EventModel.id == event_id))
+    ).scalar_one_or_none()
+    if ev_orm is not None:
+        if ev_orm.sincronizar_agenda_sami or ev_orm.sami_agenda_event_id:
+            await _sync_event_to_sami_agenda(session, event_id)
+            await session.refresh(ev_orm)
+        for col in (
+            "hora_inicio",
+            "hora_fin",
+            "sami_agenda_event_id",
+            "sincronizar_agenda_sami",
+            "permitir_solapamiento_cronograma",
+            "ubicacion_url",
+            "coordenadas",
+            "es_general_iglesia",
+            "ministerio_id",
+            "ministerio_nombre",
+        ):
+            setattr(updated, col, getattr(ev_orm, col))
+
     return EventResponse.model_validate(updated)
+
+
+@router.post(
+    "/{event_id}/sync-agenda-sami",
+    summary="Sincronizar o reintentar publicación del campamento en la Agenda de SAMI",
+)
+async def sync_event_agenda_sami(
+    event_id: int,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> Dict[str, Any]:
+    await event_service.assert_can_manage_event(event_id, current_user)
+    return await _sync_event_to_sami_agenda(session, event_id)
 
 
 @router.patch(
@@ -175,6 +336,7 @@ async def update_event_status(
     event_id: int,
     payload: EventStatusUpdate,
     event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
     current_user: UserEntity = Depends(get_current_user),
 ) -> EventResponse:
     updated = await event_service.update_event_status(
@@ -182,6 +344,7 @@ async def update_event_status(
         status=payload.status,
         actor=current_user,
     )
+    await _sync_event_to_sami_agenda(session, event_id)
     return EventResponse.model_validate(updated)
 
 
@@ -193,8 +356,10 @@ async def update_event_status(
 async def delete_event(
     event_id: int,
     event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
     current_user: UserEntity = Depends(get_current_user),
 ) -> Response:
+    await _sync_event_to_sami_agenda(session, event_id, force_delete=True)
     await event_service.delete_event(
         event_id=event_id,
         actor=current_user,

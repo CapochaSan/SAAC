@@ -6,6 +6,7 @@ import type {
   EventDTO,
   EventFinancialSummaryDTO,
   EventMedicalRecordsDTO,
+  EventScheduleResponseDTO,
   EventSubgroupsDTO,
   ExpenseCategory,
   ExpenseListDTO,
@@ -164,6 +165,7 @@ class SaacOfflineDB extends Dexie {
   expenses!: Table<CachedSnapshot<ExpenseListDTO>, string>;
   pendingBalances!: Table<CachedSnapshot<PendingBalancesDTO>, string>;
   accountStatements!: Table<CachedSnapshot<AccountStatementDTO>, string>;
+  schedules!: Table<CachedSnapshot<EventScheduleResponseDTO>, string>;
   pendingTransportMutations!: Table<PendingTransportMutation, number>;
   pendingOfflineActions!: Table<PendingOfflineAction, number>;
 
@@ -194,6 +196,22 @@ class SaacOfflineDB extends Dexie {
       pendingTransportMutations: "++id, inscripcion_id, evento_id, queued_at",
       pendingOfflineActions: "++id, evento_id, type, queued_at",
     });
+    this.version(3).stores({
+      events: "id, activo, año",
+      enrollments: "key, evento_id, updated_at",
+      medicalRecords: "key, evento_id, updated_at",
+      kitchenSummaries: "key, evento_id, updated_at",
+      insuranceRosters: "key, evento_id, updated_at",
+      transportRosters: "key, evento_id, updated_at",
+      subgroups: "key, evento_id, updated_at",
+      financialSummaries: "key, evento_id, updated_at",
+      expenses: "key, evento_id, updated_at",
+      pendingBalances: "key, evento_id, updated_at",
+      accountStatements: "key, evento_id, updated_at",
+      schedules: "key, evento_id, updated_at",
+      pendingTransportMutations: "++id, inscripcion_id, evento_id, queued_at",
+      pendingOfflineActions: "++id, evento_id, type, queued_at",
+    });
   }
 }
 
@@ -211,6 +229,7 @@ export const cacheKeys = {
   expenses: (eventId: number) => `expenses:${eventId}`,
   pendingBalances: (eventId: number) => `pending-balances:${eventId}`,
   accountStatement: (inscriptionId: number) => `statement:${inscriptionId}`,
+  schedule: (eventId: number) => `schedule:${eventId}`,
 };
 
 export async function getTotalPendingMutationsCount(): Promise<number> {

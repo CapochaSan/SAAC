@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     financial,
     logistics,
     medical,
+    schedule,
     subgroups,
     users,
     webhooks,
@@ -23,3 +24,4 @@ api_v1_router.include_router(medical.router)
 api_v1_router.include_router(webhooks.router)
 api_v1_router.include_router(subgroups.router)
 api_v1_router.include_router(logistics.router)
+api_v1_router.include_router(schedule.router)

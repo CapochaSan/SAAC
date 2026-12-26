@@ -4,13 +4,16 @@ import { trackRequestEnd, trackRequestStart } from "@/lib/networkActivity";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
 import type {
   AccountStatementDTO,
+  ActivityCategoryDTO,
   EnrollmentDTO,
   EnrollmentListDTO,
+  EventAgendaSyncResponseDTO,
   EventCollaboratorsListDTO,
   EventDTO,
   EventFinancialSummaryDTO,
   EventInvitationDTO,
   EventMedicalRecordsDTO,
+  EventScheduleResponseDTO,
   EventStatus,
   EventSubgroupsDTO,
   ExcelImportReportDTO,
@@ -41,6 +44,7 @@ import type {
   SamiCandidatesResponseDTO,
   SamiHealthResponseDTO,
   SamiVisitantesPreviewResponseDTO,
+  ScheduleActivityDTO,
   Sexo,
   SubgroupUnassignResponseDTO,
   SyncVisitantesToSamiRequestDTO,
@@ -264,6 +268,9 @@ export const saacApi = {
     costo_profe?: string;
     fecha_inicio: string;
     fecha_fin: string;
+    hora_inicio?: string;
+    hora_fin?: string;
+    sincronizar_agenda_sami?: boolean;
     activo?: boolean;
   }) =>
     request<EventDTO>("/events", {
@@ -342,6 +349,10 @@ export const saacApi = {
       costo_profe?: string;
       fecha_inicio?: string;
       fecha_fin?: string;
+      hora_inicio?: string;
+      hora_fin?: string;
+      sincronizar_agenda_sami?: boolean;
+      permitir_solapamiento_cronograma?: boolean;
     }
   ) =>
     request<EventDTO>(`/events/${eventId}`, {
@@ -959,4 +970,134 @@ export const saacApi = {
       `/events/${eventId}/transports/${vehicleId}/passengers/${inscripcionId}?tramo=${tramo}`,
       { method: "DELETE" }
     ),
+
+  // === Sync de Campamento a Agenda de SAMI ===
+  syncEventAgendaToSami: (eventId: number) =>
+    request<EventAgendaSyncResponseDTO>(`/events/${eventId}/sync-agenda-sami`, {
+      method: "POST",
+    }),
+
+  // === Cronograma de Actividades ===
+  getEventSchedule: (
+    eventId: number,
+    params?: { fecha?: string; categoria_id?: number }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.fecha) qs.set("fecha", params.fecha);
+    if (params?.categoria_id) qs.set("categoria_id", String(params.categoria_id));
+    const q = qs.toString();
+    return request<EventScheduleResponseDTO>(
+      `/events/${eventId}/schedule/activities${q ? `?${q}` : ""}`
+    );
+  },
+
+  createActivityCategory: (
+    eventId: number,
+    payload: { nombre: string; color: string; icono: string; orden?: number }
+  ) =>
+    request<ActivityCategoryDTO>(`/events/${eventId}/schedule/categories`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateActivityCategory: (
+    eventId: number,
+    categoryId: number,
+    payload: { nombre?: string; color?: string; icono?: string; orden?: number }
+  ) =>
+    request<ActivityCategoryDTO>(
+      `/events/${eventId}/schedule/categories/${categoryId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteActivityCategory: (eventId: number, categoryId: number) =>
+    request<void>(`/events/${eventId}/schedule/categories/${categoryId}`, {
+      method: "DELETE",
+    }),
+
+  createScheduleActivity: (
+    eventId: number,
+    payload: {
+      categoria_id?: number | null;
+      titulo: string;
+      descripcion?: string | null;
+      fecha: string;
+      hora_inicio: string;
+      hora_fin: string;
+      ubicacion?: string | null;
+      responsable?: string | null;
+      notas?: string | null;
+    }
+  ) =>
+    request<ScheduleActivityDTO>(`/events/${eventId}/schedule/activities`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateScheduleActivity: (
+    eventId: number,
+    activityId: number,
+    payload: {
+      categoria_id?: number | null;
+      clear_categoria?: boolean;
+      titulo?: string;
+      descripcion?: string | null;
+      fecha?: string;
+      hora_inicio?: string;
+      hora_fin?: string;
+      ubicacion?: string | null;
+      responsable?: string | null;
+      notas?: string | null;
+    }
+  ) =>
+    request<ScheduleActivityDTO>(
+      `/events/${eventId}/schedule/activities/${activityId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteScheduleActivity: (eventId: number, activityId: number) =>
+    request<void>(`/events/${eventId}/schedule/activities/${activityId}`, {
+      method: "DELETE",
+    }),
+
+  updateScheduleSettings: (
+    eventId: number,
+    permitirSolapamiento: boolean
+  ) =>
+    request<{ permitir_solapamiento_cronograma: boolean }>(
+      `/events/${eventId}/schedule/settings`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          permitir_solapamiento_cronograma: permitirSolapamiento,
+        }),
+      }
+    ),
+
+  downloadSchedulePdf: async (eventId: number) => {
+    const authState = useAuthStore.getState();
+    const res = await fetch(`${API_BASE}/events/${eventId}/schedule/pdf`, {
+      headers: authState.token
+        ? { Authorization: `Bearer ${authState.token}` }
+        : undefined,
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, "No se pudo descargar el PDF del cronograma.");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cronograma_evento_${eventId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
 };

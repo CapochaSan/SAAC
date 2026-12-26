@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   BarChart3,
   Bus,
+  CalendarClock,
   Check,
   ChevronDown,
   CloudDownload,
@@ -218,6 +219,23 @@ export function UnifiedSideMenu({
                 <span className="truncate">Grupos y Habitaciones</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => navigateTo("schedule")}
+              className={cn(
+                "flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-left text-[14px] font-medium transition",
+                activeSection === "schedule"
+                  ? "bg-[var(--primary-soft)] text-pine-700 dark:text-pine-200"
+                  : "text-[var(--text)] active:bg-black/[0.03]"
+              )}
+            >
+              <CalendarClock
+                className="h-[18px] w-[18px] shrink-0 text-[var(--text-muted)]"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">Cronograma</span>
+            </button>
 
             {canAccessLogistics(roles) && (
               <>

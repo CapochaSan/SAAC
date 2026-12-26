@@ -13,6 +13,7 @@ SAAC se conecta con **SAMI (`v1.7.0`)** mediante un patrón **proxy servidor-a-s
 | `GET /api/v1/events/{event_id}/sami-visitantes-preview` | `GET /api/v1/integracion/saac/personas` | Cruza inscriptos del evento con SAMI por prioridad: `sami_persona_id` → `dni` → nombre normalizado. Devuelve `rol`, `sexo` y `edad` para filtros. |
 | `POST /api/v1/events/{event_id}/sync-visitantes-to-sami` | `POST /api/v1/integracion/saac/visitantes` | Envía lotes (`timeout=60.0s`) con acciones `VINCULAR` / `CREAR`. Persiste el `sami_persona_id` devuelto. |
 | `POST /api/v1/events/{event_id}/register-participations-sami` | `POST /api/v1/integracion/saac/participaciones` | Registra participación post-campamento (`timeout=60.0s`) para asistentes con `sami_persona_id` vinculado. |
+| `POST /api/v1/events/{event_id}/sync-agenda-sami` (y auto-sync al guardar/archivar/eliminar) | `POST / DELETE /api/v1/integracion/saac/agenda-sync` | Upsert/eliminación idempotente por `saacEventId` como `ACTIVIDAD_ESPECIAL` multi-día en la Agenda de SAMI. |
 | Verificación de equipo al invitar | `GET /api/v1/integracion/saac/usuarios/verificar` | Comprueba si un email pertenece a un usuario de SAMI (sin exponer contraseñas ni RN-06). |
 | `POST /api/v1/auth/sso-exchange` | `POST /api/v1/integracion/saac/sso-validate` | Canjea ticket SSO de un solo uso (TTL 60s) por una sesión JWT de SAAC. |
 

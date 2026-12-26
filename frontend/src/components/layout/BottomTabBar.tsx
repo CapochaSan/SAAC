@@ -2,6 +2,7 @@ import { useRef } from "react";
 import {
   BarChart3,
   Bus,
+  CalendarClock,
   HeartPulse,
   Home,
   LayoutGrid,
@@ -71,6 +72,13 @@ export function getNavItemsForRoles(roles: RoleName[]): NavItem[] {
       icon: Users,
     });
   }
+
+  items.push({
+    id: "schedule",
+    label: "Cronograma",
+    shortLabel: "Agenda",
+    icon: CalendarClock,
+  });
 
   if (canAccessLogistics(roles)) {
     items.push({

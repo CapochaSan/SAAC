@@ -35,6 +35,10 @@ from app.models.logistics import (  # noqa: F401
     TransportVehiclePassengerModel,
 )
 from app.models.medical import MedicalRecordModel  # noqa: F401
+from app.models.schedule import (  # noqa: F401
+    ActivityCategoryModel,
+    ScheduleActivityModel,
+)
 from app.models.subgroups import GroupAssignmentModel  # noqa: F401
 
 
@@ -166,6 +170,17 @@ class EventModel(Base):
     )
     fecha_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     fecha_fin: Mapped[date] = mapped_column(Date, nullable=False)
+    hora_inicio: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    hora_fin: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
+    sami_agenda_event_id: Mapped[Optional[str]] = mapped_column(
+        String(100), nullable=True
+    )
+    sincronizar_agenda_sami: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    permitir_solapamiento_cronograma: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_external: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"

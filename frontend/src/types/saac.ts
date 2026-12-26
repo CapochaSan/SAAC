@@ -74,6 +74,7 @@ export type AppSection =
   | "subgroups"
   | "health"
   | "transport"
+  | "schedule"
   | "reports"
   | "admin_users"
   | "event_settings"
@@ -129,6 +130,11 @@ export interface EventDTO {
   mi_rol?: RoleName | null;
   fecha_inicio: string;
   fecha_fin: string;
+  hora_inicio?: string | null;
+  hora_fin?: string | null;
+  sami_agenda_event_id?: string | null;
+  sincronizar_agenda_sami?: boolean;
+  permitir_solapamiento_cronograma?: boolean;
   activo: boolean;
   status?: EventStatus;
 }
@@ -747,4 +753,42 @@ export interface TransportVehicleCreateDTO {
   responsable_telefono?: string;
   observaciones?: string;
   tramo: TransportVehicleTramo;
+}
+
+export interface ActivityCategoryDTO {
+  id: number;
+  event_id: number;
+  nombre: string;
+  color: string;
+  icono: string;
+  orden: number;
+}
+
+export interface ScheduleActivityDTO {
+  id: number;
+  event_id: number;
+  categoria_id?: number | null;
+  titulo: string;
+  descripcion?: string | null;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin: string;
+  ubicacion?: string | null;
+  responsable?: string | null;
+  notas?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface EventScheduleResponseDTO {
+  permitir_solapamiento_cronograma: boolean;
+  categories: ActivityCategoryDTO[];
+  activities: ScheduleActivityDTO[];
+}
+
+export interface EventAgendaSyncResponseDTO {
+  synced: boolean;
+  sami_agenda_event_id?: string | null;
+  synced_at?: string | null;
+  message: string;
 }

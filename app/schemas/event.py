@@ -46,6 +46,9 @@ class EventCreate(BaseModel):
     )
     fecha_inicio: date
     fecha_fin: date
+    hora_inicio: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    hora_fin: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    sincronizar_agenda_sami: bool = False
     activo: bool = True
 
     @model_validator(mode="after")
@@ -83,6 +86,11 @@ class EventResponse(BaseModel):
     mi_rol: Optional[RoleName] = None
     fecha_inicio: date
     fecha_fin: date
+    hora_inicio: Optional[str] = None
+    hora_fin: Optional[str] = None
+    sami_agenda_event_id: Optional[str] = None
+    sincronizar_agenda_sami: bool = False
+    permitir_solapamiento_cronograma: bool = True
     activo: bool
     status: EventStatus = EventStatus.ACTIVE
     created_at: Optional[datetime] = None
@@ -116,6 +124,10 @@ class EventUpdate(BaseModel):
     )
     fecha_inicio: Optional[date] = None
     fecha_fin: Optional[date] = None
+    hora_inicio: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    hora_fin: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    sincronizar_agenda_sami: Optional[bool] = None
+    permitir_solapamiento_cronograma: Optional[bool] = None
 
     @model_validator(mode="after")
     def validate_dates_if_both_provided(self) -> "EventUpdate":

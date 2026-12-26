@@ -66,3 +66,14 @@ Organizado en 3 pestañas: **Resumen / Vehículos**, **Asignación de Pasajeros*
 ## 8. Equipo e Invitaciones Externas
 - Desde la gestión de equipo del campamento, al ingresar un email SAAC verifica si existe en **SAMI**.
 - Los **Administradores** pueden emitir un enlace de **invitación externa** (`/invitacion-externa/:token`) para colaboradores que no forman parte de la iglesia.
+
+---
+
+## 9. Fechas con `DateRangePicker`, Sync a Agenda SAMI y Cronograma
+- **Selector de rango de fechas y horarios (`DateRangePicker`):** en **Config. Campamento** y **Nuevo Campamento**, elegí inicio y fin en 2 clics (2 meses lado a lado en escritorio / Bottom Sheet de 1 mes en celular), definí horarios (`HH:MM`) y visualizá automáticamente la duración (`X días · Y noches`).
+- **Publicar en Agenda de SAMI:** activá el toggle **Publicar en la Agenda de SAMI como Actividad Especial** para sincronizar el campamento (Iglesia General o ministerio seleccionado) con actualización automática y botón de reintento si no hay conexión momentánea.
+- **Cronograma de Actividades (`/events/:id/schedule`):**
+  - Navegá por días con `SwipeableTabPager` 1:1 (más pestaña **Otros días** si quedaron actividades fuera del rango).
+  - Filtrá por categoría en la barra horizontal de chips y gestioná tus categorías desde el menú **`⋯`**.
+  - Elegí entre **permitir actividades en paralelo** (columnas en desktop / bloque **`En paralelo`** en mobile) o **bloquear superposiciones** (`409 Conflict` con detalle del choque).
+  - Exportá el cronograma a **PDF** y consultalo **offline** gracias al guardado en IndexedDB.

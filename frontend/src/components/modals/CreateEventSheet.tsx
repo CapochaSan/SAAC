@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { DollarSign, MapPin, Tent } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { DateRangePicker } from "@/components/ui/DateRangePicker";
 import { saacApi } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
 import { useSnackbarStore } from "@/store/useSnackbarStore";
@@ -30,6 +31,8 @@ export function CreateEventSheet() {
   const [ubicacion, setUbicacion] = useState("");
   const [fechaInicio, setFechaInicio] = useState(todayISO);
   const [fechaFin, setFechaFin] = useState(() => addDaysISO(3));
+  const [horaInicio, setHoraInicio] = useState("09:00");
+  const [horaFin, setHoraFin] = useState("18:00");
   const [costoBase, setCostoBase] = useState("100000");
   const [costoProfe, setCostoProfe] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -50,6 +53,8 @@ export function CreateEventSheet() {
         ubicacion: ubicacion.trim() || undefined,
         fecha_inicio: fechaInicio,
         fecha_fin: fechaFin,
+        hora_inicio: horaInicio,
+        hora_fin: horaFin,
         costo_base: Number(costoBase || 0).toFixed(2),
         costo_profe: costoProfe.trim()
           ? Number(costoProfe).toFixed(2)
@@ -127,33 +132,18 @@ export function CreateEventSheet() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="min-w-0">
-            <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-              Fecha de Inicio *
-            </label>
-            <input
-              type="date"
-              required
-              value={fechaInicio}
-              onChange={(e) => setFechaInicio(e.target.value)}
-              className="ios-date-input h-11 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-            />
-          </div>
-          <div className="min-w-0">
-            <label className="mb-1.5 block text-xs font-bold text-stone-700 dark:text-stone-300">
-              Fecha de Fin *
-            </label>
-            <input
-              type="date"
-              required
-              min={fechaInicio}
-              value={fechaFin}
-              onChange={(e) => setFechaFin(e.target.value)}
-              className="ios-date-input h-11 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm text-stone-900 focus:border-pine-500 focus:outline-none dark:border-stone-700 dark:bg-surface-darkSubtle dark:text-stone-100"
-            />
-          </div>
-        </div>
+        <DateRangePicker
+          startDate={fechaInicio}
+          endDate={fechaFin}
+          startTime={horaInicio}
+          endTime={horaFin}
+          onChange={({ startDate, endDate, startTime, endTime }) => {
+            setFechaInicio(startDate);
+            setFechaFin(endDate);
+            setHoraInicio(startTime);
+            setHoraFin(endTime);
+          }}
+        />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>

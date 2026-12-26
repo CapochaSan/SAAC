@@ -27,6 +27,7 @@ import { EnviarASamiModal } from "@/components/modals/EnviarASamiModal";
 import { ImportarDesdeSamiModal } from "@/components/modals/ImportarDesdeSamiModal";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
+import { DateRangePicker } from "@/components/ui/DateRangePicker";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useEffectiveRoles } from "@/hooks/useEffectiveRoles";
 import { useEventsQuery } from "@/hooks/useSaacQueries";
@@ -67,6 +68,11 @@ export function EventSettingsPage() {
   const [ministerioNombre, setMinisterioNombre] = useState("");
   const [fechaInicio, setFechaInicio] = useState("");
   const [fechaFin, setFechaFin] = useState("");
+  const [horaInicio, setHoraInicio] = useState("09:00");
+  const [horaFin, setHoraFin] = useState("18:00");
+  const [sincronizarAgendaSami, setSincronizarAgendaSami] = useState(false);
+  const [syncingAgenda, setSyncingAgenda] = useState(false);
+  const [agendaSyncWarning, setAgendaSyncWarning] = useState<string | null>(null);
   const [costoBase, setCostoBase] = useState("");
   const [costoProfe, setCostoProfe] = useState("");
   const [saving, setSaving] = useState(false);
@@ -211,18 +217,47 @@ export function EventSettingsPage() {
     setMinisterioNombre(currentEvent.ministerio_nombre ?? "");
     setFechaInicio(currentEvent.fecha_inicio);
     setFechaFin(currentEvent.fecha_fin);
+    setHoraInicio(currentEvent.hora_inicio || "09:00");
+    setHoraFin(currentEvent.hora_fin || "18:00");
+    setSincronizarAgendaSami(Boolean(currentEvent.sincronizar_agenda_sami));
     setCostoBase(String(currentEvent.costo_base ?? ""));
     setCostoProfe(
       currentEvent.costo_profe != null ? String(currentEvent.costo_profe) : ""
     );
   }, [currentEvent]);
 
+  const handleRetryAgendaSync = async () => {
+    if (!currentEvent || syncingAgenda) return;
+    setSyncingAgenda(true);
+    setAgendaSyncWarning(null);
+    try {
+      const res = await saacApi.syncEventAgendaToSami(currentEvent.id);
+      await queryClient.invalidateQueries({ queryKey: ["events"] });
+      if (res.synced) {
+        showSnackbar({ message: res.message, tone: "success" });
+      } else {
+        setAgendaSyncWarning(res.message);
+        showSnackbar({ message: res.message, tone: "warning" });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo sincronizar la Agenda con SAMI.";
+      setAgendaSyncWarning(msg);
+      showSnackbar({ message: msg, tone: "warning" });
+    } finally {
+      setSyncingAgenda(false);
+    }
+  };
+
   const handleSaveGeneral = async (e: FormEvent) => {
     e.preventDefault();
     if (!currentEvent) return;
     setSaving(true);
+    setAgendaSyncWarning(null);
     try {
-      await saacApi.updateEvent(currentEvent.id, {
+      const updated = await saacApi.updateEvent(currentEvent.id, {
         nombre: nombre.trim(),
         ubicacion: ubicacion.trim(),
         ubicacion_url: ubicacionUrl.trim() || null,
@@ -234,16 +269,28 @@ export function EventSettingsPage() {
           : ministerioNombre.trim() || null,
         fecha_inicio: fechaInicio,
         fecha_fin: fechaFin,
+        hora_inicio: horaInicio,
+        hora_fin: horaFin,
+        sincronizar_agenda_sami: sincronizarAgendaSami,
         costo_base: Number(costoBase || 0).toFixed(2),
         costo_profe: costoProfe.trim()
           ? Number(costoProfe).toFixed(2)
           : undefined,
       });
       await queryClient.invalidateQueries({ queryKey: ["events"] });
-      showSnackbar({
-        message: "Configuración del campamento actualizada.",
-        tone: "success",
-      });
+      if (sincronizarAgendaSami && !updated.sami_agenda_event_id) {
+        const msg =
+          "Cambios guardados en SAAC, pero no pudimos confirmar la publicación en la Agenda de SAMI. Podés reintentar.";
+        setAgendaSyncWarning(msg);
+        showSnackbar({ message: msg, tone: "warning" });
+      } else {
+        showSnackbar({
+          message: sincronizarAgendaSami
+            ? "Configuración guardada y sincronizada con la Agenda de SAMI."
+            : "Configuración del campamento actualizada.",
+          tone: "success",
+        });
+      }
     } catch (err) {
       showSnackbar({
         message:
@@ -593,36 +640,57 @@ export function EventSettingsPage() {
                           />
                         </div>
 
-                        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div className="w-full min-w-0 overflow-hidden">
-                            <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
-                              Fecha de Inicio *
-                            </label>
-                            <div className="w-full min-w-0 overflow-hidden">
-                              <input
-                                type="date"
-                                required
-                                value={fechaInicio}
-                                onChange={(e) => setFechaInicio(e.target.value)}
-                                className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] text-[16px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none"
-                              />
+                        <DateRangePicker
+                          startDate={fechaInicio}
+                          endDate={fechaFin}
+                          startTime={horaInicio}
+                          endTime={horaFin}
+                          onChange={({ startDate, endDate, startTime, endTime }) => {
+                            setFechaInicio(startDate);
+                            setFechaFin(endDate);
+                            setHoraInicio(startTime);
+                            setHoraFin(endTime);
+                          }}
+                        />
+
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-3">
+                          <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={sincronizarAgendaSami}
+                              onChange={(e) => setSincronizarAgendaSami(e.target.checked)}
+                              className="mt-1 h-4 w-4 shrink-0 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+                            />
+                            <span className="min-w-0 flex-1 text-xs">
+                              <span className="block font-semibold text-[var(--text)]">
+                                Publicar en la Agenda de SAMI como Actividad Especial
+                              </span>
+                              <span className="mt-0.5 block text-[var(--text-muted)]">
+                                Destino:{" "}
+                                {esGeneralIglesia
+                                  ? "Iglesia General"
+                                  : ministerioNombre || ministerioId || "Ministerio seleccionado"}
+                              </span>
+                            </span>
+                          </label>
+                          {currentEvent?.sami_agenda_event_id && sincronizarAgendaSami ? (
+                            <p className="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                              Publicado en la Agenda de SAMI.
+                            </p>
+                          ) : null}
+                          {agendaSyncWarning ? (
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                              <span>{agendaSyncWarning}</span>
+                              <button
+                                type="button"
+                                disabled={syncingAgenda}
+                                onClick={() => void handleRetryAgendaSync()}
+                                className="inline-flex min-h-[36px] items-center rounded-lg border border-amber-400 bg-white px-2.5 font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+                              >
+                                {syncingAgenda ? "Reintentando..." : "Reintentar"}
+                              </button>
                             </div>
-                          </div>
-                          <div className="w-full min-w-0 overflow-hidden">
-                            <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
-                              Fecha de Fin *
-                            </label>
-                            <div className="w-full min-w-0 overflow-hidden">
-                              <input
-                                type="date"
-                                required
-                                min={fechaInicio}
-                                value={fechaFin}
-                                onChange={(e) => setFechaFin(e.target.value)}
-                                className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] text-[16px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none"
-                              />
-                            </div>
-                          </div>
+                          ) : null}
                         </div>
                       </div>
                     )}
@@ -908,32 +976,69 @@ export function EventSettingsPage() {
                   />
                 </div>
 
-                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="w-full min-w-0 overflow-hidden">
-                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
-                      Fecha de Inicio *
+                <DateRangePicker
+                  startDate={fechaInicio}
+                  endDate={fechaFin}
+                  startTime={horaInicio}
+                  endTime={horaFin}
+                  onChange={({ startDate, endDate, startTime, endTime }) => {
+                    setFechaInicio(startDate);
+                    setFechaFin(endDate);
+                    setHoraInicio(startTime);
+                    setHoraFin(endTime);
+                  }}
+                />
+
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex cursor-pointer items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={sincronizarAgendaSami}
+                        onChange={(e) => setSincronizarAgendaSami(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-stone-300 text-pine-600 focus:ring-pine-500"
+                      />
+                      <span className="text-xs">
+                        <span className="block font-semibold text-[var(--text)]">
+                          Publicar en la Agenda de SAMI como Actividad Especial
+                        </span>
+                        <span className="block text-[var(--text-muted)]">
+                          Destino:{" "}
+                          {esGeneralIglesia
+                            ? "Iglesia General"
+                            : ministerioNombre || ministerioId || "Ministerio seleccionado"}
+                        </span>
+                      </span>
                     </label>
-                    <input
-                      type="date"
-                      required
-                      value={fechaInicio}
-                      onChange={(e) => setFechaInicio(e.target.value)}
-                      className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:text-sm"
-                    />
+                    {currentEvent?.sami_agenda_event_id && sincronizarAgendaSami ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Sincronizado
+                      </span>
+                    ) : sincronizarAgendaSami ? (
+                      <button
+                        type="button"
+                        disabled={syncingAgenda}
+                        onClick={() => void handleRetryAgendaSync()}
+                        className="inline-flex min-h-[36px] items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:border-[var(--primary)]"
+                      >
+                        {syncingAgenda ? "Sincronizando..." : "Sincronizar ahora"}
+                      </button>
+                    ) : null}
                   </div>
-                  <div className="w-full min-w-0 overflow-hidden">
-                    <label className="mb-1 block text-xs font-semibold text-[var(--text)]">
-                      Fecha de Fin *
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      min={fechaInicio}
-                      value={fechaFin}
-                      onChange={(e) => setFechaFin(e.target.value)}
-                      className="ios-date-input rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-[15px] text-[var(--text)] focus:border-pine-500 focus:bg-[var(--surface)] focus:outline-none md:text-sm"
-                    />
-                  </div>
+                  {agendaSyncWarning ? (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                      <span>{agendaSyncWarning}</span>
+                      <button
+                        type="button"
+                        disabled={syncingAgenda}
+                        onClick={() => void handleRetryAgendaSync()}
+                        className="inline-flex min-h-[34px] items-center rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+                      >
+                        {syncingAgenda ? "Reintentando..." : "Reintentar"}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-3.5">
