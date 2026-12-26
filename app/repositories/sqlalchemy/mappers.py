@@ -124,6 +124,7 @@ def person_model_to_entity(model: PersonModel) -> PersonEntity:
         direccion=model.direccion,
         tutor_nombre=model.tutor_nombre,
         tutor_telefono=model.tutor_telefono,
+        telefono_personal=getattr(model, "telefono_personal", None),
         created_at=model.created_at,
         updated_at=model.updated_at,
     )

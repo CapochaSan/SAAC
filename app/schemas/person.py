@@ -21,13 +21,14 @@ class PersonCreate(BaseModel):
     direccion: Optional[str] = Field(default=None, max_length=255)
     tutor_nombre: Optional[str] = Field(default=None, max_length=200)
     tutor_telefono: Optional[str] = Field(default=None, max_length=50)
+    telefono_personal: Optional[str] = Field(default=None, max_length=50)
 
     @field_validator("dni")
     @classmethod
     def normalize_and_validate_dni(cls, value: str) -> str:
         return DNI(value).value
 
-    @field_validator("tutor_telefono", mode="before")
+    @field_validator("tutor_telefono", "telefono_personal", mode="before")
     @classmethod
     def sanitize_tutor_telefono(cls, value: object) -> Optional[str]:
         return sanitize_phone(value)
@@ -62,5 +63,6 @@ class PersonResponse(BaseModel):
     direccion: Optional[str] = None
     tutor_nombre: Optional[str] = None
     tutor_telefono: Optional[str] = None
+    telefono_personal: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

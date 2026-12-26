@@ -232,6 +232,7 @@ class PersonModel(Base):
     direccion: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     tutor_nombre: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     tutor_telefono: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    telefono_personal: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

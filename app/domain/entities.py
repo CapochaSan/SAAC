@@ -121,6 +121,7 @@ class PersonEntity:
     direccion: Optional[str] = None
     tutor_nombre: Optional[str] = None
     tutor_telefono: Optional[str] = None
+    telefono_personal: Optional[str] = None
     id: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -521,6 +522,7 @@ class TransportParticipantEntity:
     check_in_vuelta: bool
     tutor_nombre: Optional[str] = None
     tutor_telefono: Optional[str] = None
+    telefono_personal: Optional[str] = None
     observaciones: Optional[str] = None
 
 

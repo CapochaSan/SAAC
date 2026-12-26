@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import re
 import secrets
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 import unicodedata
 
 import httpx
@@ -772,6 +772,7 @@ async def export_sami_candidates(
         p_ap = (person.apellido or fb_ap).strip() or None
         p_nom = (person.nombre or fb_nom).strip() or None
 
+        tel_personal, tel_emerg = _resolve_personal_and_emergency_phones(person)
         personas.append(
             SamiCandidatePersonaResponse(
                 dni=dni_clean,
@@ -784,11 +785,11 @@ async def export_sami_candidates(
                     else None
                 ),
                 sexo=sexo_norm,
-                telefono=person.tutor_telefono or None,
+                telefono=tel_personal,
                 domicilio=person.direccion or None,
                 tutorNombre=person.tutor_nombre or None,
-                telefonoEmergencia=person.tutor_telefono or None,
-                tutorTelefono=person.tutor_telefono or None,
+                telefonoEmergencia=tel_emerg,
+                tutorTelefono=tel_emerg,
             )
         )
 
@@ -871,6 +872,15 @@ class ImportFromSamiResponse(BaseModel):
     creados: int
     yaInscriptos: int
     errores: List[ImportFromSamiErrorItem]
+
+
+def _resolve_personal_and_emergency_phones(
+    person: PersonModel,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Strictly separate personal phone from emergency/tutor phone (NEVER fallback)."""
+    tel_emerg = sanitize_phone(person.tutor_telefono)
+    tel_personal = sanitize_phone(getattr(person, "telefono_personal", None))
+    return tel_personal, tel_emerg
 
 
 def _normalize_name_tokens(raw: str) -> str:
@@ -1133,11 +1143,9 @@ async def import_from_sami(
                 )
             ).scalar_one_or_none()
 
-        incoming_tutor_tel = (
-            (item.telefonoEmergencia or "").strip()
-            or (item.tutorTelefono or "").strip()
-            or (item.telefono or "").strip()
-            or None
+        incoming_personal_tel = sanitize_phone(item.telefono)
+        incoming_tutor_tel = sanitize_phone(
+            item.telefonoEmergencia or item.tutorTelefono
         )
         incoming_domicilio = (item.domicilio or "").strip()[:255] or None
         incoming_tutor_nombre = (item.tutorNombre or "").strip()[:200] or None
@@ -1169,6 +1177,7 @@ async def import_from_sami(
                 direccion=incoming_domicilio,
                 tutor_nombre=incoming_tutor_nombre,
                 tutor_telefono=incoming_tutor_tel[:50] if incoming_tutor_tel else None,
+                telefono_personal=incoming_personal_tel[:50] if incoming_personal_tel else None,
             )
             session.add(person)
             await session.flush()
@@ -1186,6 +1195,8 @@ async def import_from_sami(
                 person.tutor_nombre = incoming_tutor_nombre
             if not (person.tutor_telefono or "").strip() and incoming_tutor_tel:
                 person.tutor_telefono = incoming_tutor_tel[:50]
+            if not (getattr(person, "telefono_personal", None) or "").strip() and incoming_personal_tel:
+                person.telefono_personal = incoming_personal_tel[:50]
 
         existing_enrollment = (
             await session.execute(
@@ -1446,7 +1457,7 @@ async def preview_sami_visitantes(
         fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
         p_ap = (person.apellido or fb_ap).strip() or None
         p_nom = (person.nombre or fb_nom).strip() or None
-        saac_tel = sanitize_phone(person.tutor_telefono)
+        saac_tel_personal, saac_tel_emerg = _resolve_personal_and_emergency_phones(person)
         saac_dob = person.fecha_nacimiento.isoformat() if person.fecha_nacimiento else None
         saac_dom = (person.direccion or "").strip() or None
         saac_tutor = (person.tutor_nombre or "").strip() or None
@@ -1511,10 +1522,10 @@ async def preview_sami_visitantes(
             _cmp("nombreApellido", "Nombre y Apellido", s_full, saac_full, is_name=True)
             _cmp("fechaNacimiento", "Fecha de nacimiento", s_dob, saac_dob)
             _cmp("sexo", "Sexo", s_sex, sexo_norm)
-            _cmp("telefono", "Teléfono personal", s_tel, saac_tel, is_phone=True)
+            _cmp("telefono", "Teléfono personal", s_tel, saac_tel_personal, is_phone=True)
             _cmp("domicilio", "Domicilio", s_dom, saac_dom)
             _cmp("tutorNombre", "Padre / Madre / Tutor", s_tutor, saac_tutor)
-            _cmp("telefonoEmergencia", "Teléfono de emergencia", s_tel_em, saac_tel, is_phone=True)
+            _cmp("telefonoEmergencia", "Teléfono de emergencia (Tutor)", s_tel_em, saac_tel_emerg, is_phone=True)
 
         items.append(
             SamiVisitantePreviewItem(
@@ -1527,11 +1538,11 @@ async def preview_sami_visitantes(
                 fechaNacimiento=saac_dob,
                 edad=edad_calc,
                 sexo=sexo_norm,
-                telefono=saac_tel,
+                telefono=saac_tel_personal,
                 domicilio=saac_dom,
                 tutorNombre=saac_tutor,
-                telefonoEmergencia=saac_tel,
-                tutorTelefono=saac_tel,
+                telefonoEmergencia=saac_tel_emerg,
+                tutorTelefono=saac_tel_emerg,
                 rolEvento=enr.rol_evento,
                 yaExisteEnSami=ya_existe,
                 estadoSami=estado_sami,
@@ -1645,7 +1656,7 @@ async def sync_visitantes_to_sami(
         fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
         p_ap = (person.apellido or fb_ap).strip() or None
         p_nom = (person.nombre or fb_nom).strip() or None
-        clean_tel = sanitize_phone(person.tutor_telefono)
+        saac_tel_personal, saac_tel_emerg = _resolve_personal_and_emergency_phones(person)
         entry: Dict[str, Any] = {
             "dni": dni_clean,
             "nombre": p_nom,
@@ -1657,12 +1668,13 @@ async def sync_visitantes_to_sami(
                 else None
             ),
             "sexo": sexo_norm,
-            "telefono": clean_tel,
             "domicilio": person.direccion or None,
             "tutorNombre": person.tutor_nombre or None,
-            "telefonoEmergencia": clean_tel,
-            "tutorTelefono": clean_tel,
+            "telefonoEmergencia": saac_tel_emerg,
+            "tutorTelefono": saac_tel_emerg,
         }
+        if saac_tel_personal:
+            entry["telefono"] = saac_tel_personal
         if person.sami_persona_id:
             entry["samiPersonaId"] = person.sami_persona_id
         if sel is not None:
@@ -1805,21 +1817,22 @@ async def register_sami_participations(
         if sami_pid in seen_sami_ids:
             continue
         seen_sami_ids.add(sami_pid)
-        participantes_payload.append(
-            {
-                "samiPersonaId": sami_pid,
-                "rolEnEvento": enr.rol_evento,
-                "telefono": person.tutor_telefono or None,
-                "domicilio": person.direccion or None,
-                "tutorNombre": person.tutor_nombre or None,
-                "telefonoEmergencia": person.tutor_telefono or None,
-                "fechaNacimiento": (
-                    person.fecha_nacimiento.isoformat()
-                    if person.fecha_nacimiento
-                    else None
-                ),
-            }
-        )
+        p_tel_personal, p_tel_emerg = _resolve_personal_and_emergency_phones(person)
+        part_entry: Dict[str, Any] = {
+            "samiPersonaId": sami_pid,
+            "rolEnEvento": enr.rol_evento,
+            "domicilio": person.direccion or None,
+            "tutorNombre": person.tutor_nombre or None,
+            "telefonoEmergencia": p_tel_emerg,
+            "fechaNacimiento": (
+                person.fecha_nacimiento.isoformat()
+                if person.fecha_nacimiento
+                else None
+            ),
+        }
+        if p_tel_personal:
+            part_entry["telefono"] = p_tel_personal
+        participantes_payload.append(part_entry)
 
     if not participantes_payload:
         return RegisterSamiParticipationsResponse(

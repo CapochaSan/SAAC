@@ -106,6 +106,7 @@ def _ensure_schema_columns(sync_conn) -> None:
         _add_column_if_missing(sync_conn, "persons", cols, "direccion", "VARCHAR(255)", "VARCHAR(255)")
         _add_column_if_missing(sync_conn, "persons", cols, "tutor_nombre", "VARCHAR(200)", "VARCHAR(200)")
         _add_column_if_missing(sync_conn, "persons", cols, "tutor_telefono", "VARCHAR(50)", "VARCHAR(50)")
+        _add_column_if_missing(sync_conn, "persons", cols, "telefono_personal", "VARCHAR(50)", "VARCHAR(50)")
         indexes = {idx["name"] for idx in inspector.get_indexes("persons")}
         if "ix_persons_sami_persona_id" not in indexes:
             sync_conn.execute(
@@ -416,6 +417,7 @@ def _sanitize_existing_phones(sync_conn) -> None:
     table_names = set(inspector.get_table_names())
     targets = [
         ("persons", "tutor_telefono"),
+        ("persons", "telefono_personal"),
         ("medical_records", "tutor_telefono_emergencia"),
         ("transport_vehicles", "responsable_telefono"),
     ]

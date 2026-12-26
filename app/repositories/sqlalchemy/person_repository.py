@@ -29,6 +29,7 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
             direccion=person.direccion,
             tutor_nombre=person.tutor_nombre,
             tutor_telefono=person.tutor_telefono,
+            telefono_personal=person.telefono_personal,
         )
         self._session.add(model)
         await self._session.flush()
@@ -57,6 +58,8 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
             model.tutor_nombre = person.tutor_nombre
         if person.tutor_telefono is not None:
             model.tutor_telefono = person.tutor_telefono
+        if person.telefono_personal is not None:
+            model.telefono_personal = person.telefono_personal
 
         await self._session.flush()
         await self._session.refresh(model)

@@ -35,6 +35,9 @@ class PersonService:
             tutor_telefono=(
                 data.tutor_telefono.strip() if data.tutor_telefono else None
             ),
+            telefono_personal=(
+                data.telefono_personal.strip() if data.telefono_personal else None
+            ),
         )
         return await self._person_repo.create(entity)
 

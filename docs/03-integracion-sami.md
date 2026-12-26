@@ -47,7 +47,9 @@ sequenceDiagram
   1. `sami_persona_id` (guardado al importar, vincular o crear).
   2. `dni` normalizado (solo dígitos, sin puntos ni espacios).
   3. Nombre completo normalizado (sin tildes, minúsculas, tokenizado).
-- **Campos sincronizados:** `apellido`, `nombre`, `dni`, `fecha_nacimiento`, `telefono`, `direccion` (`domicilio`), `tutor_nombre` (`tutorNombre`) y `tutor_telefono` (`telefonoEmergencia`).
+- **Campos sincronizados:** `apellido`, `nombre`, `dni`, `fecha_nacimiento`, `telefono` (exclusivo `telefono_personal`), `direccion` (`domicilio`), `tutor_nombre` (`tutorNombre`) y `tutor_telefono` (`telefonoEmergencia`).
+- **Separación estricta `telefono_personal` vs `tutor_telefono`:** SAAC **jamás** usa el teléfono del tutor/emergencia como respaldo del teléfono personal al exportar, importar, previsualizar ni sincronizar hacia SAMI. Si `telefono_personal` está vacío en SAAC, la clave `telefono` se omite del envío para impedir que se sobrescriba o borre `telefonoNormalizado` en SAMI (incluso con `allowOverwrite: true`).
+- **Comparación canónica de teléfonos:** Tanto SAAC (`format_whatsapp_url`) como SAMI (`formatWhatsAppUrl`) comparan teléfonos en su forma canónica, evitando falsos conflictos entre formatos locales y `+549...` (por ejemplo, `3572541892` ≡ `+5493572541892`).
 - **Nunca destructivo por defecto (`allowOverwrite: false`):** los campos vacíos en origen **no** sobrescriben datos ya cargados en destino, ni se degrada el estado eclesiástico en SAMI.
 - **Sincronización selectiva con detección de conflictos:**
   - `GET /api/v1/events/{event_id}/sami-visitantes-preview` devuelve `samiCurrentData` y `conflicts` comparando los valores saneados de SAAC contra SAMI.

@@ -50,7 +50,7 @@ const SYNC_FIELD_OPTIONS: Array<{ key: string; label: string; defaultChecked: bo
   { key: "telefono", label: "Teléfono personal", defaultChecked: true },
   { key: "domicilio", label: "Domicilio", defaultChecked: true },
   { key: "tutorNombre", label: "Padre / Madre / Tutor", defaultChecked: true },
-  { key: "telefonoEmergencia", label: "Teléfono de emergencia", defaultChecked: true },
+  { key: "telefonoEmergencia", label: "Teléfono de emergencia (Tutor)", defaultChecked: true },
 ];
 
 export function EnviarASamiModal({

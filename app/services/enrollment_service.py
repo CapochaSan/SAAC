@@ -95,6 +95,11 @@ class EnrollmentService:
                         if data.persona.tutor_telefono
                         else None
                     ),
+                    telefono_personal=(
+                        data.persona.telefono_personal.strip()
+                        if data.persona.telefono_personal
+                        else None
+                    ),
                 )
             )
 
@@ -272,6 +277,11 @@ class EnrollmentService:
                 data.tutor_telefono.strip()
                 if data.tutor_telefono is not None
                 else person.tutor_telefono
+            ),
+            telefono_personal=(
+                data.telefono_personal.strip()
+                if getattr(data, "telefono_personal", None)
+                else person.telefono_personal
             ),
         )
         await self._person_repo.update(updated_person)
