@@ -306,12 +306,16 @@ export function ImportarDesdeSamiModal({
         personas: selectedPersonas.map((p) => ({
           samiPersonaId: p.samiPersonaId,
           dni: p.dni ?? null,
+          nombre: p.nombre ?? null,
+          apellido: p.apellido ?? null,
           nombreCompleto: p.nombreCompleto,
           fechaNacimiento: p.fechaNacimiento,
           sexo: p.sexo,
           telefono: p.telefono,
+          domicilio: p.domicilio ?? null,
           tutorNombre: p.tutorNombre,
-          tutorTelefono: p.tutorTelefono,
+          telefonoEmergencia: p.telefonoEmergencia ?? p.tutorTelefono ?? null,
+          tutorTelefono: p.tutorTelefono ?? p.telefonoEmergencia ?? null,
         })),
       });
 

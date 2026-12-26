@@ -18,6 +18,7 @@ import { AdminUsersPage } from "@/pages/AdminUsersPage";
 import { CampersPage } from "@/pages/CampersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { EventSettingsPage } from "@/pages/EventSettingsPage";
+import { ExternalInvitePage } from "@/pages/ExternalInvitePage";
 import { FinancePage } from "@/pages/FinancePage";
 import { HealthKitchenPage } from "@/pages/HealthKitchenPage";
 import { LoginPage } from "@/pages/LoginPage";
@@ -50,6 +51,14 @@ export function App() {
     () => (window.location.pathname === "/auth/sso" ? "loading" : "idle")
   );
   const [ssoError, setSsoError] = useState<string | null>(null);
+  const [externalInviteToken, setExternalInviteToken] = useState<string | null>(
+    () => {
+      const m = window.location.pathname.match(
+        /^\/invitacion-externa\/([^/]+)\/?$/
+      );
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+  );
 
   // Handle /auth/sso?ticket=... from SAMI
   useEffect(() => {
@@ -129,7 +138,7 @@ export function App() {
   }, [setActiveCamperId, setActiveEventId, setActiveSection]);
 
   useEffect(() => {
-    if (ssoStatus !== "idle") return;
+    if (ssoStatus !== "idle" || externalInviteToken) return;
     let targetPath = "/";
     if (activeSection === "admin_users") {
       targetPath = "/admin/users";
@@ -147,7 +156,7 @@ export function App() {
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, "", targetPath);
     }
-  }, [activeCamperId, activeEventId, activeSection, ssoStatus]);
+  }, [activeCamperId, activeEventId, activeSection, ssoStatus, externalInviteToken]);
 
   const { flushPendingMutations } = useOfflineSync();
   const { data: events = [], isFetched: eventsFetched } = useEventsQuery(
@@ -289,6 +298,27 @@ export function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (externalInviteToken) {
+    return (
+      <>
+        <TopProgressBar />
+        <ExternalInvitePage
+          token={externalInviteToken}
+          onCompleted={(eventId) => {
+            setExternalInviteToken(null);
+            if (eventId > 0) setActiveEventId(eventId);
+            setActiveSection("dashboard");
+            window.history.replaceState(null, "", "/");
+          }}
+          onGoToLogin={() => {
+            setExternalInviteToken(null);
+            window.history.replaceState(null, "", "/");
+          }}
+        />
+      </>
     );
   }
 

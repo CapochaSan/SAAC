@@ -1,13 +1,15 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import re
-from typing import Any, Dict, List, Optional
+import secrets
+from typing import Any, Dict, List, Literal, Optional
 import unicodedata
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,19 +22,26 @@ from app.api.v1.endpoints.admin_import import ExcelImportReportResponse
 from app.core.config import settings
 from app.core.database import get_db_session
 from app.core.exceptions import EntityNotFoundError
+from app.core.security import hash_password
 from app.domain.entities import UserEntity
 from app.domain.enums import (
     EstadoInscripcion,
     EstadoPago,
     EventStatus,
     RolEvento,
+    RoleName,
 )
 from app.domain.financial_rules import ZERO, calculate_role_tariff
+from app.domain.name_utils import compose_full_name, split_spanish_full_name
+from app.models.event_access import ExternalInviteModel
 from app.repositories.sqlalchemy.models import (
     EnrollmentModel,
     EventModel,
     PersonModel,
+    RoleModel,
+    UserModel,
 )
+from app.schemas.auth import ExternalInviteCreate, ExternalInviteResponse
 from app.schemas.event import (
     EventCollaboratorResponse,
     EventCollaboratorsListResponse,
@@ -244,14 +253,226 @@ async def invite_event_collaborator(
     event_id: int,
     payload: EventInvitationCreate,
     event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
     current_user: UserEntity = Depends(get_current_user),
-) -> EventInvitationResponse:
+) -> Any:
+    await event_service.assert_can_manage_event(event_id, current_user)
+    email_norm = str(payload.email).strip().lower()
+
+    # Check local user first for mandatory exception / external users
+    local_user = (
+        await session.execute(
+            select(UserModel).where(func.lower(UserModel.email) == email_norm)
+        )
+    ).scalar_one_or_none()
+    bypass_sami = (
+        email_norm == "administrador@saac"
+        or (local_user is not None and local_user.username == "administrador")
+        or (local_user is not None and bool(getattr(local_user, "is_external", False)))
+    )
+
+    sami_url = settings.SAMI_API_URL.strip().rstrip("/")
+    api_key = settings.ECOSISTEMA_API_KEY.strip()
+    if not bypass_sami and sami_url and api_key:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    f"{sami_url}/api/v1/integracion/saac/usuarios/verificar",
+                    params={"email": email_norm},
+                    headers={"X-Ecosistema-Key": api_key},
+                )
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"No se pudo verificar el correo en SAMI ({sami_url}). Verificá que el servicio esté activo.",
+            ) from exc
+
+        if resp.status_code != status.HTTP_200_OK:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"SAMI respondió con error HTTP {resp.status_code} al verificar el usuario.",
+            )
+
+        sami_user_data = resp.json()
+        if not sami_user_data.get("exists"):
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={
+                    "detail": "Este correo no tiene cuenta registrada en SAMI.",
+                    "existsInSami": False,
+                },
+            )
+
+        usuario_info = sami_user_data.get("usuario") or {}
+        sami_nombre = str(usuario_info.get("nombre") or "").strip() or email_norm.split("@")[0]
+        sami_avatar = usuario_info.get("avatarUrl") or None
+        if local_user is None:
+            base_username = re.sub(r"[^a-zA-Z0-9._-]", "", email_norm.split("@")[0])[:48] or "sami_user"
+            candidate_username = base_username
+            suffix = 1
+            while (
+                await session.execute(
+                    select(UserModel.id).where(UserModel.username == candidate_username)
+                )
+            ).scalar_one_or_none() is not None:
+                candidate_username = f"{base_username[:42]}_{suffix}"
+                suffix += 1
+            role_row = (
+                await session.execute(
+                    select(RoleModel).where(RoleModel.nombre == payload.rol.value)
+                )
+            ).scalar_one_or_none()
+            new_user = UserModel(
+                username=candidate_username,
+                email=email_norm,
+                nombre_completo=sami_nombre[:200],
+                hashed_password=hash_password(secrets.token_urlsafe(32)),
+                avatar_url=sami_avatar,
+                activo=True,
+                is_external=False,
+                roles=[role_row] if role_row is not None else [],
+            )
+            session.add(new_user)
+            await session.commit()
+        elif not local_user.avatar_url and sami_avatar:
+            local_user.avatar_url = sami_avatar
+            await session.commit()
+
     invitation = await event_service.invite_collaborator(
         event_id=event_id,
         data=payload,
         actor=current_user,
     )
     return EventInvitationResponse.model_validate(invitation)
+
+
+def _vigencia_to_timedelta(vigencia: str) -> timedelta:
+    if vigencia == "24h":
+        return timedelta(hours=24)
+    if vigencia == "7d":
+        return timedelta(days=7)
+    return timedelta(hours=72)
+
+
+def _serialize_external_invite(inv: ExternalInviteModel) -> ExternalInviteResponse:
+    expires = inv.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    used_at = inv.used_at
+    if used_at is not None and used_at.tzinfo is None:
+        used_at = used_at.replace(tzinfo=timezone.utc)
+    created_at = inv.created_at
+    if created_at is not None and created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return ExternalInviteResponse(
+        id=inv.id,
+        token=inv.token,
+        event_id=inv.event_id,
+        email=inv.email,
+        rol=RoleName(inv.role),
+        expires_at=expires,
+        used_at=used_at,
+        revoked=inv.revoked,
+        created_at=created_at,
+        invite_path=f"/invitacion-externa/{inv.token}",
+    )
+
+
+async def _assert_admin_for_external_invites(
+    event_id: int,
+    current_user: UserEntity,
+    event_service: EventService,
+) -> None:
+    if not current_user.has_role(RoleName.ADMIN):
+        # Allow event-level Admin/creator too, rejecting Profe/Tesorero/Cocina/etc. with 403
+        await event_service.assert_can_manage_event(event_id, current_user)
+    else:
+        # Ensure event exists
+        await event_service.get_event_by_id(event_id)
+
+
+@router.post(
+    "/{event_id}/external-invites",
+    response_model=ExternalInviteResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generar invitación tokenizada para colaborador externo (solo Administradores)",
+)
+async def create_external_invite(
+    event_id: int,
+    payload: ExternalInviteCreate,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> ExternalInviteResponse:
+    await _assert_admin_for_external_invites(event_id, current_user, event_service)
+
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + _vigencia_to_timedelta(payload.vigencia)
+    invite = ExternalInviteModel(
+        token=token,
+        event_id=event_id,
+        email=str(payload.email).strip().lower() if payload.email else None,
+        role=payload.rol.value,
+        expires_at=expires_at,
+        created_by_user_id=current_user.id,
+        revoked=False,
+    )
+    session.add(invite)
+    await session.commit()
+    await session.refresh(invite)
+    return _serialize_external_invite(invite)
+
+
+@router.get(
+    "/{event_id}/external-invites",
+    response_model=List[ExternalInviteResponse],
+    summary="Listar invitaciones externas del campamento (solo Administradores)",
+)
+async def list_external_invites(
+    event_id: int,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> List[ExternalInviteResponse]:
+    await _assert_admin_for_external_invites(event_id, current_user, event_service)
+    rows = (
+        await session.execute(
+            select(ExternalInviteModel)
+            .where(ExternalInviteModel.event_id == event_id)
+            .order_by(ExternalInviteModel.created_at.desc())
+        )
+    ).scalars().all()
+    return [_serialize_external_invite(inv) for inv in rows]
+
+
+@router.delete(
+    "/{event_id}/external-invites/{invite_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Revocar una invitación externa del campamento (solo Administradores)",
+)
+async def revoke_external_invite(
+    event_id: int,
+    invite_id: int,
+    event_service: EventService = Depends(get_event_service),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: UserEntity = Depends(get_current_user),
+) -> Response:
+    await _assert_admin_for_external_invites(event_id, current_user, event_service)
+    invite = (
+        await session.execute(
+            select(ExternalInviteModel).where(
+                ExternalInviteModel.id == invite_id,
+                ExternalInviteModel.event_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if invite is None:
+        raise EntityNotFoundError(
+            f"No se encontró la invitación externa id={invite_id} en este campamento."
+        )
+    invite.revoked = True
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -319,12 +540,16 @@ async def revoke_event_invitation(
 
 class SamiCandidatePersonaResponse(BaseModel):
     dni: str
+    nombre: Optional[str] = None
+    apellido: Optional[str] = None
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
     edad: Optional[int] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
+    domicilio: Optional[str] = None
     tutorNombre: Optional[str] = None
+    telefonoEmergencia: Optional[str] = None
     tutorTelefono: Optional[str] = None
 
 
@@ -377,10 +602,15 @@ async def export_sami_candidates(
 
         sexo_raw = (person.sexo or "").strip().upper()
         sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
+        fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
+        p_ap = (person.apellido or fb_ap).strip() or None
+        p_nom = (person.nombre or fb_nom).strip() or None
 
         personas.append(
             SamiCandidatePersonaResponse(
                 dni=dni_clean,
+                nombre=p_nom,
+                apellido=p_ap,
                 nombreCompleto=person.nombre_completo.strip(),
                 fechaNacimiento=(
                     person.fecha_nacimiento.isoformat()
@@ -389,7 +619,9 @@ async def export_sami_candidates(
                 ),
                 sexo=sexo_norm,
                 telefono=person.tutor_telefono or None,
+                domicilio=person.direccion or None,
                 tutorNombre=person.tutor_nombre or None,
+                telefonoEmergencia=person.tutor_telefono or None,
                 tutorTelefono=person.tutor_telefono or None,
             )
         )
@@ -416,13 +648,17 @@ class SamiCandidateItemResponse(BaseModel):
     samiPersonaId: str
     dni: Optional[str] = None
     tieneDni: bool = False
+    nombre: Optional[str] = None
+    apellido: Optional[str] = None
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
     edad: Optional[int] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
     email: Optional[str] = None
+    domicilio: Optional[str] = None
     tutorNombre: Optional[str] = None
+    telefonoEmergencia: Optional[str] = None
     tutorTelefono: Optional[str] = None
     estadoEclesiastico: str
     ministerios: List[SamiFilterOptionResponse] = Field(default_factory=list)
@@ -442,11 +678,15 @@ class SamiCandidatesProxyResponse(BaseModel):
 class SamiImportCandidateInput(BaseModel):
     samiPersonaId: Optional[str] = None
     dni: Optional[str] = None
+    nombre: Optional[str] = None
+    apellido: Optional[str] = None
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
+    domicilio: Optional[str] = None
     tutorNombre: Optional[str] = None
+    telefonoEmergencia: Optional[str] = None
     tutorTelefono: Optional[str] = None
 
 
@@ -587,14 +827,24 @@ async def list_sami_candidates_for_event(
                     if "tieneDni" in raw_item
                     else dni_clean is not None
                 ),
+                nombre=raw_item.get("nombre"),
+                apellido=raw_item.get("apellido"),
                 nombreCompleto=nombre_completo,
                 fechaNacimiento=raw_item.get("fechaNacimiento"),
                 edad=raw_item.get("edad"),
                 sexo=raw_item.get("sexo"),
                 telefono=raw_item.get("telefono"),
                 email=raw_item.get("email"),
+                domicilio=raw_item.get("domicilio"),
                 tutorNombre=raw_item.get("tutorNombre"),
-                tutorTelefono=raw_item.get("tutorTelefono"),
+                telefonoEmergencia=(
+                    raw_item.get("telefonoEmergencia")
+                    or raw_item.get("tutorTelefono")
+                ),
+                tutorTelefono=(
+                    raw_item.get("tutorTelefono")
+                    or raw_item.get("telefonoEmergencia")
+                ),
                 estadoEclesiastico=str(raw_item.get("estadoEclesiastico") or ""),
                 ministerios=[
                     SamiFilterOptionResponse(
@@ -717,6 +967,18 @@ async def import_from_sami(
                 )
             ).scalar_one_or_none()
 
+        incoming_tutor_tel = (
+            (item.telefonoEmergencia or "").strip()
+            or (item.tutorTelefono or "").strip()
+            or (item.telefono or "").strip()
+            or None
+        )
+        incoming_domicilio = (item.domicilio or "").strip()[:255] or None
+        incoming_tutor_nombre = (item.tutorNombre or "").strip()[:200] or None
+        fb_ap, fb_nom = split_spanish_full_name(item.nombreCompleto)
+        incoming_ap = ((item.apellido or "").strip() or fb_ap)[:120] or None
+        incoming_nom = ((item.nombre or "").strip() or fb_nom)[:120] or None
+
         if person is None:
             parsed_dob = date(2000, 1, 1)
             if item.fechaNacimiento:
@@ -726,23 +988,38 @@ async def import_from_sami(
                     pass
             sexo_raw = (item.sexo or "").strip().upper()
             sexo_val = sexo_raw if sexo_raw in ("M", "F") else "M"
-            tutor_tel = item.tutorTelefono or item.telefono
+            full_name = compose_full_name(
+                incoming_ap, incoming_nom, item.nombreCompleto
+            )[:200]
 
             person = PersonModel(
                 sami_persona_id=sami_id_clean,
                 dni=dni_clean,
-                nombre_completo=item.nombreCompleto.strip()[:200],
+                apellido=incoming_ap,
+                nombre=incoming_nom,
+                nombre_completo=full_name,
                 fecha_nacimiento=parsed_dob,
                 sexo=sexo_val,
-                tutor_nombre=(
-                    item.tutorNombre.strip()[:200] if item.tutorNombre else None
-                ),
-                tutor_telefono=tutor_tel.strip()[:50] if tutor_tel else None,
+                direccion=incoming_domicilio,
+                tutor_nombre=incoming_tutor_nombre,
+                tutor_telefono=incoming_tutor_tel[:50] if incoming_tutor_tel else None,
             )
             session.add(person)
             await session.flush()
-        elif sami_id_clean and person.sami_persona_id != sami_id_clean:
-            person.sami_persona_id = sami_id_clean
+        else:
+            # Non-destructive enrichment: only fill missing/empty local fields
+            if sami_id_clean and person.sami_persona_id != sami_id_clean:
+                person.sami_persona_id = sami_id_clean
+            if not (person.apellido or "").strip() and incoming_ap:
+                person.apellido = incoming_ap
+            if not (person.nombre or "").strip() and incoming_nom:
+                person.nombre = incoming_nom
+            if not (person.direccion or "").strip() and incoming_domicilio:
+                person.direccion = incoming_domicilio
+            if not (person.tutor_nombre or "").strip() and incoming_tutor_nombre:
+                person.tutor_nombre = incoming_tutor_nombre
+            if not (person.tutor_telefono or "").strip() and incoming_tutor_tel:
+                person.tutor_telefono = incoming_tutor_tel[:50]
 
         existing_enrollment = (
             await session.execute(
@@ -780,12 +1057,16 @@ class SamiVisitantePreviewItem(BaseModel):
     inscripcionId: int
     personaId: int
     dni: str
+    nombre: Optional[str] = None
+    apellido: Optional[str] = None
     nombreCompleto: str
     fechaNacimiento: Optional[str] = None
     edad: Optional[int] = None
     sexo: Optional[str] = None
     telefono: Optional[str] = None
+    domicilio: Optional[str] = None
     tutorNombre: Optional[str] = None
+    telefonoEmergencia: Optional[str] = None
     tutorTelefono: Optional[str] = None
     rolEvento: str
     yaExisteEnSami: bool = False
@@ -972,11 +1253,17 @@ async def preview_sami_visitantes(
                 )
             )
 
+        fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
+        p_ap = (person.apellido or fb_ap).strip() or None
+        p_nom = (person.nombre or fb_nom).strip() or None
+
         items.append(
             SamiVisitantePreviewItem(
                 inscripcionId=enr.id,
                 personaId=person.id,
                 dni=dni_clean,
+                nombre=p_nom,
+                apellido=p_ap,
                 nombreCompleto=person.nombre_completo.strip(),
                 fechaNacimiento=(
                     person.fecha_nacimiento.isoformat()
@@ -986,7 +1273,9 @@ async def preview_sami_visitantes(
                 edad=edad_calc,
                 sexo=sexo_norm,
                 telefono=person.tutor_telefono or None,
+                domicilio=person.direccion or None,
                 tutorNombre=person.tutor_nombre or None,
+                telefonoEmergencia=person.tutor_telefono or None,
                 tutorTelefono=person.tutor_telefono or None,
                 rolEvento=enr.rol_evento,
                 yaExisteEnSami=ya_existe,
@@ -1094,8 +1383,13 @@ async def sync_visitantes_to_sami(
         sexo_raw = (person.sexo or "").strip().upper()
         sexo_norm = sexo_raw if sexo_raw in ("M", "F") else None
         sel = seleccion_by_dni.get(dni_clean)
+        fb_ap, fb_nom = split_spanish_full_name(person.nombre_completo)
+        p_ap = (person.apellido or fb_ap).strip() or None
+        p_nom = (person.nombre or fb_nom).strip() or None
         entry: Dict[str, Any] = {
             "dni": dni_clean,
+            "nombre": p_nom,
+            "apellido": p_ap,
             "nombreCompleto": person.nombre_completo.strip(),
             "fechaNacimiento": (
                 person.fecha_nacimiento.isoformat()
@@ -1104,7 +1398,9 @@ async def sync_visitantes_to_sami(
             ),
             "sexo": sexo_norm,
             "telefono": person.tutor_telefono or None,
+            "domicilio": person.direccion or None,
             "tutorNombre": person.tutor_nombre or None,
+            "telefonoEmergencia": person.tutor_telefono or None,
             "tutorTelefono": person.tutor_telefono or None,
         }
         if person.sami_persona_id:
@@ -1249,6 +1545,9 @@ async def register_sami_participations(
                 "samiPersonaId": sami_pid,
                 "rolEnEvento": enr.rol_evento,
                 "telefono": person.tutor_telefono or None,
+                "domicilio": person.direccion or None,
+                "tutorNombre": person.tutor_nombre or None,
+                "telefonoEmergencia": person.tutor_telefono or None,
                 "fechaNacimiento": (
                     person.fecha_nacimiento.isoformat()
                     if person.fecha_nacimiento

@@ -1,23 +1,32 @@
+from __future__ import annotations
+
 from datetime import datetime, timedelta, timezone
+import re
 import secrets
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_auth_service, get_current_user, require_roles
+from app.core.config import settings
 from app.core.database import get_db_session
 from app.core.exceptions import (
     AuthenticationError,
     EntityAlreadyExistsError,
 )
-from app.core.security import hash_password
+from app.core.security import create_access_token, hash_password
 from app.domain.entities import UserEntity
 from app.domain.enums import RoleName
 from app.models.auth_verification import EmailVerificationCodeModel
+from app.models.event_access import ExternalInviteModel, UserEventRoleModel
+from app.repositories.sqlalchemy.mappers import user_model_to_entity
+from app.repositories.sqlalchemy.models import EventModel, RoleModel, UserModel
 from app.schemas.auth import (
+    ExternalInviteAcceptRequest,
+    ExternalInvitePublicInfo,
     GoogleLoginRequest,
     LoginRequest,
     RegisterRequestCodePayload,
@@ -273,4 +282,163 @@ async def verify_registration_code(
         expires_in=expires_in,
         is_new_user=True,
         user=UserResponse.model_validate(created_user),
+    )
+
+
+def _validate_external_invite_active(invite: ExternalInviteModel | None) -> ExternalInviteModel:
+    if invite is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No se encontró la invitación externa solicitada.",
+        )
+    if invite.revoked:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Esta invitación fue revocada por un administrador.",
+        )
+    if invite.used_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Esta invitación ya fue utilizada.",
+        )
+    expires = invite.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Esta invitación expiró. Pedile un nuevo enlace al administrador.",
+        )
+    return invite
+
+
+@router.get(
+    "/external-invite/{token}",
+    response_model=ExternalInvitePublicInfo,
+    summary="Validar token de invitación externa (público)",
+)
+async def get_external_invite_info(
+    token: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> ExternalInvitePublicInfo:
+    invite = (
+        await session.execute(
+            select(ExternalInviteModel).where(ExternalInviteModel.token == token.strip())
+        )
+    ).scalar_one_or_none()
+    invite = _validate_external_invite_active(invite)
+
+    event = (
+        await session.execute(select(EventModel).where(EventModel.id == invite.event_id))
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="El campamento asociado a esta invitación ya no existe.",
+        )
+
+    expires = invite.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+
+    return ExternalInvitePublicInfo(
+        valid=True,
+        event_id=event.id,
+        event_name=event.nombre,
+        rol=RoleName(invite.role),
+        email=invite.email,
+        expires_at=expires,
+    )
+
+
+@router.post(
+    "/external-invite/{token}/accept",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Aceptar invitación externa, crear usuario externo y obtener sesión JWT",
+)
+async def accept_external_invite(
+    token: str,
+    payload: ExternalInviteAcceptRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> TokenResponse:
+    invite = (
+        await session.execute(
+            select(ExternalInviteModel).where(ExternalInviteModel.token == token.strip())
+        )
+    ).scalar_one_or_none()
+    invite = _validate_external_invite_active(invite)
+
+    email_norm = str(payload.email).strip().lower()
+    if invite.email and invite.email.strip().lower() != email_norm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El correo ingresado no coincide con el correo de la invitación.",
+        )
+
+    existing_user = (
+        await session.execute(
+            select(UserModel).where(func.lower(UserModel.email) == email_norm)
+        )
+    ).scalar_one_or_none()
+    if existing_user is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe una cuenta registrada con ese correo. Iniciá sesión con tu contraseña o cuenta de Google.",
+        )
+
+    base_username = re.sub(r"[^a-zA-Z0-9._-]", "", email_norm.split("@")[0])[:48] or "externo"
+    candidate_username = base_username
+    suffix = 1
+    while (
+        await session.execute(
+            select(UserModel.id).where(UserModel.username == candidate_username)
+        )
+    ).scalar_one_or_none() is not None:
+        candidate_username = f"{base_username[:42]}_{suffix}"
+        suffix += 1
+
+    role_row = (
+        await session.execute(select(RoleModel).where(RoleModel.nombre == invite.role))
+    ).scalar_one_or_none()
+
+    user_model = UserModel(
+        username=candidate_username,
+        email=email_norm,
+        nombre_completo=payload.nombre_completo.strip()[:200],
+        hashed_password=hash_password(payload.password),
+        activo=True,
+        is_external=True,
+        roles=[role_row] if role_row is not None else [],
+    )
+    session.add(user_model)
+    await session.flush()
+
+    event_role = UserEventRoleModel(
+        user_id=user_model.id,
+        evento_id=invite.event_id,
+        rol_evento_acceso=invite.role,
+        es_creador=False,
+        invitado_por_id=invite.created_by_user_id,
+    )
+    session.add(event_role)
+
+    invite.used_at = datetime.now(timezone.utc)
+    invite.used_by_user_id = user_model.id
+
+    await session.commit()
+    await session.refresh(user_model)
+
+    user_entity = user_model_to_entity(user_model)
+    role_names = [r.value for r in user_entity.role_names]
+    access_token = create_access_token(
+        subject=str(user_entity.id),
+        username=user_entity.username,
+        roles=role_names,
+    )
+    return TokenResponse(
+        access_token=access_token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        is_new_user=True,
+        user=UserResponse.model_validate(user_entity),
     )

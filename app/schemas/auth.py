@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -93,6 +93,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     nombre_completo: str
     activo: bool
+    is_external: bool = False
     avatar_url: Optional[str] = None
     roles: List[RoleResponse] = Field(default_factory=list)
     created_at: Optional[datetime] = None
@@ -113,3 +114,47 @@ class TokenResponse(BaseModel):
     expires_in: int
     is_new_user: bool = False
     user: UserResponse
+
+
+class ExternalInviteCreate(BaseModel):
+    """Admin-only DTO to generate an external collaborator invite link."""
+
+    rol: RoleName = Field(default=RoleName.PROFE)
+    vigencia: Literal["24h", "72h", "7d"] = Field(default="72h")
+    email: Optional[EmailStr] = None
+
+
+class ExternalInviteResponse(BaseModel):
+    """Serialized external invite record."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    token: str
+    event_id: int
+    email: Optional[str] = None
+    rol: RoleName
+    expires_at: datetime
+    used_at: Optional[datetime] = None
+    revoked: bool = False
+    created_at: Optional[datetime] = None
+    invite_path: str
+
+
+class ExternalInvitePublicInfo(BaseModel):
+    """Public metadata shown on /invitacion-externa/:token before accepting."""
+
+    valid: bool = True
+    event_id: int
+    event_name: str
+    rol: RoleName
+    email: Optional[str] = None
+    expires_at: datetime
+
+
+class ExternalInviteAcceptRequest(BaseModel):
+    """Payload to accept an external invite and create an external collaborator user."""
+
+    nombre_completo: str = Field(..., min_length=2, max_length=200)
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)

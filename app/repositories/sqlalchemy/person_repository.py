@@ -22,6 +22,8 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
         model = PersonModel(
             dni=person.dni,
             nombre_completo=person.nombre_completo,
+            apellido=person.apellido,
+            nombre=person.nombre,
             fecha_nacimiento=person.fecha_nacimiento,
             sexo=person.sexo.value,
             direccion=person.direccion,
@@ -45,6 +47,8 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
 
         model.dni = person.dni
         model.nombre_completo = person.nombre_completo
+        model.apellido = person.apellido
+        model.nombre = person.nombre
         model.fecha_nacimiento = person.fecha_nacimiento
         model.sexo = person.sexo.value
         if person.direccion is not None:
@@ -84,6 +88,8 @@ class SQLAlchemyPersonRepository(PersonRepositoryInterface):
             stmt = stmt.where(
                 or_(
                     PersonModel.nombre_completo.ilike(pattern),
+                    PersonModel.apellido.ilike(pattern),
+                    PersonModel.nombre.ilike(pattern),
                     PersonModel.dni.ilike(pattern),
                 )
             )

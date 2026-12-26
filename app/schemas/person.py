@@ -1,9 +1,10 @@
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.enums import Sexo
+from app.domain.name_utils import resolve_person_names
 from app.domain.value_objects import DNI
 
 
@@ -11,7 +12,9 @@ class PersonCreate(BaseModel):
     """DTO for registering a person (camper, teacher, staff)."""
 
     dni: str = Field(..., min_length=7, max_length=20)
-    nombre_completo: str = Field(..., min_length=2, max_length=200)
+    nombre_completo: Optional[str] = Field(default=None, max_length=200)
+    apellido: Optional[str] = Field(default=None, max_length=120)
+    nombre: Optional[str] = Field(default=None, max_length=120)
     fecha_nacimiento: date
     sexo: Sexo
     direccion: Optional[str] = Field(default=None, max_length=255)
@@ -23,6 +26,20 @@ class PersonCreate(BaseModel):
     def normalize_and_validate_dni(cls, value: str) -> str:
         return DNI(value).value
 
+    @model_validator(mode="after")
+    def ensure_names(self) -> "PersonCreate":
+        ap, nom, full = resolve_person_names(
+            self.nombre_completo, self.apellido, self.nombre
+        )
+        if len(full) < 2:
+            raise ValueError(
+                "Debe ingresar apellido y nombre (o nombre_completo)."
+            )
+        self.apellido = ap
+        self.nombre = nom
+        self.nombre_completo = full
+        return self
+
 
 class PersonResponse(BaseModel):
     """Serialized representation of a Person."""
@@ -32,6 +49,8 @@ class PersonResponse(BaseModel):
     id: int
     dni: str
     nombre_completo: str
+    apellido: Optional[str] = None
+    nombre: Optional[str] = None
     fecha_nacimiento: date
     sexo: Sexo
     direccion: Optional[str] = None

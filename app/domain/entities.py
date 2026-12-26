@@ -19,6 +19,7 @@ from app.domain.enums import (
     TipoMovimientoFinanciero,
 )
 from app.domain.financial_rules import DEFAULT_PROFE_TARIFF_FACTOR, quantize_money
+from app.domain.name_utils import resolve_person_names
 from app.domain.value_objects import (
     DNI,
     DateRange,
@@ -45,6 +46,7 @@ class UserEntity:
     nombre_completo: str
     hashed_password: str
     activo: bool = True
+    is_external: bool = False
     avatar_url: Optional[str] = None
     google_sub: Optional[str] = None
     roles: List[RoleEntity] = field(default_factory=list)
@@ -114,6 +116,8 @@ class PersonEntity:
     nombre_completo: str
     fecha_nacimiento: date
     sexo: Sexo
+    apellido: Optional[str] = None
+    nombre: Optional[str] = None
     direccion: Optional[str] = None
     tutor_nombre: Optional[str] = None
     tutor_telefono: Optional[str] = None
@@ -123,7 +127,12 @@ class PersonEntity:
 
     def __post_init__(self) -> None:
         self.dni = DNI(self.dni).value
-        self.nombre_completo = self.nombre_completo.strip()
+        ap, nom, full = resolve_person_names(
+            self.nombre_completo, self.apellido, self.nombre
+        )
+        self.apellido = ap
+        self.nombre = nom
+        self.nombre_completo = full
 
     def age_on(self, reference_date: Optional[date] = None) -> int:
         ref = reference_date or date.today()

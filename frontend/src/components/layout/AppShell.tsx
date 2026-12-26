@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArrowDownLeft,
@@ -27,11 +28,13 @@ import {
   getNavItemsForRoles,
 } from "@/components/layout/BottomTabBar";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
-import { MobileDrawer } from "@/components/layout/MobileDrawer";
+import { UnifiedSideMenu } from "@/components/layout/UnifiedSideMenu";
 import {
   ActionBottomSheet,
   type ActionSheetItem,
 } from "@/components/mobile/ActionBottomSheet";
+import { PullToRefresh } from "@/components/mobile/PullToRefresh";
+import { useEdgeSwipeDrawer } from "@/hooks/useEdgeSwipeDrawer";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { FAB, type FABAction } from "@/components/ui/FAB";
@@ -77,6 +80,7 @@ export function AppShell({ children }: AppShellProps) {
     isOnline,
     pendingMutationsCount,
     setGlobalSearchOpen,
+    mobileDrawerOpen,
     setMobileDrawerOpen,
     setCreateEventOpen,
     setCollaboratorsOpen,
@@ -91,9 +95,22 @@ export function AppShell({ children }: AppShellProps) {
   const { data: events = [] } = useEventsQuery(Boolean(user));
   const { isSyncing, toggleCampOfflineMode, flushPendingMutations } =
     useOfflineSync();
+  const queryClient = useQueryClient();
 
   const [campSwitcherOpen, setCampSwitcherOpen] = useState(false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+
+  const handlePullRefresh = useCallback(async () => {
+    await queryClient.invalidateQueries();
+    await queryClient.refetchQueries({ type: "active" });
+  }, [queryClient]);
+
+  const edgeDrawer = useEdgeSwipeDrawer({
+    isOpen: mobileDrawerOpen,
+    onOpen: () => setMobileDrawerOpen(true),
+    onClose: () => setMobileDrawerOpen(false),
+    disabled: campSwitcherOpen || quickActionsOpen,
+  });
 
   const activeEvents = events.filter((e) => !isArchived(e));
   const archivedEvents = events.filter(isArchived);
@@ -621,7 +638,12 @@ export function AppShell({ children }: AppShellProps) {
               </button>
             </div>
           )}
-          {children}
+          <PullToRefresh
+            onRefresh={handlePullRefresh}
+            disabled={mobileDrawerOpen || campSwitcherOpen || quickActionsOpen}
+          >
+            {children}
+          </PullToRefresh>
         </main>
       </div>
 
@@ -634,7 +656,10 @@ export function AppShell({ children }: AppShellProps) {
         onOpenDrawer={() => setMobileDrawerOpen(true)}
         campOfflineMode={campOfflineMode}
       />
-      <MobileDrawer />
+      <UnifiedSideMenu
+        isDragging={edgeDrawer.isDragging}
+        dragProgress={edgeDrawer.dragProgress}
+      />
       <FAB actions={fabActions} />
 
       {/* Mobile Central Quick Actions Bottom Sheet */}

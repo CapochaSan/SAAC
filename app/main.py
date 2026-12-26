@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 from app.api.v1.router import api_v1_router
 from app.core.config import settings
 from app.core.database import Base, engine
+from app.domain.name_utils import split_spanish_full_name
 import app.repositories.sqlalchemy.models  # noqa: F401  (register all ORM models before create_all)
 from app.core.exceptions import (
     AuthenticationError,
@@ -32,12 +33,60 @@ def _ensure_schema_columns(sync_conn) -> None:
             sync_conn.execute(
                 text("ALTER TABLE persons ADD COLUMN sami_persona_id VARCHAR(64)")
             )
+        if "apellido" not in cols:
+            sync_conn.execute(
+                text("ALTER TABLE persons ADD COLUMN apellido VARCHAR(120)")
+            )
+        if "nombre" not in cols:
+            sync_conn.execute(
+                text("ALTER TABLE persons ADD COLUMN nombre VARCHAR(120)")
+            )
         indexes = {idx["name"] for idx in inspector.get_indexes("persons")}
         if "ix_persons_sami_persona_id" not in indexes:
             sync_conn.execute(
                 text(
                     "CREATE INDEX IF NOT EXISTS ix_persons_sami_persona_id "
                     "ON persons (sami_persona_id)"
+                )
+            )
+        if "ix_persons_apellido" not in indexes:
+            sync_conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_persons_apellido "
+                    "ON persons (apellido)"
+                )
+            )
+        if "ix_persons_nombre" not in indexes:
+            sync_conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_persons_nombre "
+                    "ON persons (nombre)"
+                )
+            )
+        # Idempotent backfill for existing records without split apellido/nombre
+        rows_to_backfill = sync_conn.execute(
+            text(
+                "SELECT id, nombre_completo FROM persons "
+                "WHERE (apellido IS NULL OR apellido = '') "
+                "AND nombre_completo IS NOT NULL AND nombre_completo != ''"
+            )
+        ).fetchall()
+        for row_id, full_name in rows_to_backfill:
+            ap, nom = split_spanish_full_name(str(full_name))
+            sync_conn.execute(
+                text(
+                    "UPDATE persons SET apellido = :ap, nombre = :nom WHERE id = :pid"
+                ),
+                {"ap": ap[:120], "nom": nom[:120], "pid": row_id},
+            )
+    if "users" in inspector.get_table_names():
+        u_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "is_external" not in u_cols:
+            dialect_name = getattr(sync_conn.dialect, "name", "")
+            default_expr = "0" if dialect_name == "sqlite" else "FALSE"
+            sync_conn.execute(
+                text(
+                    f"ALTER TABLE users ADD COLUMN is_external BOOLEAN NOT NULL DEFAULT {default_expr}"
                 )
             )
     if "payments" in inspector.get_table_names():

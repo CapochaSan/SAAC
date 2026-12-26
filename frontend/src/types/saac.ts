@@ -91,6 +91,7 @@ export interface UserDTO {
   email: string;
   nombre_completo: string;
   activo: boolean;
+  is_external?: boolean;
   avatar_url?: string | null;
   roles: RoleDTO[];
   created_at?: string | null;
@@ -137,9 +138,34 @@ export interface EventCollaboratorDTO {
   nombre_completo: string;
   email: string;
   avatar_url?: string | null;
+  is_external?: boolean;
   rol: RoleName;
   es_creador: boolean;
   created_at?: string | null;
+}
+
+export type ExternalInviteVigencia = "24h" | "72h" | "7d";
+
+export interface ExternalInviteDTO {
+  id: number;
+  token: string;
+  event_id: number;
+  email?: string | null;
+  rol: RoleName;
+  expires_at: string;
+  used_at?: string | null;
+  revoked: boolean;
+  created_at?: string | null;
+  invite_path: string;
+}
+
+export interface ExternalInvitePublicInfoDTO {
+  valid: boolean;
+  event_id: number;
+  event_name: string;
+  rol: RoleName;
+  email?: string | null;
+  expires_at: string;
 }
 
 export interface EventInvitationDTO {
@@ -193,6 +219,8 @@ export interface PersonDTO {
   id: number;
   dni: string;
   nombre_completo: string;
+  apellido?: string | null;
+  nombre?: string | null;
   fecha_nacimiento: string;
   sexo: Sexo;
   telefono?: string | null;
@@ -484,13 +512,17 @@ export interface SamiCandidateDTO {
   samiPersonaId: string;
   dni?: string | null;
   tieneDni?: boolean;
+  nombre?: string | null;
+  apellido?: string | null;
   nombreCompleto: string;
   fechaNacimiento?: string | null;
   edad?: number | null;
   sexo?: "M" | "F" | string | null;
   telefono?: string | null;
   email?: string | null;
+  domicilio?: string | null;
   tutorNombre?: string | null;
+  telefonoEmergencia?: string | null;
   tutorTelefono?: string | null;
   estadoEclesiastico: string;
   ministerios?: SamiFilterOptionDTO[];
@@ -512,11 +544,15 @@ export interface ImportFromSamiRequestDTO {
   personas: Array<{
     samiPersonaId?: string;
     dni?: string | null;
+    nombre?: string | null;
+    apellido?: string | null;
     nombreCompleto: string;
     fechaNacimiento?: string | null;
     sexo?: string | null;
     telefono?: string | null;
+    domicilio?: string | null;
     tutorNombre?: string | null;
+    telefonoEmergencia?: string | null;
     tutorTelefono?: string | null;
   }>;
 }
@@ -531,12 +567,16 @@ export interface SamiVisitantePreviewItemDTO {
   inscripcionId: number;
   personaId: number;
   dni: string;
+  nombre?: string | null;
+  apellido?: string | null;
   nombreCompleto: string;
   fechaNacimiento?: string | null;
   edad?: number | null;
   sexo?: "M" | "F" | string | null;
   telefono?: string | null;
+  domicilio?: string | null;
   tutorNombre?: string | null;
+  telefonoEmergencia?: string | null;
   tutorTelefono?: string | null;
   rolEvento: string;
   yaExisteEnSami: boolean;

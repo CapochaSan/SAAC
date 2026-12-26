@@ -1,5 +1,6 @@
 from typing import AsyncGenerator
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import (
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies import get_session_factory
+from app.core.config import settings
 from app.core.database import Base, get_db_session
 from app.domain.enums import RoleName
 from app.main import app
@@ -18,6 +20,13 @@ from app.schemas.auth import UserCreate
 from app.services.auth_service import AuthService
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_sami_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent local .env SAMI credentials from making live HTTP calls in tests."""
+    monkeypatch.setattr(settings, "SAMI_API_URL", "")
+    monkeypatch.setattr(settings, "ECOSISTEMA_API_KEY", "")
 
 
 @pytest_asyncio.fixture()

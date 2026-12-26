@@ -73,6 +73,12 @@ export const BRAND_THEMES: BrandThemeOption[] = [
   },
 ];
 
+export const DEFAULT_BRAND_THEME_ID: BrandThemeId = "verde-salvia";
+
 export function getBrandTheme(id?: string | null): BrandThemeOption {
-  return BRAND_THEMES.find((t) => t.id === id) ?? BRAND_THEMES[0];
+  return (
+    BRAND_THEMES.find((t) => t.id === id) ??
+    BRAND_THEMES.find((t) => t.id === DEFAULT_BRAND_THEME_ID) ??
+    BRAND_THEMES[0]
+  );
 }

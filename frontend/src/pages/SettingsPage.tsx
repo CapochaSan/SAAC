@@ -21,6 +21,7 @@ import { useEventsQuery } from "@/hooks/useSaacQueries";
 import { saacApi } from "@/lib/api";
 import { formatDateAR } from "@/lib/format";
 import { BRAND_THEMES, getBrandTheme } from "@/lib/themes";
+import { SAAC_CODENAME, SAAC_VERSION, SAAC_VERSION_LABEL } from "@/lib/version";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -450,11 +451,53 @@ export function SettingsPage() {
               )}
             </div>
           </Card>
+
+          <Card className="space-y-2.5 p-5 md:col-span-2">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900 dark:text-stone-100">
+              <Settings className="h-4 w-4 text-pine-600 dark:text-pine-400" />
+              Versión y Estado de la Plataforma
+            </h3>
+            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] px-3.5 py-2.5">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                  Versión
+                </p>
+                <p className="mt-0.5 font-semibold tabular-nums text-[var(--text-primary)]">
+                  {SAAC_VERSION_LABEL}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] px-3.5 py-2.5">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                  Arquitectura
+                </p>
+                <p className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  PWA Offline-First · IndexedDB
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] px-3.5 py-2.5">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                  Organización
+                </p>
+                <p className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  Iglesia Río de Vida · Río II
+                </p>
+              </div>
+            </div>
+          </Card>
         </div>
             ),
           },
         ]}
       />
+
+      <footer className="mt-8 border-t border-[var(--border)] pb-[calc(88px+env(safe-area-inset-bottom))] pt-4 text-center text-[13px] text-[var(--text-muted)] md:pb-6">
+        <p className="font-medium tabular-nums">
+          SAAC v{SAAC_VERSION} · &ldquo;{SAAC_CODENAME}&rdquo;
+        </p>
+        <p className="mt-0.5 text-[12px] opacity-85">
+          Iglesia Cristiana Evangélica Río de Vida · Río II
+        </p>
+      </footer>
     </div>
   );
 }

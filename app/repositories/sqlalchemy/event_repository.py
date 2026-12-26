@@ -300,6 +300,7 @@ class SQLAlchemyEventRepository(EventRepositoryInterface):
                     "nombre_completo": user_row.nombre_completo,
                     "email": user_row.email,
                     "avatar_url": user_row.avatar_url,
+                    "is_external": bool(getattr(user_row, "is_external", False)),
                     "rol": RoleName(role_row.rol_evento_acceso),
                     "es_creador": role_row.es_creador,
                     "created_at": role_row.created_at,

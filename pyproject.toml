@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "saac-backend"
-version = "0.1.0"
+version = "1.0.0"
 description = "SAAC - Software de Administración de Adolescentes y Campamentos (Core Backend)"
 readme = "README.md"
 requires-python = ">=3.10"

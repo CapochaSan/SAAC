@@ -11,6 +11,7 @@ from app.core.exceptions import (
 )
 from app.domain.entities import EnrollmentEntity, PersonEntity
 from app.domain.enums import EstadoInscripcion, EstadoPago, RolEvento
+from app.domain.name_utils import compose_full_name, resolve_person_names
 from app.domain.financial_rules import (
     ZERO,
     calculate_role_tariff,
@@ -74,7 +75,9 @@ class EnrollmentService:
             person = await self._person_repo.create(
                 PersonEntity(
                     dni=normalized_dni,
-                    nombre_completo=data.persona.nombre_completo.strip(),
+                    nombre_completo=(data.persona.nombre_completo or "").strip(),
+                    apellido=data.persona.apellido,
+                    nombre=data.persona.nombre,
                     fecha_nacimiento=data.persona.fecha_nacimiento,
                     sexo=data.persona.sexo,
                     direccion=(
@@ -222,14 +225,33 @@ class EnrollmentService:
                     )
                 new_dni = normalized_dni
 
+        if data.apellido is not None or data.nombre is not None:
+            next_ap = (
+                data.apellido.strip()
+                if data.apellido is not None
+                else (person.apellido or "")
+            )
+            next_nom = (
+                data.nombre.strip()
+                if data.nombre is not None
+                else (person.nombre or "")
+            )
+            next_full = compose_full_name(next_ap, next_nom, person.nombre_completo)
+        elif data.nombre_completo is not None:
+            next_ap, next_nom, next_full = resolve_person_names(
+                data.nombre_completo.strip(), None, None
+            )
+        else:
+            next_ap = person.apellido or ""
+            next_nom = person.nombre or ""
+            next_full = person.nombre_completo
+
         updated_person = PersonEntity(
             id=person.id,
             dni=new_dni,
-            nombre_completo=(
-                data.nombre_completo.strip()
-                if data.nombre_completo is not None
-                else person.nombre_completo
-            ),
+            nombre_completo=next_full,
+            apellido=next_ap,
+            nombre=next_nom,
             fecha_nacimiento=(
                 data.fecha_nacimiento
                 if data.fecha_nacimiento is not None

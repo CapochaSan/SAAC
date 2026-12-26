@@ -25,7 +25,9 @@ class PersonService:
 
         entity = PersonEntity(
             dni=normalized_dni,
-            nombre_completo=data.nombre_completo.strip(),
+            nombre_completo=(data.nombre_completo or "").strip(),
+            apellido=data.apellido,
+            nombre=data.nombre,
             fecha_nacimiento=data.fecha_nacimiento,
             sexo=data.sexo,
             direccion=data.direccion.strip() if data.direccion else None,

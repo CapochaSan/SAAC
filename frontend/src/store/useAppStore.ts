@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { getBrandTheme, type BrandThemeId } from "@/lib/themes";
+import {
+  DEFAULT_BRAND_THEME_ID,
+  getBrandTheme,
+  type BrandThemeId,
+} from "@/lib/themes";
 import type { AppSection } from "@/types/saac";
 
 export type ThemeMode = "light" | "dark";
@@ -65,7 +69,7 @@ export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       theme: "light",
-      brandTheme: "crema-bosque",
+      brandTheme: DEFAULT_BRAND_THEME_ID,
       activeSection: "dashboard",
       activeEventId: null,
       activeCamperId: null,
@@ -97,7 +101,7 @@ export const useAppStore = create<AppState>()(
               : "bosque-nocturno"
             : state.brandTheme === "mono-oscuro"
               ? "mono-claro"
-              : "crema-bosque";
+              : DEFAULT_BRAND_THEME_ID;
           return {
             theme: nextDark ? "dark" : "light",
             brandTheme: nextBrand,
@@ -112,7 +116,7 @@ export const useAppStore = create<AppState>()(
                 ? state.brandTheme
                 : "bosque-nocturno"
               : getBrandTheme(state.brandTheme).isDark
-                ? "crema-bosque"
+                ? DEFAULT_BRAND_THEME_ID
                 : state.brandTheme,
         })),
       setBrandTheme: (brandTheme) => {

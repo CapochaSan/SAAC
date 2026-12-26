@@ -17,6 +17,9 @@ import type {
   ExpenseCategory,
   ExpenseDTO,
   ExpenseListDTO,
+  ExternalInviteDTO,
+  ExternalInvitePublicInfoDTO,
+  ExternalInviteVigencia,
   ImportFromSamiRequestDTO,
   ImportFromSamiResponseDTO,
   InstallmentPlanDTO,
@@ -57,10 +60,16 @@ const API_BASE =
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  data?: Record<string, unknown>;
+  constructor(
+    status: number,
+    message: string,
+    data?: Record<string, unknown>
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -73,7 +82,8 @@ async function request<T>(
   const isAuthPublicPath =
     path.startsWith("/auth/login") ||
     path.startsWith("/auth/google") ||
-    path.startsWith("/auth/register");
+    path.startsWith("/auth/register") ||
+    path.startsWith("/auth/external-invite");
 
   if (token === OFFLINE_SESSION_TOKEN && !isAuthPublicPath) {
     throw new TypeError("Offline session active");
@@ -114,8 +124,12 @@ async function request<T>(
 
     if (!response.ok) {
       let detail = `Error HTTP ${response.status}`;
+      let parsedBody: Record<string, unknown> | undefined;
       try {
         const errBody = await response.json();
+        if (errBody && typeof errBody === "object") {
+          parsedBody = errBody as Record<string, unknown>;
+        }
         if (typeof errBody?.detail === "string") {
           detail = errBody.detail;
         } else if (Array.isArray(errBody?.detail) && errBody.detail[0]?.msg) {
@@ -124,7 +138,7 @@ async function request<T>(
       } catch {
         // ignore non-JSON body
       }
-      throw new ApiError(response.status, detail);
+      throw new ApiError(response.status, detail, parsedBody);
     }
 
     if (response.status === 204) {
@@ -276,6 +290,44 @@ export const saacApi = {
       method: "DELETE",
     }),
 
+  listExternalInvites: (eventId: number) =>
+    request<ExternalInviteDTO[]>(`/events/${eventId}/external-invites`),
+
+  createExternalInvite: (
+    eventId: number,
+    payload: {
+      rol: RoleName;
+      vigencia: ExternalInviteVigencia;
+      email?: string | null;
+    }
+  ) =>
+    request<ExternalInviteDTO>(`/events/${eventId}/external-invites`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  revokeExternalInvite: (eventId: number, inviteId: number) =>
+    request<void>(`/events/${eventId}/external-invites/${inviteId}`, {
+      method: "DELETE",
+    }),
+
+  getExternalInviteInfo: (token: string) =>
+    request<ExternalInvitePublicInfoDTO>(
+      `/auth/external-invite/${encodeURIComponent(token)}`
+    ),
+
+  acceptExternalInvite: (
+    token: string,
+    payload: { nombre_completo: string; email: string; password: string }
+  ) =>
+    request<TokenResponseDTO>(
+      `/auth/external-invite/${encodeURIComponent(token)}/accept`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
   updateEvent: (
     eventId: number,
     payload: {
@@ -379,6 +431,8 @@ export const saacApi = {
     persona: {
       dni: string;
       nombre_completo: string;
+      apellido?: string;
+      nombre?: string;
       fecha_nacimiento: string;
       sexo: Sexo;
       tutor_nombre?: string;
@@ -397,6 +451,8 @@ export const saacApi = {
     enrollmentId: number,
     payload: {
       nombre_completo?: string;
+      apellido?: string;
+      nombre?: string;
       dni?: string;
       fecha_nacimiento?: string;
       sexo?: Sexo;

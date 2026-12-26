@@ -34,6 +34,7 @@ export function QuickEnrollSheet() {
   const showSnackbar = useSnackbarStore((s) => s.show);
   const queryClient = useQueryClient();
 
+  const [apellido, setApellido] = useState("");
   const [nombre, setNombre] = useState("");
   const [dni, setDni] = useState("");
   const [fechaNac, setFechaNac] = useState("2011-01-01");
@@ -50,11 +51,14 @@ export function QuickEnrollSheet() {
     if (!activeEventId) return;
 
     setSaving(true);
+    const fullNombre = `${apellido.trim()} ${nombre.trim()}`.trim();
     const enrollPayload = {
       evento_id: activeEventId,
       persona: {
         dni: dni.trim(),
-        nombre_completo: nombre.trim(),
+        apellido: apellido.trim(),
+        nombre: nombre.trim(),
+        nombre_completo: fullNombre,
         fecha_nacimiento: fechaNac,
         sexo,
         tutor_nombre: tutorNombre.trim() || undefined,
@@ -90,7 +94,9 @@ export function QuickEnrollSheet() {
         persona: {
           id: tempId,
           dni: dni.trim(),
-          nombre_completo: nombre.trim(),
+          apellido: apellido.trim(),
+          nombre: nombre.trim(),
+          nombre_completo: fullNombre,
           fecha_nacimiento: fechaNac,
           sexo,
           tutor_nombre: tutorNombre.trim() || null,
@@ -108,9 +114,10 @@ export function QuickEnrollSheet() {
 
       setPendingMutationsCount(await getTotalPendingMutationsCount());
       showSnackbar({
-        message: `${nombre.trim()} guardado sin conexión (se sincronizará al volver la señal).`,
+        message: `${fullNombre} guardado sin conexión (se sincronizará al volver la señal).`,
         tone: "warning",
       });
+      setApellido("");
       setNombre("");
       setDni("");
       setTutorNombre("");
@@ -142,9 +149,10 @@ export function QuickEnrollSheet() {
       ]);
 
       showSnackbar({
-        message: `${nombre.trim()} inscripto en el campamento.`,
+        message: `${fullNombre} inscripto en el campamento.`,
         tone: "success",
       });
+      setApellido("");
       setNombre("");
       setDni("");
       setTutorNombre("");
@@ -175,19 +183,35 @@ export function QuickEnrollSheet() {
       subtitle="Alta rápida en el campamento activo (deduplica automáticamente por DNI)"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
-        <div>
-          <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-            Apellido y Nombre *
-          </label>
-          <input
-            type="text"
-            required
-            minLength={3}
-            value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
-            placeholder="Ej. Gómez, Martina"
-            className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-          />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="min-w-0">
+            <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+              Apellido *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={1}
+              value={apellido}
+              onChange={(e) => setApellido(e.target.value)}
+              placeholder="Ej. Gómez"
+              className="h-11 w-full min-w-0 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+            />
+          </div>
+          <div className="min-w-0">
+            <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+              Nombre *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={1}
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              placeholder="Ej. Martina"
+              className="h-11 w-full min-w-0 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">

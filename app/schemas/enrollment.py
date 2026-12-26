@@ -102,6 +102,8 @@ class EnrollmentUpdate(BaseModel):
 
     # Person fields
     nombre_completo: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    apellido: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    nombre: Optional[str] = Field(default=None, min_length=1, max_length=120)
     dni: Optional[str] = Field(default=None, min_length=6, max_length=20)
     fecha_nacimiento: Optional[date] = None
     sexo: Optional[Sexo] = None

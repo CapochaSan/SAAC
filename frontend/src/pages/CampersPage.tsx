@@ -168,6 +168,7 @@ export function CampersPage() {
   // Edit BottomSheet state
   const [editing, setEditing] = useState<EnrollmentDTO | null>(null);
   const [editTab, setEditTab] = useState<EditTab>("personales");
+  const [editApellido, setEditApellido] = useState("");
   const [editNombre, setEditNombre] = useState("");
   const [editDni, setEditDni] = useState("");
   const [editFechaNac, setEditFechaNac] = useState("");
@@ -209,7 +210,21 @@ export function CampersPage() {
   const openEditSheet = (enr: EnrollmentDTO) => {
     setEditing(enr);
     setEditTab("personales");
-    setEditNombre(enr.persona?.nombre_completo ?? "");
+    const rawFull = enr.persona?.nombre_completo ?? "";
+    const existingAp = enr.persona?.apellido ?? "";
+    const existingNom = enr.persona?.nombre ?? "";
+    if (existingAp || existingNom) {
+      setEditApellido(existingAp);
+      setEditNombre(existingNom);
+    } else if (rawFull.includes(",")) {
+      const [ap, ...rest] = rawFull.split(",");
+      setEditApellido(ap.trim());
+      setEditNombre(rest.join(" ").trim());
+    } else {
+      const tokens = rawFull.trim().split(/\s+/).filter(Boolean);
+      setEditApellido(tokens[0] ?? "");
+      setEditNombre(tokens.slice(1).join(" "));
+    }
     setEditDni(enr.persona?.dni ?? "");
     setEditFechaNac(enr.persona?.fecha_nacimiento ?? "");
     setEditSexo(enr.persona?.sexo ?? "F");
@@ -226,8 +241,12 @@ export function CampersPage() {
     e.preventDefault();
     if (!editing) return;
     setSaving(true);
+    const combinedFullName =
+      `${editApellido.trim()} ${editNombre.trim()}`.trim();
     const updateData = {
-      nombre_completo: editNombre.trim(),
+      apellido: editApellido.trim(),
+      nombre: editNombre.trim(),
+      nombre_completo: combinedFullName,
       dni: editDni.trim(),
       fecha_nacimiento: editFechaNac || undefined,
       sexo: editSexo,
@@ -265,6 +284,8 @@ export function CampersPage() {
                 persona: item.persona
                   ? {
                       ...item.persona,
+                      apellido: updateData.apellido,
+                      nombre: updateData.nombre,
                       nombre_completo: updateData.nombre_completo,
                       dni: updateData.dni,
                       fecha_nacimiento:
@@ -341,7 +362,7 @@ export function CampersPage() {
       await invalidateAll();
       setEditing(null);
       showSnackbar({
-        message: `Datos de ${editNombre.trim()} actualizados.`,
+        message: `Datos de ${combinedFullName} actualizados.`,
         tone: "success",
       });
     } catch (err) {
@@ -1535,18 +1556,33 @@ export function CampersPage() {
         <form onSubmit={handleSaveEdit} className="space-y-3.5">
           {editTab === "personales" && (
             <>
-              <div>
-                <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
-                  Apellido y Nombre *
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={editNombre}
-                  onChange={(e) => setEditNombre(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Apellido *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={1}
+                    value={editApellido}
+                    onChange={(e) => setEditApellido(e.target.value)}
+                    className="h-11 w-full min-w-0 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    Nombre *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={1}
+                    value={editNombre}
+                    onChange={(e) => setEditNombre(e.target.value)}
+                    className="h-11 w-full min-w-0 rounded-xl border border-stone-200 bg-surface-light px-3 text-sm dark:border-stone-700 dark:bg-surface-darkSubtle"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

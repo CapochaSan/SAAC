@@ -8,8 +8,12 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    TypeAdapter,
+    field_validator,
     model_validator,
 )
+
+_EMAIL_ADAPTER = TypeAdapter(EmailStr)
 
 from app.domain.enums import EventStatus, RoleName
 
@@ -135,11 +139,19 @@ class EventStatusUpdate(BaseModel):
 class EventInvitationCreate(BaseModel):
     """DTO to invite an existing user or email address to collaborate on an Event."""
 
-    email: EmailStr
+    email: str = Field(..., min_length=3, max_length=255)
     rol: RoleName = Field(
         default=RoleName.PROFE,
         description="Rol dentro del campamento (Admin, Tesorero, Profe, Cocina, Medico, EncargadoPieza).",
     )
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_with_local_admin_exception(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned == "administrador@saac":
+            return cleaned
+        return str(_EMAIL_ADAPTER.validate_python(cleaned)).lower()
 
 
 class EventCollaboratorResponse(BaseModel):
@@ -149,6 +161,7 @@ class EventCollaboratorResponse(BaseModel):
     nombre_completo: str
     email: str
     avatar_url: Optional[str] = None
+    is_external: bool = False
     rol: RoleName
     es_creador: bool = False
     created_at: Optional[datetime] = None

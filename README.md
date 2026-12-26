@@ -1,120 +1,113 @@
-# SAAC - Backend Core (Fase 1)
+# SAAC — Software de Administración de Adolescentes y Campamentos
 
-**SAAC (Software de Administración de Adolescentes y Campamentos)** es un backend modular desarrollado en Python con **FastAPI**, **SQLAlchemy 2.0 (Async)**, **Pydantic v2**, **PostgreSQL** y **Alembic Async**, estructurado bajo principios de **Clean Architecture**.
+**Versión actual:** `v1.0.0` · **"Campamento Base"**  
+**Organización:** Iglesia Cristiana Evangélica Río de Vida · Río II  
+**Producción:** https://saac-gules.vercel.app
 
-## Arquitectura de Directorios
+Plataforma web y **PWA Offline-First** para gestionar de punta a punta campamentos, retiros y actividades de **Iglesia Río de Vida (Río II)**: inscripciones, ficha unificada de campamentistas, finanzas y planes de cuotas opcionales, salud y cocina, grupos, transporte multi-vehículo, reportes/planillas de seguro e integración bidireccional con **SAMI**.
+
+---
+
+## Arquitectura y Stack
+
+| Capa | Tecnología |
+| :--- | :--- |
+| **Backend API** | FastAPI + SQLAlchemy 2.0 Async + `asyncpg` + Pydantic v2 (`APP_VERSION = "1.0.0"`) |
+| **Base de Datos** | PostgreSQL (Supabase en producción; SQLite `aiosqlite` para tests) |
+| **Exportaciones** | ReportLab (PDF A4/A5, Ticket 80mm, Seguro, Colectivo, Equipos) + OpenPyXL (Excel `.xlsx`) |
+| **Seguridad y Auth** | PyJWT (7 días para uso sin señal), bcrypt, Google OAuth 2.0, Brevo HTTPS / SMTP, SSO ticket único SAMI |
+| **Frontend PWA** | React 18 + Vite 5 + Tailwind CSS + Zustand + TanStack Query + Framer Motion + Lucide React |
+| **Offline-First** | IndexedDB con Dexie.js (`src/lib/db.ts`) y cola de sincronización al recuperar señal |
+
+### Identidad Visual por Defecto
+- **Tema y logo por defecto:** **`Verde Salvia`** (`/brand/rdv-verde-salvia.webp`) en Login, `/invitacion-externa/:token`, `AppSplashScreen`, Header, Sidebar e Inicio.
+- **6 paletas seleccionables:** *Verde Salvia*, *Crema & Bosque*, *Tierra & Arena*, *Bosque Nocturno*, *Monocromático Claro* y *Monocromático Oscuro*.
+
+---
+
+## Estructura del Proyecto
 
 ```text
 SAAC/
-├── alembic/
-│   ├── versions/
-│   │   └── 20261203_0001_initial_schema.py
-│   ├── env.py                 # Migraciones asíncronas (async_engine_from_config)
-│   └── script.py.mako
 ├── app/
-│   ├── core/                  # Configuración, motor DB async, JWT/bcrypt, excepciones
-│   ├── domain/                # Entidades puras, enums y value objects (DNI, DateRange, MoneyAmount)
-│   ├── schemas/               # DTOs Pydantic v2 (entrada/salida)
-│   ├── repositories/          # Interfaces (ports) + modelos/implementaciones SQLAlchemy Async
-│   ├── services/              # Casos de uso y reglas de negocio
-│   ├── api/                   # Dependencias RBAC + routers REST v1
-│   └── main.py                # Factory de FastAPI, CORS y manejadores de errores
-├── scripts/
-│   └── seed.py                # Seed de roles base y usuario administrador inicial
-├── tests/                     # Tests unitarios de dominio e integración API async
-├── alembic.ini
-├── docker-compose.yml
-├── pyproject.toml
-└── requirements.txt
+│   ├── api/v1/              # Routers FastAPI (auth, events, persons, enrollments, financial, medical, subgroups, logistics, users, webhooks, admin_import)
+│   ├── core/                # config.py, database.py, exceptions.py
+│   ├── domain/              # Reglas puras (incl. name_utils.py para apellidos compuestos en español)
+│   ├── models/              # ORM (event_access, financial, medical, subgroups, logistics, auth_verification)
+│   ├── repositories/        # SQLAlchemy repositories + models.py principal
+│   ├── schemas/             # Pydantic v2 DTOs
+│   └── main.py              # App factory, CORS, create_all e idempotente _ensure_schema_columns
+├── frontend/
+│   └── src/
+│       ├── components/      # mobile/ (SwipeableTabPager, UnifiedSideMenu, PullToRefresh), ui/, modals/
+│       ├── pages/           # Dashboard, Campers, CamperProfile, Finances, Health, Groups, Transport, Reports, EventSettings, Settings, Team, Login, ExternalInvite
+│       ├── lib/             # api.ts, db.ts, themes.ts, version.ts, format.ts
+│       └── store/           # useAppStore.ts, useAuthStore.ts
+├── docs/                    # Documentación técnica y operativa completa
+├── tests/                   # Suite pytest async
+├── CHANGELOG.md
+└── pyproject.toml
 ```
+
+---
 
 ## Puesta en Marcha Local
 
-### 1. Configurar entorno virtual e instalar dependencias
-
-```bash
+### 1. Backend (FastAPI)
+```powershell
+# Crear/activar entorno virtual e instalar dependencias
 python -m venv .venv
-# Windows PowerShell:
-.venv\Scripts\Activate.ps1
-# Linux / macOS:
-# source .venv/bin/activate
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 
-pip install -r requirements.txt
+# Configurar .env (DATABASE_URL, SECRET_KEY, SAMI_API_URL, ECOSISTEMA_API_KEY, etc.)
+# Ejecutar servidor
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
 ```
+- Swagger UI: `http://localhost:8000/docs`
+- Health Check: `http://localhost:8000/health` (`{"status":"ok","version":"1.0.0",...}`)
 
-### 2. Levantar PostgreSQL y configurar variables de entorno
-
-```bash
-cp .env.example .env
-docker compose up -d
-```
-
-### 3. Ejecutar migraciones asíncronas de Alembic y seed inicial
-
-```bash
-alembic upgrade head
-python -m scripts.seed
-```
-
-### 4. Iniciar el servidor FastAPI
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Documentación interactiva disponible en:
-- Swagger UI: `http://127.0.0.1:8000/docs`
-- ReDoc: `http://127.0.0.1:8000/redoc`
-
-## Endpoints Implementados (Fases 1, 2, 3 y 4)
-
-| Método | Endpoint | Roles Permitidos | Descripción |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/login` | Público | Login JSON y emisión de JWT |
-| `POST` | `/api/v1/auth/token` | Público | Login OAuth2 form (Swagger UI Authorize) |
-| `GET` | `/api/v1/auth/me` | Autenticado | Perfil y roles del usuario actual |
-| `POST` | `/api/v1/auth/users` | `Admin` | Alta de usuarios con soporte multi-rol |
-| `POST` | `/api/v1/events/` | `Admin` | Crear nuevo evento / campamento |
-| `GET` | `/api/v1/events/` | Autenticado | Listar eventos (filtros `año`, `activo`) |
-| `GET` | `/api/v1/events/{event_id}` | Autenticado | Detalle de un evento |
-| `POST` | `/api/v1/persons/` | `Admin`, `Tesorero`, `Profe` | Registrar una persona |
-| `GET` | `/api/v1/persons/` | Autenticado | Listar / buscar personas por nombre o DNI |
-| `GET` | `/api/v1/persons/{person_id}` | Autenticado | Detalle de una persona |
-| `POST` | `/api/v1/enrollments/` | `Admin`, `Tesorero`, `Profe` | Registrar inscripción (tarifa automática por rol o sobreescritura auditada) |
-| `GET` | `/api/v1/enrollments/event/{event_id}` | Autenticado | Listado filtrado (`rol_evento`, `estado_pago`, colectivos, restricciones alimentarias, alergias, búsqueda) |
-| `POST` | `/api/v1/payments` | `Admin`, `Tesorero` | Registrar cobranza directa (`EFECTIVO` / `TRANSFERENCIA`) |
-| `POST` | `/api/v1/sales-credits` | `Admin`, `Tesorero` | Acreditar ventas de autogestión (pizzas, locro) con % cubierto automático |
-| `POST` | `/api/v1/offerings/funds` | `Admin`, `Tesorero` | Registrar ingreso al pozo de ofrendas del evento |
-| `POST` | `/api/v1/offerings/assign` | `Admin`, `Tesorero` | Asignar subsidios/becas del pozo de ofrendas (ACID) |
-| `PATCH` | `/api/v1/inscriptions/{inscription_id}/tariff` | `Admin`, `Tesorero` | Sobreescritura manual auditada de tarifa (motivo obligatorio) |
-| `GET` | `/api/v1/events/{event_id}/financial-summary` | `Admin`, `Tesorero` | Dashboard financiero consolidado del evento |
-| `GET` | `/api/v1/inscriptions/{inscription_id}/statement` | `Admin`, `Tesorero`, `Profe` | Cuenta corriente individual con historial de movimientos |
-| `POST` | `/api/v1/webhooks/google-forms` | Webhook (`X-Webhook-Secret` opcional) | Ingesta asíncrona `202 Accepted` con `BackgroundTasks` y upsert por DNI (CU-01) |
-| `GET` | `/api/v1/events/{event_id}/medical-records` | `Admin`, `Profe`, `Cocina`, `Medico` | Listado de fichas médicas del evento (sin datos financieros) |
-| `GET` | `/api/v1/events/{event_id}/kitchen-summary` | `Admin`, `Profe`, `Cocina`, `Medico` | Reporte consolidado de Cocina (menús especiales y alergias alimentarias) |
-| `PUT` | `/api/v1/inscriptions/{inscription_id}/medical-record` | `Admin`, `Profe`, `Medico` | Edición manual de ficha médica desde panel administrativo/médico |
-| `POST` | `/api/v1/events/{event_id}/subgroups/assign` | `Admin`, `Profe`, `EncargadoPieza` | Asignación masiva/individual a sub-grupos (regla estricta de sexo y cupo en habitaciones) |
-| `GET` | `/api/v1/events/{event_id}/subgroups/{tipo_grupo}` | Autenticado | Sub-grupos conformados con integrantes, capitanes y balance de géneros |
-| `PUT` | `/api/v1/inscriptions/{inscription_id}/transport` | `Admin`, `Profe`, `EncargadoPieza` | Confirmación y check-in de colectivo (Ida/Vuelta) |
-| `GET` | `/api/v1/events/{event_id}/reports/insurance` | `Admin`, `Profe`, `Tesorero`, `EncargadoPieza` | Planilla para el Seguro ordenada alfabéticamente (N° Orden, Nombre, DNI, Nac., Edad) |
-| `GET` | `/api/v1/events/{event_id}/reports/export` | Según tipo de reporte | Exportación binaria a PDF (`ReportLab`) o Excel `.xlsx` (`openpyxl`) |
-
-## Ejecutar Pruebas
-
-```bash
-pytest -v
-```
-
-## Frontend Web & PWA Offline-First (`frontend/`)
-
-Desarrollado con **React 18 + Vite + TypeScript + Tailwind CSS + Framer Motion + Zustand + React Query + Dexie.js (IndexedDB)**.
-
+### 2. Frontend (React + Vite)
 ```powershell
 cd frontend
-Copy-Item .env.example .env
 npm install
 npm run dev
 ```
+- App local: `http://localhost:5173`
 
-La interfaz se abre en `http://localhost:5173` y hace proxy automático de `/api` hacia el backend FastAPI en `http://127.0.0.1:8000`.
+### 3. Pruebas y Build
+```powershell
+# Backend tests (desde ./SAAC)
+.\.venv\Scripts\python.exe -m pytest -q
 
+# Frontend typecheck y build (desde ./SAAC/frontend)
+npm run build
+```
+
+---
+
+## Variables de Entorno Principales
+
+| Variable | Uso |
+| :--- | :--- |
+| `DATABASE_URL` | Cadena async SQLAlchemy (`postgresql+asyncpg://...`) |
+| `SECRET_KEY` | Firma JWT (`HS256`, expiración 7 días) |
+| `SAMI_API_URL` | URL base del backend de SAMI para proxy S2S |
+| `ECOSISTEMA_API_KEY` | Secreto S2S compartido (`X-Ecosistema-Key`) — nunca expuesto al frontend |
+| `GOOGLE_CLIENT_ID` | OAuth 2.0 Google Sign-In |
+| `BREVO_API_KEY` / `SMTP_*` | Envío de códigos de verificación e invitaciones |
+| `GOOGLE_FORMS_WEBHOOK_SECRET` | Validación opcional de webhook Google Forms |
+| `CORS_ORIGINS` | Orígenes permitidos |
+
+---
+
+## Documentación
+
+| Documento | Descripción |
+| :--- | :--- |
+| [01-vision-y-roles.md](./docs/01-vision-y-roles.md) | Ciclo de vida, matriz RBAC de 6 roles e invitaciones externas |
+| [02-arquitectura-y-modelo-datos.md](./docs/02-arquitectura-y-modelo-datos.md) | Arquitectura backend/frontend, IndexedDB y DER Mermaid real |
+| [03-integracion-sami.md](./docs/03-integracion-sami.md) | Contrato S2S, SSO, matching en cascada y verificación de emails |
+| [04-ux-mobile-y-offline.md](./docs/04-ux-mobile-y-offline.md) | Diseño mobile-first, temas, `Verde Salvia`, fixes iOS y offline |
+| [05-manual-de-usuario.md](./docs/05-manual-de-usuario.md) | Manual operativo (+30 UX) paso a paso por rol |
+| [06-guia-despliegue-produccion.md](./docs/06-guia-despliegue-produccion.md) | Despliegue en Render + Supabase + Vercel |
+| [CHANGELOG.md](./CHANGELOG.md) | Historial inaugural `v1.0.0 · "Campamento Base"` |

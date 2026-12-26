@@ -25,6 +25,7 @@ from app.core.database import Base
 from app.models.auth_verification import EmailVerificationCodeModel  # noqa: F401
 from app.models.event_access import (  # noqa: F401
     EventInvitationModel,
+    ExternalInviteModel,
     UserEventRoleModel,
 )
 from app.models.financial import ExpenseTransactionModel  # noqa: F401
@@ -99,6 +100,9 @@ class UserModel(Base):
         String(128), unique=True, nullable=True, index=True
     )
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_external: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -163,6 +167,9 @@ class EventModel(Base):
     fecha_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     fecha_fin: Mapped[date] = mapped_column(Date, nullable=False)
     activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_external: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="ACTIVE", index=True
     )
@@ -195,6 +202,12 @@ class PersonModel(Base):
     )
     nombre_completo: Mapped[str] = mapped_column(
         String(200), nullable=False, index=True
+    )
+    apellido: Mapped[Optional[str]] = mapped_column(
+        String(120), nullable=True, index=True
+    )
+    nombre: Mapped[Optional[str]] = mapped_column(
+        String(120), nullable=True, index=True
     )
     fecha_nacimiento: Mapped[date] = mapped_column(Date, nullable=False)
     sexo: Mapped[str] = mapped_column(String(20), nullable=False)
